@@ -1,11 +1,11 @@
 {
   "name": "w-maplibregl-vue",
-  "version": "1.0.110",
+  "version": "1.0.111",
   "main": "dist/w-maplibregl-vue.umd.js",
   "dependencies": {
     "maplibre-gl": "6.19.0",
-    "w-gis": "^1.1.51",
-    "wsemi": "^1.9.84"
+    "w-gis": "^1.1.52",
+    "wsemi": "^1.9.85"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
@@ -22,7 +22,7 @@
     "vue": "^2.7.16",
     "w-jsonview-tree": "^1.0.48",
     "w-package-tools": "^1.1.32",
-    "w-package-tools-e2e": "^1.0.61",
+    "w-package-tools-e2e": "^1.0.62",
     "w-playwright": "^1.0.7"
   },
   "scripts": {
