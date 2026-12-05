@@ -73,3 +73,11 @@
 - **`npm i <套件>@<版> -D` 之副作用**:會把 `package.json` 補上檔尾換行(原檔無)、並把 `package-lock.json` 頂層 `version` 與 `package.json` 同步;前者可事後以 Write 還原為無換行,後者為 npm 自動行為(不改)。
 - 子行程碼以 template literal 內嵌於測試檔(`CHILD_CODE`):內不可有反引號與 `${`(除刻意內插之常數),行尾註解以 `//` 起而不併成同一行,Edit 後以 `node --check` 與跑單元測試驗(語法錯在子行程才現形,父行程等不到 `RESULT`).
 - Git Bash 呼叫主控工具時,Windows 路徑參數一律正斜線(反斜線被殼層吃掉,`decision-log.mjs` 報任務資料夾不存在).
+
+## 升 maplibre-gl 6.19.0 → 6.20.0 之經驗(2026-12-05 mg913;影響清單見 `rulebook_upgrade.md`)
+
+- **舊 dist 對新 dist 之並排渲染是本套件「無跨次標準圖」下的渲染回歸法**:升版前先把入版控之 `dist/`(前次發布,內嵌舊 maplibre)與 `node_modules/maplibre-gl` 備份到 `./tmp/`,重建後以同一頁面、同一 opt、`context.route` 虛擬來源供應本地圖磚/DEM/style/TileJSON/MVT(對外請求一律中止並計數),各版各拍 2 次量版內雜訊(本輪 0)再比;比對器先以改一個像素驗其鑑別力.歸因另加變體場景(逐一拿掉某個屬性),才能把差異指到上游某一項.
+- **探測頁等就緒**:`map.once('load', …)` 在地圖已發過 `load` 時永不回呼而吃滿 40 秒後援;改 `map.once('idle', …)` 後接 `map.triggerRepaint()`(已閒置者也會再發一次).
+- **globe 投影下 `queryRenderedFeatures()` 不帶幾何引數在低層級可能只回部分圖層**(兩版同),不可拿它判定有無繪出,以畫面像素為準.
+- **`GeolocateControl` 要安全來源**:`http://` 虛擬來源會得到權限錯誤;`context.route` 可直接以 `https://` 虛擬來源供應,免憑證.
+- **套件內沒有上游 CHANGELOG** 時以兩版 `src/` 差異推得;打包相依(geojson-vt、style-spec、pbf)另以 `npm --prefix ./tmp/... i <名>@<舊版>` 取舊版比對;geojson-vt 跨主版(6 → 7)時以真叢集資料(含跨 ±180)並排,不能只看台灣範圍(完全相同).
