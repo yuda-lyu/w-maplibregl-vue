@@ -9,8 +9,26 @@ A vue2 wrapper for maplibre-gl.
 [![npm download](https://img.shields.io/npm/dm/w-maplibregl-vue.svg)](https://npmjs.org/package/w-maplibregl-vue) 
 [![jsdelivr download](https://img.shields.io/jsdelivr/npm/hm/w-maplibregl-vue.svg)](https://www.jsdelivr.com/package/npm/w-maplibregl-vue)
 
-## Documentation
-To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-maplibregl-vue/module-WMaplibreglVue.html).
+## 定位
+
+以Vue2封裝maplibre-gl之互動式網頁地圖元件套件
+
+## 何時用 / 不適用
+
+- 適用:以單一 `opt` 顯示底圖(raster、wms、vector、style)、點線面、GeoJSON、影像與等值線圖層,含各類面板
+- 適用:需要 3D 地形、地球投影、點聚合、底圖清單中疊加層之透明度即時預覽,或讓 e2e 以 `state` 屬性判斷圖台是否靜止
+- 不適用:只要輕量 2D Leaflet 地圖者,請用 w-leaflet-vue
+- 不適用:座標轉換、內插等地理計算請用 w-gis;三維模型(STL、VTP)檢視請用 w-threejs-vue
+
+## API 一覽
+
+<!-- wpt:api:start files=components/WMaplibreglVue.vue -->
+
+| 名稱 | 參數 | 說明 |
+| --- | --- | --- |
+| WMaplibreglVue | [opt], [opt.center], [opt.zoom], [opt.minZoom], [opt.maxZoom], [opt.panelBackgroundColor], [opt.projection], [opt.displayPopupOnlyone], [opt.displayOrderByType], [opt.popupPosition], [opt.tooltipPosition], [opt.panelsOrder], [opt.popupResize], [opt.popupResize.resizable], [opt.popupResize.resizeModes], [opt.popupResize.minWidth], [opt.popupResize.minHeight], [opt.popupResize.width], [opt.popupResize.height], [opt.clusterPoints], [opt.clusterPointsRadius], [opt.clusterPointsMaxZoom], [opt.clusterPointsLevelNum], [opt.clusterPointsLevelValues], [opt.clusterPointsLevelRadius], [opt.clusterPointsLevelFillColors], [opt.clusterPointsLevelLineColors], [opt.clusterPointsLevelLineWidths], [opt.clusterPointsLevelTextSizes], [opt.clusterPointsLevelTextColors], [opt.panelBaseMaps.show], [opt.panelBaseMaps.baseMaps], [opt.panelBaseMaps.baseMaps[i].name], [opt.panelBaseMaps.baseMaps[i].url], [opt.panelBaseMaps.baseMaps[i].type], [opt.panelBaseMaps.baseMaps[i].colorShade], [opt.panelBaseMaps.baseMaps[i].visible], [opt.panelBaseMaps.baseMaps[i].opacity], [opt.panelBaseMaps.baseMaps[i].layerType], [opt.panelBaseMaps.baseMaps[i].layer], [opt.panelBaseMaps.baseMaps[i].layers], [opt.panelBaseMaps.baseMaps[i].maxzoom], [opt.panelBaseMaps.baseMaps[i].minzoom], [opt.panelBaseMaps.baseMaps[i].colorFillExtrusion], [opt.panelBaseMaps.position], [opt.panelBaseMaps.width], [opt.panelBaseMaps.maxWidth], [opt.panelBaseMaps.height], [opt.panelBaseMaps.maxHeight], [opt.panelBaseMaps.stopWheel], [opt.panelBaseMaps.terrainMap], [opt.panelBaseMaps.terrainMap.terrainSource.url], [opt.panelBaseMaps.terrainMap.terrainSource.encoding], [opt.panelBaseMaps.terrainMap.terrainSource.tileSize], [opt.panelBaseMaps.terrainMap.terrainSource.maxzoom], [opt.panelBaseMaps.terrainMap.exaggeration], [opt.panelBaseMaps.terrainMap.hillshadeSource], [opt.panelBaseMaps.terrainMap.hillshadeExaggeration], [opt.panelLabels.show], [opt.panelLabels.position], [opt.panelLabels.title], [opt.panelLabels.lng], [opt.panelLabels.lat], [opt.panelLabels.zoom], [opt.panelLabels.useItems], [opt.panelLabels.width], [opt.panelLabels.maxWidth], [opt.panelLabels.height], [opt.panelLabels.maxHeight], [opt.panelCompassRose.show], [opt.panelCompassRose.position], [opt.panelCompassRose.size], [opt.panelCompassRose.withPanel], [opt.panelCompassRose.iconSrcLight], [opt.panelCompassRose.iconSrcDark], [opt.panelCompassRose.iconSrc], [opt.panelCompass3d.show], [opt.panelCompass3d.position], [opt.panelCompass3d.size], [opt.panelZoom.show], [opt.panelZoom.position], [opt.panelScale.show], [opt.panelScale.position], [opt.panelItems.show], [opt.panelItems.position], [opt.panelItems.width], [opt.panelItems.maxWidth], [opt.panelItems.height], [opt.panelItems.maxHeight], [opt.panelItems.stopWheel], [opt.panelLegends.show], [opt.panelLegends.position], [opt.panelLegends.width], [opt.panelLegends.maxWidth], [opt.panelLegends.height], [opt.panelLegends.maxHeight], [opt.pointSets], [opt.pointSets[i].title], [opt.pointSets[i].msg], [opt.pointSets[i].key], [opt.pointSets[i].order], [opt.pointSets[i].visible], [opt.pointSets[i].type], [opt.pointSets[i].lineColor], [opt.pointSets[i].lineWidth], [opt.pointSets[i].fillColor], [opt.pointSets[i].size], [opt.pointSets[i].iconSrc], [opt.pointSets[i].iconSize], [opt.pointSets[i].iconAnchor], [opt.pointSets[i].popupAnchor], [opt.pointSets[i].tooltipAnchor], [opt.pointSets[i].points], [opt.pointSets[i].points[j].latLng], [opt.pointSets[i].points[j].title], [opt.pointSets[i].points[j].msg], [opt.pointSets[i].points[j].type], [opt.pointSets[i].points[j].lineColor], [opt.pointSets[i].points[j].lineWidth], [opt.pointSets[i].points[j].fillColor], [opt.pointSets[i].points[j].size], [opt.pointSets[i].points[j].iconSrc], [opt.pointSets[i].points[j].iconSize], [opt.pointSets[i].points[j].iconAnchor], [opt.pointSets[i].points[j].popupAnchor], [opt.pointSets[i].points[j].tooltipAnchor], [opt.pointSetsClick], [opt.polylineSets], [opt.polylineSets[i].title], [opt.polylineSets[i].msg], [opt.polylineSets[i].order], [opt.polylineSets[i].visible], [opt.polylineSets[i].lineColor], [opt.polylineSets[i].lineWidth], [opt.polylineSets[i].latLngs], [opt.polylineSetsClick], [opt.polygonSets], [opt.polygonSets[i].title], [opt.polygonSets[i].msg], [opt.polygonSets[i].order], [opt.polygonSets[i].visible], [opt.polygonSets[i].lineColor], [opt.polygonSets[i].lineWidth], [opt.polygonSets[i].fillColor], [opt.polygonSets[i].latLngs], [opt.polygonSetsClick], [opt.geojsonSets], [opt.geojsonSets[i].title], [opt.geojsonSets[i].msg], [opt.geojsonSets[i].order], [opt.geojsonSets[i].visible], [opt.geojsonSets[i].lineColor], [opt.geojsonSets[i].lineWidth], [opt.geojsonSets[i].fillColor], [opt.geojsonSets[i].geojson], [opt.geojsonSetsClick], [opt.contourSets], [opt.contourSets[i].title], [opt.contourSets[i].msg], [opt.contourSets[i].legendMsg], [opt.contourSets[i].order], [opt.contourSets[i].visible], [opt.contourSets[i].points], [opt.contourSets[i].thresholds], [opt.contourSets[i].gradient], [opt.contourSets[i].getColor], [opt.contourSets[i].lineColor], [opt.contourSets[i].lineWidth], [opt.contourSets[i].fillOpacity], [opt.contourSets[i].lineColorHover], [opt.contourSets[i].lineWidthHover], [opt.contourSets[i].fillOpacityHover], [opt.contourSets[i].changeStyleWhenHover], [opt.contourSets[i].legendNumDig], [opt.contourSets[i].legendTextFormater], [opt.contourSets[i].legendTextExtra], [opt.contourSets[i].polygonClipOuter], [opt.contourSets[i].polygonsClipInner], [opt.contourSets[i].polygonsContainInner], [opt.contourSetsClick], [opt.imageSets], [opt.imageSets[i].title], [opt.imageSets[i].msg], [opt.imageSets[i].key], [opt.imageSets[i].order], [opt.imageSets[i].visible], [opt.imageSets[i].image], [opt.imageSets[i].opacity] | WMaplibreglVue2 - 使用 MapLibre GL JS 重構的地圖組件（Vue 2） |
+
+<!-- wpt:api:end -->
 
 ## Example
 To view some examples for more understanding, visit examples:
@@ -150,6 +168,41 @@ umd 搭配本機檔案(vue 與 `w-maplibregl-vue.umd.js` 以相對路徑載入)�
 - 僅以 Chromium 實測;Firefox、Safari 在 `file://` 的行為未測。
 - 底圖、圖磚與地形等資源仍須由頁面能取得的來源供應(離線頁請用 data URI 或內嵌資料),本套件不改變其載入方式。
 
+## 用法
+
+以 `opt.pointSets` 畫點圖層(取自 `src/AppPNTPointSets.vue`,只留一組;底圖圖磚須能連網)。以 webpack 5 打包時,須於打包設定加 `resolve.fallback: { url: false }`(本套件發布之 UMD 檔引用 Node 內建模組 `url`),否則可能建置失敗:
+
+```vue
+<template>
+    <w-maplibregl-vue style="width:800px; height:500px;" :opt="opt"></w-maplibregl-vue>
+</template>
+
+<script>
+import WMaplibreglVue from 'w-maplibregl-vue'
+
+export default {
+    components: { WMaplibreglVue },
+    data: function() {
+        return {
+            opt: {
+                pointSets: [
+                    {
+                        title: 'pointSet A',
+                        msg: 'msg from pointSet A',
+                        points: [
+                            { title: 'point A-1', msg: 'msg from data A-1', latLng: [24.20, 121.27] },
+                            { title: 'point A-2', msg: 'msg from data A-2', latLng: [23.90, 120.97] },
+                        ],
+                        visible: true,
+                    },
+                ],
+            },
+        }
+    },
+}
+</script>
+```
+
 ## Testing
 
 `npm test` 含單元測試與 e2e 測試。e2e 以 Playwright 驅動 Chromium 系瀏覽器載入範例頁(vue-cli dev server),**一律經自有套件 w-playwright 啟動**:`test/tools/e2eLaunch.mjs` 為唯一啟動點(`wpw.launchChromium`);本套件不直接依賴 `playwright`／`playwright-core`,`devDependencies` 為 `w-playwright`。
@@ -162,3 +215,6 @@ umd 搭配本機檔案(vue 與 `w-maplibregl-vue.umd.js` 以相對路徑載入)�
 - **用真 Chrome(`channel: 'chrome'`)或 Edge(`channel: 'msedge'`)者**,須自行安裝 Google Chrome／Microsoft Edge(w-playwright 之 `findSystemChrome()` 只以檔案存在判定其位置,不啟動);本套件現有 e2e 不使用。
 - 不支援環境變數 `PWDEBUG`(inspector 模式值)與 `SELENIUM_REMOTE_URL`:會使守門失效,w-playwright 一律拒絕啟動。
 - 使用端以 Playwright 偵測本元件(見〈e2e 偵測用法〉)時,同樣建議經 w-playwright 啟動,以取得上述守門。
+
+## Documentation
+To view documentation or get support, visit [docs](https://yuda-lyu.github.io/w-maplibregl-vue/module-WMaplibreglVue.html).

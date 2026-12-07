@@ -1,11 +1,12 @@
 {
   "name": "w-maplibregl-vue",
-  "version": "1.0.121",
+  "version": "1.0.122",
+  "description": "以Vue2封裝maplibre-gl之互動式網頁地圖元件套件",
   "main": "dist/w-maplibregl-vue.umd.js",
   "dependencies": {
     "maplibre-gl": "6.20.0",
-    "w-gis": "^1.1.66",
-    "wsemi": "^1.9.106"
+    "w-gis": "^1.1.67",
+    "wsemi": "^1.9.107"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
@@ -20,10 +21,10 @@
     "eslint-plugin-vue": "^9.10.0",
     "pngjs": "^7.0.0",
     "vue": "^2.7.16",
-    "w-jsonview-tree": "^1.0.52",
-    "w-package-tools": "^1.1.36",
-    "w-package-tools-e2e": "^1.0.77",
-    "w-playwright": "^1.0.11"
+    "w-jsonview-tree": "^1.0.53",
+    "w-package-tools": "^1.1.37",
+    "w-package-tools-e2e": "^1.0.78",
+    "w-playwright": "^1.0.12"
   },
   "scripts": {
     "serve": "vue-cli-service serve",
@@ -67,7 +68,15 @@
     "contour",
     "turf",
     "d3-tricontour",
-    "wrapper"
+    "wrapper",
+    "gis",
+    "web-map",
+    "vector-tiles",
+    "terrain",
+    "地圖",
+    "向量圖磚",
+    "3D地形",
+    "圖層"
   ],
   "author": "yuda-lyu(semisphere)",
   "license": "MIT"
