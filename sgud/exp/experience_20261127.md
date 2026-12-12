@@ -26,7 +26,7 @@
 
 ## 升 maplibre-gl 6.18.0 → 6.19.0 之經驗(2026-11-25 tml619,規則帳本 R1)
 
-(前兩次升版之經驗〔6.14.0 → 6.16.0、6.16.0 → 6.18.0〕已抽出至 `sgud/exp/experience_20261125.md`;影響清單與探測數據見 `sgud/rule/rulebook_upgrade.md`〈破壞性變更紀錄:maplibre-gl 6.18.0 → 6.19.0〉.)
+(前兩次升版之經驗〔6.14.0 → 6.16.0、6.16.0 → 6.18.0〕已抽出至 `sgud/exp/experience_20261125.md`;影響清單與探測數據見 `sgud/rule/rulebook_upgrade_hist.md`〈破壞性變更紀錄:maplibre-gl 6.18.0 → 6.19.0〉〔2026-12-12 自 `rulebook_upgrade.md` 搬入〕.)
 
 - **U52/U53 這次沒有紅,先跑再判斷、不為「上次紅」而預先改檢查式**:6.19.0 之 `workerFactory`、`isClassicWorkerUrl`、`isCrossOrigin` 與 6.18.0 相同(把 `maplibre-gl.mjs` 內 `WORKER_URL` 附近各處之識別字全換成固定字樣後逐字相同:`sed 's/[A-Za-z_$][A-Za-z0-9_$]*/X/g'` 後 `diff` 無差異;獨立複審另將 `isCrossOrigin` 至 `workerFactory` 整段〔1383 與 1395 字元〕依識別字對照改名後逐字比對,唯一差異是 `createWorker` 於 `new Worker` 前多一次 `createScriptURL`〔#9068 Trusted Types;未設政策時為恆等函式,本套件不設〕);該函式本體不在 U52 任何正則內(6.18.0 亦然),宿主頁面若設了 Trusted Types 政策,政策會收到本套件之 data:/blob: URL,拒絕時於 `try` 之外拋錯,U52/U53 不會察覺——現況無此使用情境,未加檢查,列為選配.
 - **本次差異在內部架構而非公開 API**:#8694 移除 `Transform` 類別、相機狀態集中到 zustand store(兩版 `src/` 差異 175 項,新增 `camera/` 31 檔).「本庫 `src/` 無 `transform` 命中」只證明沒有直接存取,不證明行為不變;找影響之順序:①取 CHANGELOG 該節(發布包不含 CHANGELOG,本機無 `gh`;`curl https://raw.githubusercontent.com/maplibre/maplibre-gl-js/v<版>/CHANGELOG.md` 可取,節內以 `awk '/^## 6.19.0/{f=1} /^## 6.18.0/{f=0} f'` 截出);②兩版 `npm pack` 解開,比對 `src/`(`diff -rq` 先看檔級增刪)與 `dist/maplibre-gl.d.ts`(`Map$1` 類別之公開成員);③以 Grep `-o` 列出本套件實際呼叫之 `map.xxx(` 與私有欄位(`map._delegatedListeners` 唯一)逐一對照;④並排探測證明行為(下)。`Map` 兩版皆無公開 `transform`;`map._camera.transform`(`@internal`)6.19.0 移除,改為 `_store`.
