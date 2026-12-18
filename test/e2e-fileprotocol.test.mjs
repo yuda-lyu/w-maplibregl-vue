@@ -2,8 +2,8 @@
 //
 // 目的: 本套件以 module Blob 供 worker, maplibre 於 file:// 判為跨來源而以 module worker 載入 Blob, 不透明來源(sandbox iframe)亦以 module worker 載入 Blob,
 //   Chromium 皆載入失敗('Worker failed to load', 建構子不丟錯、失敗於非同步 error 事件), 點位(GeoJSON, 須經 worker)與面板皆不顯示, 底圖照常(1.0.5 正常)。
-//   修正後該等環境改以 data: URL 供 classic 版 worker(src/js/mapCore.mjs), 結果須與 http 相同; http(s) 路徑不變(仍為 module Blob)。
-//   本測試同時釘住 mapCore.mjs 所依賴之 maplibre 內部判斷(僅 '.cjs' 結尾走 classic): maplibre-gl 升版改了判斷時, F1、F3、F4 即紅。
+//   修正後該等環境改供 classic 版 worker(Blob URL 加 '#.cjs', src/js/mapCore.mjs), 結果須與 http 相同; http(s) 路徑不變(仍為 module Blob)。
+//   本測試同時釘住 mapCore.mjs 所依賴之 maplibre 內部判斷(僅 '.cjs' 結尾走 classic): maplibre-gl 升版改了判斷時, F1、F3～F7 即紅。
 //
 // 須測當前 src 之產物, 不得靜默測到過期之 dist: before 把 src、toolg/gDistRollupComps.mjs(script.txt 之建置列)、package.json 複製到 test/_tmp/e2e-fileprotocol/(副本),
 //   以該夾為 cwd 執行 node toolg/gDistRollupComps.mjs, 產物為副本之 dist(test/_tmp/e2e-fileprotocol/dist), 不讀 ./dist; 建置選項只在 toolg 腳本內, 測試不另寫; after 刪除該夾(含 dist)。
@@ -13,13 +13,17 @@
 //   1. 開啟頁面(file://: 於檔案總管雙擊 test/fixtures/fileProtocol.html; 頁面以相對路徑載入本機 vue 與上述 umd)
 //   2. 等地圖首次完成(idle)
 //   3. 看到點位(地圖上 3 個點)與面板(圖層面板之點組名稱、底圖面板之底圖名稱)
-//   (act 僅為「開啟頁面」, 無其餘互動; 斷言走使用者可觀察之結果: 點位出現在畫面、面板文字可見、無 worker 載入錯誤)
+//   (act 為「開啟頁面」, F7 另按一次頁面之重新掛載鈕; 斷言走使用者可觀察之結果: 點位出現在畫面、面板文字可見、無 worker 載入錯誤)
 //
 // 重要流程(spec bullets):
 //   - E2E-F1 file:// 開啟: 無 'Worker failed to load'; 地圖 idle; 3 個點位繪出(地圖上 Point 圖徵 3 個且畫面上有點位色); 面板列出點組名稱 'pts A' 與底圖名稱 'base red'; worker 為 classic
 //   - E2E-F2 http 開啟(對照, 現行路徑不變): 同上結果; worker 為 module 且來自 blob:
 //   - E2E-F3 sandbox iframe(src, 不透明來源〔window.origin 為 'null'〕但 location.origin 仍為該頁來源、protocol 為 http:): 同 F1 結果; worker 為 classic
 //   - E2E-F4 sandbox iframe(srcdoc, location.origin 為 'null'、protocol 為 about:): 同 F3
+//   - E2E-F5 file:// 且頁面自帶 CSP(worker-src blob:; connect-src 'self', 不放行 data:): 同 F1 結果(README 之 CSP 需求只有 worker-src blob:)
+//   - E2E-F6 sandbox iframe(src)且頁面自帶同一 CSP: 同 F3 結果
+//   - E2E-F7 file:// 開啟後移除地圖再重新掛載(單頁應用切換畫面): worker 重新建立(所供之 worker URL 仍有效), 結果同 F1
+//   F5、F6 之 CSP(connect-src 'self')同時擋下本測試頁之 data: 底圖圖磚(底圖僅見灰底), 故兩案只斷言 worker、點位與面板
 //
 // http 與 sandbox 以 context.route 於瀏覽器內供應(來源為虛擬之 127.0.0.1:8195, 不開 port、不連外); file:// 為真實檔案路徑。
 // 標準圖政策: 依規則帳本〈e2e 映射〉無跨 run 標準圖(語意斷言 + 畫面取樣)。每個 it() 各自 new browser。
@@ -42,6 +46,18 @@ let ORIGIN = 'http://127.0.0.1:8195'
 let PATH_PAGE = '/test/fixtures/fileProtocol.html'
 let PATH_SANDBOX_SRC = '/test/fixtures/sandboxSrc.html'
 let PATH_SANDBOX_SRCDOC = '/test/fixtures/sandboxSrcdoc.html'
+let PATH_PAGE_CSP = '/test/fixtures/fileProtocolCsp.html'
+let PATH_SANDBOX_CSP = '/test/fixtures/sandboxCsp.html'
+
+//使用端頁面自帶之 CSP: 只放行 worker-src blob:, connect-src 不含 data:
+let CSP = `worker-src blob:; connect-src 'self'`
+
+//測試頁原文加上 CSP meta(須在任何 script 之前)
+let pageWithCsp = (s) => {
+    let t = s.replace('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${CSP}">`)
+    assert.notStrictEqual(t, s, '須已插入 CSP meta')
+    return t
+}
 
 let MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' }
 
@@ -62,6 +78,12 @@ async function serveVirtualHttp(ctx) {
         if (pathname === PATH_SANDBOX_SRCDOC) {
             //srcdoc 之相對路徑以外層頁(本 URL)為基準, 故內容與 fileProtocol.html 相同
             return route.fulfill({ status: 200, contentType: MIME['.html'], body: sandboxHtml(`srcdoc="${escapeAttr(fs.readFileSync(FP_PAGE, 'utf8'))}"`) })
+        }
+        if (pathname === PATH_SANDBOX_CSP) {
+            return route.fulfill({ status: 200, contentType: MIME['.html'], body: sandboxHtml('src="fileProtocolCsp.html"') })
+        }
+        if (pathname === PATH_PAGE_CSP) {
+            return route.fulfill({ status: 200, contentType: MIME['.html'], body: pageWithCsp(fs.readFileSync(FP_PAGE, 'utf8')) })
         }
         if (!isServable(pathname)) {
             return route.fulfill({ status: 404, body: 'not found' })
@@ -192,7 +214,7 @@ describe('e2e-fileprotocol', function() {
 
         let workers = await assertMapShown(page.mainFrame(), () => page.screenshot())
 
-        //經 classic 載入(maplibre 判為跨來源, fetch 該 data: URL 後建 classic Blob worker); module 者即為失效之舊路徑
+        //經 classic 載入(本套件交付 classic 版之 Blob URL); module 者即為失效之舊路徑
         assert.ok(workers.length > 0, '須建立 worker')
         assert.deepStrictEqual([...new Set(workers.map((w) => w.type))], ['classic'], 'file:// 須以 classic worker 載入')
     })
@@ -223,10 +245,64 @@ describe('e2e-fileprotocol', function() {
 
             let workers = await assertMapShown(frame, () => page.locator('iframe#f').screenshot())
 
-            //module 者即為失效之舊路徑; classic 之 URL 形式依 maplibre 是否判為跨來源而異(blob: 或 data:), 不斷言
+            //module 者即為失效之舊路徑; URL 形式不斷言(行為由 F5、F6 之 CSP 案釘住)
             assert.ok(workers.length > 0, '須建立 worker')
             assert.deepStrictEqual([...new Set(workers.map((w) => w.type))], ['classic'], '不透明來源須以 classic worker 載入')
         })
     }
+
+    //頁面之 CSP 是否確實生效: 以 data: URL 建 worker 應被 worker-src 擋下(防 CSP meta 未套用而 F5、F6 空跑)
+    let assertCspInForce = async (frame) => {
+        let directive = await frame.evaluate(() => new Promise((resolve) => {
+            document.addEventListener('securitypolicyviolation', (e) => resolve(e.effectiveDirective), { once: true })
+            setTimeout(() => resolve(''), 5000)
+            try {
+                new Worker('data:text/javascript,')
+            }
+            catch (err) { /* 依瀏覽器可能同步拋錯, 仍以違規事件判定 */ }
+        }))
+        assert.strictEqual(directive, 'worker-src', '頁面之 CSP 須生效')
+    }
+
+    it('E2E-F5 以 file:// 開啟且頁面自帶 CSP(只放行 worker-src blob:): worker 載入成功, 點位與面板皆顯示', async function() {
+        //測試頁副本置於測試專用夾(相對路徑基準改為該夾), 加上 CSP meta
+        let fp = path.join(DIR_TMP, 'fileProtocolCsp.html')
+        let s = fs.readFileSync(FP_PAGE, 'utf8')
+        let t = s.replace('../../node_modules/vue/dist/vue.min.js', '../../../node_modules/vue/dist/vue.min.js').replace('../_tmp/e2e-fileprotocol/dist/', 'dist/')
+        assert.ok(t.indexOf('../../../node_modules/vue/') >= 0 && t.indexOf('src="dist/w-maplibregl-vue.umd.js"') >= 0, '須已改寫相對路徑')
+        fs.writeFileSync(fp, pageWithCsp(t), 'utf8')
+
+        //1. 以 file:// 開啟
+        await page.goto(pathToFileURL(fp).href, { waitUntil: 'load' })
+        assert.strictEqual(await page.evaluate(() => location.protocol), 'file:', '須為 file:// 頁面')
+
+        let workers = await assertMapShown(page.mainFrame(), () => page.screenshot())
+        assert.deepStrictEqual([...new Set(workers.map((w) => w.type))], ['classic'], 'file:// 須以 classic worker 載入')
+        await assertCspInForce(page.mainFrame())
+    })
+
+    it('E2E-F6 sandbox iframe(src)且頁面自帶 CSP(只放行 worker-src blob:): worker 載入成功, 點位與面板皆顯示', async function() {
+        await serveVirtualHttp(ctx)
+        await page.goto(ORIGIN + PATH_SANDBOX_CSP, { waitUntil: 'load' })
+        let frame = await (await page.locator('iframe#f').elementHandle()).contentFrame()
+        assert.strictEqual(await frame.evaluate(() => window.origin), 'null', '須為不透明來源')
+
+        let workers = await assertMapShown(frame, () => page.locator('iframe#f').screenshot())
+        assert.deepStrictEqual([...new Set(workers.map((w) => w.type))], ['classic'], '不透明來源須以 classic worker 載入')
+        await assertCspInForce(frame)
+    })
+
+    it('E2E-F7 以 file:// 開啟後移除地圖再重新掛載: worker 重新建立成功, 點位與面板皆顯示', async function() {
+        await page.goto(pathToFileURL(FP_PAGE).href, { waitUntil: 'load' })
+        let first = await assertMapShown(page.mainFrame(), () => page.screenshot())
+
+        //移除地圖再重新掛載; maplibre 再建 worker 時使用同一 worker URL
+        await page.locator('#btnRemount').click()
+        let workers = await assertMapShown(page.mainFrame(), () => page.screenshot())
+
+        //須確有新建 worker(否則 worker 沿用, 本案無鑑別力)
+        assert.ok(workers.length > first.length, `重新掛載須再建立 worker(前 ${first.length} 後 ${workers.length})`)
+        assert.deepStrictEqual([...new Set(workers.map((w) => w.type))], ['classic'], 'file:// 須以 classic worker 載入')
+    })
 
 })

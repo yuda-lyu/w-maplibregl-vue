@@ -91,3 +91,9 @@
 - **`GeolocateControl` 之純 maplibre 探測**:拒絕定位時按鈕停用,點擊會逾時,改以 `trigger()`;事件資料以 `https://` 虛擬來源＋假 `navigator.geolocation` 驗.
 - **`quiet-run --lock` 之背景探測輸出到結束才一次吐出**:要判斷進度,看探測腳本之輸出夾(`png/` 張數、`summary.json` 之 `finishedAt`);`cpu-top` 須獨立執行、不接管線.
 - **探測頁等就緒**:沿用上輪(`idle` 後接 `triggerRepaint()` 與兩個 `requestAnimationFrame`),上限 15 s;含 404 圖磚之舊版 `idle` 永不發,須以上限逾時後再取圖,並記 `idleTimeout`.
+
+## 升 maplibre-gl 6.21.0 → 6.22.0 之經驗(2026-12-18 ml1337;影響清單見 `rulebook_upgrade.md`)
+
+- **worker 相關改動要另查使用端之 CSP,不能只看「地圖有沒有出來」**:6.22.0 改 `isCrossOrigin`,file:// 下原供之 data: URL 照樣能載入(e2e F1–F4 全綠),但使用端所需 CSP 指令由 `worker-src blob:` 翻成 `worker-src data:`;改供 classic Blob URL 加 `#.cjs`(maplibre 認整串結尾)後只需 `worker-src blob:`.探測方式:file:// 與 sandbox 頁面各加 `<meta>` CSP,舊建置與新建置並排跑.
+- **驗 CSP 測試要先證明 CSP 真的在擋**:測試先以被禁止之資源(`new Worker('data:…')`)觸發 `securitypolicyviolation`,否則 meta 沒生效時斷言仍綠.
+- **預設值組合要納入並排探測**:本輪唯一看得出的相機行為改變在「globe＋地形」(本套件預設投影自動＋預設遠端 DEM),只測墨卡托或無地形看不出來;DEM 以 `context.route` 供全圖等高之 terrarium PNG 可讓偏移量固定可斷言.

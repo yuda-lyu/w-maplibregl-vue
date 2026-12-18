@@ -49,6 +49,8 @@
 //   - E2E-Z16 比例尺文字為色條實際地面距離(兩組 zoom/緯度); Z16b 取整邊界(修前文字與色條差 +28%、-30%、-4%)仍相符; Z16c 緯度 × 層級網格(含小於 1 m 之文字)文字、色條寬、整齊距離皆成立
 //   - E2E-Z17 center=[91,121] 非法值+zoom 同 tick: 不崩潰, center 用預設, zoom 生效; Z17b 建圖時同
 //   - E2E-Z18~Z21 開啟地形(離線平坦 DEM)之代表案例: 連按放大鈕不彈回、同 tick center+zoom、範圍拉入+center、平移動畫中改 zoom
+//   - E2E-Z22 預設投影(globe)加非平坦地形(DEM 覆寫為均一 4000 m)並傾斜 45 度: opt 之中心與層級不變, 中心點在畫面中央;
+//     其後真實滑鼠拖曳: opt 跟隨地圖中心、傾斜維持、中心點仍在畫面中央, 靜止後不彈回
 import assert from 'assert'
 import { PNG } from 'pngjs'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
@@ -729,6 +731,67 @@ describe('e2e-zoomrange', function() {
             assert.ok(near(c[0], 23.5, 2e-3) && near(c[1], 120.9, 2e-3), `地圖中心應為目標 [23.5,120.9], 實際 ${JSON.stringify(c)}`)
             assert.ok(near(await getZoom(), 14), `zoom 應為 14, 實際 ${await getZoom()}`)
             assert.strictEqual(await optCenterText(), '23.5,120.9')
+        })
+
+        it('E2E-Z22 預設投影(globe)加非平坦地形並傾斜、拖曳: opt 之中心與層級和地圖一致, 中心點仍在畫面中央', async function() {
+            //J-globeTerrain: 預設投影(層級<=8 用 globe)且有地形時, opt.center 為畫面中心; maplibre-gl 6.21.0 之相機瞄準高程 0 之球面而地表點之投影含高程,
+            //傾斜時地圖中心偏離畫面中央數 px; 6.22.0 起相機瞄準含地形高程之中心點
+            //DEM 覆寫為全球均一 4000 m(terrarium: R=143, G=160, B=0), 使偏差可量
+            let png = new PNG({ width: 256, height: 256 })
+            for (let i = 0; i < 256 * 256; i++) png.data.set([143, 160, 0, 255], i * 4)
+            let dem = PNG.sync.write(png)
+            await page.context().route('**/e2e-dem.png', (route) => route.fulfill({ status: 200, contentType: 'image/png', body: dem }))
+            await gotoExample()
+            await remountAndWait('#btnRemountTerrain')
+            await click('#btnZoom7') //7 級 → 自動投影為 globe
+            await settle()
+            let c0 = await getCenter()
+            await page.evaluate(() => window.__getMap().easeTo({ pitch: 45, duration: 0 }))
+            await settle(1500)
+
+            //傾斜後與拖曳後各驗一次: 仍為傾斜之 globe, opt 與地圖一致, 地圖中心點在畫面中央; 回傳地圖中心
+            let assertCentered = async (label) => {
+                let s = await page.evaluate(() => {
+                    let m = window.__getMap()
+                    let p = m.project(m.getCenter())
+                    let cv = m.getCanvas()
+                    return {
+                        projection: m.getProjection().type,
+                        pitch: m.getPitch(),
+                        elev: m.queryTerrainElevation(m.getCenter()),
+                        off: [p.x - cv.clientWidth / 2, p.y - cv.clientHeight / 2],
+                    }
+                })
+                assert.strictEqual(s.projection, 'globe', label)
+                assert.ok(near(s.pitch, 45, 1e-3), `${label}: 須維持傾斜 45 度, 實際 ${s.pitch}`)
+                assert.ok(s.elev > 3000, `${label}: 地形須已載入(中心高程 ${s.elev})`)
+                let c = await getCenter()
+                assert.ok(near(await optCenterNums(0), c[0], 1e-4) && near(await optCenterNums(1), c[1], 1e-4), `${label}: opt.center ${await optCenterText()} 須與地圖中心 ${JSON.stringify(c)} 一致`)
+                assert.ok(near(await optZoom(), await getZoom(), 1e-3), `${label}: opt.zoom ${await optZoom()} 須與地圖層級 ${await getZoom()} 一致`)
+                assert.ok(Math.abs(s.off[0]) <= 1 && Math.abs(s.off[1]) <= 1, `${label}: 地圖中心點須在畫面中央(偏差 ${JSON.stringify(s.off)} px)`)
+                return c
+            }
+
+            //傾斜不改變中心與層級
+            let c1 = await assertCentered('傾斜後')
+            assert.ok(near(c1[0], c0[0], 1e-4) && near(c1[1], c0[1], 1e-4), `傾斜後中心應不變 ${JSON.stringify(c0)}, 實際 ${JSON.stringify(c1)}`)
+            assert.ok(near(await getZoom(), 7, 1e-3), `zoom 應為 7, 實際 ${await getZoom()}`)
+
+            //真實滑鼠向右拖曳 150 px(停住再放開, 不帶慣性): 地圖中心西移, opt 跟隨, 靜止後不被寫回拉回
+            let bb = await page.locator('.maplibregl-canvas').boundingBox()
+            let [x, y] = [bb.x + bb.width / 2, bb.y + bb.height / 2]
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + 150, y, { steps: 10 })
+            await page.waitForTimeout(300)
+            await page.mouse.up()
+            await settle(1500)
+            let c2 = await assertCentered('拖曳後')
+            assert.ok(c2[1] < c1[1] - 0.1, `拖曳後中心應西移, 拖曳前 ${JSON.stringify(c1)} 後 ${JSON.stringify(c2)}`)
+            await resetEv()
+            await settle(1500)
+            assert.deepStrictEqual(await evZ('move'), [], '靜止後不應再有移動(寫回彈回)')
+            assert.deepStrictEqual(await getCenter(), c2, '靜止後中心應不變')
         })
     })
 })

@@ -160,13 +160,13 @@ Add script for w-maplibregl-vue.
 
 ### 以 file:// 直接開啟 html 與 sandbox iframe
 
-umd 搭配本機檔案(vue 與 `w-maplibregl-vue.umd.js` 以相對路徑載入)產生之離線 html,可直接在檔案總管雙擊開啟(`file://`),亦可放在 `sandbox="allow-scripts"` 的 iframe(不透明來源)內:地圖用的 worker 由本套件內嵌,不須另行部署檔案或設定。Chromium 在這兩種環境無法以 module worker 載入 Blob(症狀:只見底圖、點位與面板都不顯示,console 僅有一行 `Worker failed to load`),故本套件偵測到 `file:` 頁面或 Blob 來源為不透明(`null`)時,自動改以 data: URL 供 classic 版 worker;http(s)、webpack、vite 等其他環境維持原本的 Blob,行為不變。
+umd 搭配本機檔案(vue 與 `w-maplibregl-vue.umd.js` 以相對路徑載入)產生之離線 html,可直接在檔案總管雙擊開啟(`file://`),亦可放在 `sandbox="allow-scripts"` 的 iframe(不透明來源)內:地圖用的 worker 由本套件內嵌,不須另行部署檔案或設定。Chromium 在這兩種環境無法以 module worker 載入 Blob(症狀:只見底圖、點位與面板都不顯示,console 僅有一行 `Worker failed to load`),故本套件偵測到 `file:` 頁面或 Blob 來源為不透明(`null`)時,自動改供 classic 版 worker(同樣是 Blob URL);http(s)、webpack、vite 等其他環境維持原本的 module Blob,行為不變。
 
 已知限制:
 
-- 頁面若自帶 CSP(`Content-Security-Policy`):`file://` 須允許 `worker-src blob:`,且 `connect-src` 須允許 `data:`(或不設 `connect-src`)。Chromium 實測:只放行 `worker-src data:`、或 `connect-src 'self'` 而不含 `data:` 時,點位與面板不顯示,console 有 CSP 違規訊息;`script-src`/`default-src` 已放行 `data:`、`blob:` 者(無 `worker-src` 時回退)可用。sandbox iframe 搭配 CSP 者未測。一般離線 html 無 CSP;http(s) 頁面的 CSP 需求不變(`worker-src blob:`)。
+- 頁面若自帶 CSP(`Content-Security-Policy`):`file://`、sandbox iframe 與 http(s) 皆須允許 `worker-src blob:`(無 `worker-src` 時依序回退 `child-src`、`script-src`、`default-src`,由生效之指令放行 `blob:` 即可),worker 之載入不需在 `connect-src` 放行 `data:`。Chromium 實測:只放行 `worker-src data:` 時,點位與面板不顯示,console 有 CSP 違規訊息。一般離線 html 無 CSP。
 - 僅以 Chromium 實測;Firefox、Safari 在 `file://` 的行為未測。
-- 底圖、圖磚與地形等資源仍須由頁面能取得的來源供應(離線頁請用 data URI 或內嵌資料),本套件不改變其載入方式。
+- 底圖、圖磚與地形等資源仍須由頁面能取得的來源供應(離線頁請用 data URI 或內嵌資料),本套件不改變其載入方式;頁面自帶 CSP 而以 data URI 供底圖圖磚者,另須於 `connect-src` 放行 `data:`(圖磚以 `fetch` 取得)。
 
 ## 用法
 

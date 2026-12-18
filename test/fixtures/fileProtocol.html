@@ -10,8 +10,9 @@
 </head>
 <body style="margin:0;">
 <div id="app" style="width:900px; height:600px;">
-    <w-maplibregl-vue ref="m" style="width:100%; height:100%;" :opt="opt"></w-maplibregl-vue>
+    <w-maplibregl-vue v-if="show" ref="m" style="width:100%; height:100%;" :opt="opt"></w-maplibregl-vue>
 </div>
+<button id="btnRemount" type="button">remount map</button>
 <script>
     //底圖為 data-URI 色塊, terrainMap 給 {} 不套地形(未給時會載入遠端 DEM), 點位 3 個(GeoJSON, 須經 worker 才繪出)
     var TILE_RED = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO4o6HxHwAFPAIs0Zo91QAAAABJRU5ErkJggg==' //[220,40,40]
@@ -20,6 +21,7 @@
         el: '#app',
         components: { 'w-maplibregl-vue': lib.default || lib },
         data: {
+            show: true,
             opt: {
                 center: [0, 121.0],
                 zoom: 10,
@@ -48,23 +50,39 @@
 
     //__e2e, 地圖首次 idle 後之觀察值: 已繪出之點位數(Point 圖徵); 面板文字由測試以 locator 等其出現(面板於首次 idle 後才渲染)
     //worker 載入失敗時地圖不會 idle, 故 20 秒後亦結算(idle 為 false), 使斷言呈現實際失敗而非等待逾時
-    window.__e2e = { done: false }
-    var fin = function(map, idle) {
-        if (window.__e2e.done) {
-            return
+    var gen = 0 //重新掛載後, 舊地圖之回呼不得再寫入 __e2e
+    var watchMap = function() {
+        var own = ++gen
+        window.__e2e = { done: false }
+        var fin = function(map, idle) {
+            if (own !== gen || window.__e2e.done) {
+                return
+            }
+            var fs = map.queryRenderedFeatures().filter(function(f) { return f.geometry && f.geometry.type === 'Point' })
+            window.__e2e = { done: true, idle: idle, points: fs.length }
         }
-        var fs = map.queryRenderedFeatures().filter(function(f) { return f.geometry && f.geometry.type === 'Point' })
-        window.__e2e = { done: true, idle: idle, points: fs.length }
+        var tick = setInterval(function() {
+            var map = vm.$refs.m && vm.$refs.m.getMapObject ? vm.$refs.m.getMapObject() : null
+            if (!map) {
+                return
+            }
+            clearInterval(tick)
+            map.once('idle', function() { fin(map, true) })
+            map.triggerRepaint()
+            setTimeout(function() { fin(map, false) }, 20000)
+        }, 100)
     }
-    var tick = setInterval(function() {
-        var map = vm.$refs.m && vm.$refs.m.getMapObject ? vm.$refs.m.getMapObject() : null
-        if (!map) {
-            return
-        }
-        clearInterval(tick)
-        map.once('idle', function() { fin(map, true) })
-        setTimeout(function() { fin(map, false) }, 20000)
-    }, 100)
+    watchMap()
+
+    //E2E-F7: 移除地圖(元件銷毀; maplibre 於最後一張地圖移除時終止全部 worker)後重新掛載
+    document.getElementById('btnRemount').addEventListener('click', function() {
+        window.__e2e = { done: false }
+        vm.show = false
+        vm.$nextTick(function() {
+            vm.show = true
+            vm.$nextTick(watchMap)
+        })
+    })
 </script>
 </body>
 </html>

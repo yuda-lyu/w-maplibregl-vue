@@ -46,3 +46,24 @@
 **並排渲染總表**(舊 dist 6.20.0 對重建 dist 6.21.0):14 場景 63 姿態(`levels`、`sets-merc`、`contour`、`cluster`、`terrain-nosky`、`terrain-sky`、`terrain-globe`、`style-bld`、`style-bld-terrain`、`vec-ext-merc`、`vec-ext-globe`、`vec-ext-terrain-sky`、`proj-transition`、`tiles-404`)中,61 姿態判相同(0 px 者占絕大多數;有差者皆為地形姿態且為版內重拍雜訊量級,單通道最大差 ≤ 4/255、pixelmatch 0,run1 `sky-b50` 一次偶發 50/255 者見上表首列),2 姿態(地形＋天空之 pitch 60/70)依判讀加拍、歸因,結論見上表首列;`proj-transition` 與 `tiles-404` 於修正 `opt.projection` 之 Vue 2 響應式(新增鍵須先宣告)後重跑,13 姿態皆相同.向量 `fill-extrusion` 疊加層(`vec-ext-*` 13 姿態,含 `setOverlayOpacity`/`previewOverlayOpacity`)與 style 型 3D 建物(`style-bld*` 7 姿態)皆無跨版差異(最大 135 px,屬版內雜訊).
 
 **日後升版須重評**:①`map._delegatedListeners`(`layerVisibility.mjs:44`)於 6.21.0 仍同形(`Record<type, DelegatedListener[]>`,新增、移除邏輯同),仍無自動化守門;②觸控 `touchmove` 之 `preventDefault`(6.20.0 起)觸控裝置仍未測;③R17 之 `needClassicWorker` 簡化議題照舊;④`GeolocateControl` 已於 6.21.0 恢復事件資料,下次升版只需確認未再退化;⑤style-spec 27.1.0 新增之 `roof-shape` 等屬性待 maplibre-gl 之 `dist` 採用後再評;⑥6.21.0 之 404 圖磚新行為(`tile:errored` 之 `data` 事件、`idle` 可達)若日後再改,須重跑 `e2e-movestate`、`e2e-basemapzoom` 並重測 R16 之 3000 ms 備援;⑦遠端 `style` 型底圖之實際內容(`symbol` 標籤、`merge_lines`、`fill-extrusion-layer-opacity` 已移除)離線未測.
+
+## 破壞性變更紀錄:maplibre-gl 6.21.0 → 6.22.0(2026-12-18 ml1337)
+
+升版依據:維護者「有新版且沒問題就升,破壞性更新得連動更新」之規則(前期調研判 6.22.0 可升).作法依 R1:`npm i maplibre-gl@6.22.0 --save-exact` → `node toolg/gDistRollupWorkerFuncs.mjs`(只執行,toolg 未改;內嵌 `maplibreVersion` 6.22.0、`classicLength` 525264 → 525576、檔大小 529,557 → 529,869 位元組).`package-lock.json`:只變 `maplibre-gl` 一套(6.21.0 → 6.22.0,執行期相依兩版相同),頂層 `version` 由 npm 與 `package.json` 同步(1.0.134 → 1.0.135;`package.json` 之 `version` 未改).發布包不含 CHANGELOG(本輪不連外),下列變更由兩版 `src/`、`dist/` 比對與實測推得;`d.ts` 匯出區塊 161 → 161 名,CSS 僅壓縮器差異.`dist/` 未重建(發布時自動產製).
+
+核對方法:①兩版 `src/` 非測試檔比對;②舊建置(6.21.0,即前次發布之 `dist/`)對本輪建置並排操作:縮放、平移、叢集展開、featureState、投影切換、地形開關、pitch、exaggeration、min/max、`resize` 與滑鼠手勢,比事件序列、位姿快照與截圖(含同版對同版量版內雜訊);③`file://`、sandbox iframe 之 CSP 探測;④開地形時底圖可見性、透明度與點位 `setData` 之重繪新舊探測;⑤全套 `npm test`.
+
+| 變更 | 本專案用到 | 處置與依據 |
+|---|---|---|
+| **worker 建立判斷**:`isCrossOrigin` 之頁面來源改為 `globalThis.origin \|\| location.origin`;新增 `createWorkerFromBlobUrl`(maplibre 自建之 Blob URL 於 worker 首則訊息或錯誤後撤銷) | 是:R17(file:// 與 sandbox iframe) | **破壞性(本套件已改)**:原供 data: URL 時,6.22.0 於 file:// 與 sandbox src 直接 `new Worker(data:)`,使用端所需 CSP 由 `worker-src blob:` 翻成 `worker-src data:`,已依文件設 CSP 之頁面點位與面板消失(探測實測;舊建置正常).改供 classic Blob URL 加 `#.cjs`,只需 `worker-src blob:`,不需 `connect-src data:`;e2e F5、F6 修前紅、修後綠;U52/U53 依 6.22.0 結構改寫 |
+| **globe＋地形**:globe 投影(垂直透視相機)開始計入地形高程(舊版高程恆 0) | 是:預設投影自動(層級 ≤ 8 為 globe)＋預設遠端 DEM | **行為改變(上游改善,不改碼)**:舊版於高地形處 `opt.center` 不在畫面中心(探測:DEM 4000 m、層級 7、pitch 45 偏 7 px),新版在中心;手勢終態略異(縮放約 0.3%、中心約 0.01°).墨卡托與無地形之 globe 手勢與畫面無差.新增 e2e E2E-Z22 釘住(舊版實測中心偏離畫面中央、新版在中心;另驗拖曳後 `opt` 跟隨且不彈回) |
+| 無地形時亦繪地面霧(ground fog) | 僅使用端經 `getMapObject()` 設 `sky` 且 `fog-ground-blend` < 1 者(本套件不設 sky;預設 `fog-ground-blend` 1 → 不透明度 0) | 讀碼;本套件畫面無差 |
+| globe 之 `cameraForBounds`／`fitBounds` 改寫 | 否(本套件不呼叫) | 讀碼 |
+| GeoJSON 來源 `shouldReloadTile` 把受影響範圍之緯度夾在世界範圍內 | 是:`setData` 更新點位 | 修正(極區資料之圖磚重載);讀碼 |
+| color-relief 著色器改手動雙線性取樣;hillshade 暫存紋理處理;painter stencil 修正 | color-relief 否;hillshade 是(地形陰影) | 讀碼;並排畫面(含地形)之差異已歸於上列 globe＋地形 |
+| 相機狀態移至 `src/store`、地形相機輔助移至 `camera_terrain_utils.ts`(內部重構) | 否(私有;`map._delegatedListeners` 仍同形) | 並排事件序列與位姿快照除 globe＋地形外相同 |
+| 地形之貼地紋理(drape)重用／失效判定改為每個可繪圖層堆疊 | 是:開地形時面板切底圖可見性與透明度、點位 `setData` | 兩版並排探測(開地形,`raster-opacity` 設 `transition` 0 如本套件、`visibility`、`setData`)逐格相同且即時重繪;另:使用端自以 `setPaintProperty` 改帶預設過渡之 `raster-opacity`、`fill-opacity` 時,開地形下畫面慢一步,兩版皆然(本套件之圖層透明度一律設 `-transition` 時長 0,不受影響;日後新增可改透明度之圖層須照設) |
+| globe 之射線交球、相機後方投影點與地形遮擋分開處理 | 是:`getBounds`(偏移平移)、`queryRenderedFeatures`(hover);傾斜球面邊緣之結果可能略異 | 讀碼(外審指出);邊緣情形未逐一實測 |
+| popup、marker、控制項 | `popup.ts`、`marker.ts` 兩版相同;`NavigationControl` 僅內部訂閱型別改動(本套件不用內建控制項) | 讀碼 |
+
+**日後升版須重評**:①R17 之 `isCrossOrigin`／`workerFactory`／`createWorkerFromBlobUrl`(U52 釘住前二者;`createWorkerFromBlobUrl` 只撤銷 maplibre 自建之 Blob URL,本套件交給 `setWorkerUrl` 之 URL 不在其內——若日後改為撤銷傳入之 URL,R3 之 `restart()` 與地圖移除後重建即失敗,E2E-F7 釘住後者);②globe＋地形之相機行為(E2E-Z22);③前次列之 `map._delegatedListeners`、觸控 `touchmove` 項照舊.

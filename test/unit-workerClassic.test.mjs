@@ -6,12 +6,13 @@
 //            內嵌產製物(maplibreWorkerInline.mjs 之 classicLength)與該規則同步; 規則對不合法輸入(殘留 export/import/import.meta/頂層 await/語法錯誤)拋錯而中止產製
 //   J-cond   needClassicWorker: protocol 為 'file:' 或 Blob URL 之來源為不透明('null': file://、sandbox iframe 之 srcdoc 與 src)才走 classic; http(s) 與其他來源維持 module Blob;
 //            不以 location.origin 判斷(sandbox iframe 以 src 載入時 location.origin 仍為該 URL 之來源)
-//   J-url    buildClassicWorkerUrl: data: URL 解碼後 = classic 前段 + '\n//.cjs'; 去掉 ?、# 之後以 '.cjs' 結尾(maplibre 以此判為 classic); 編碼後無 ? 與 #(否則 '.cjs' 判斷被截斷);
-//            含非 ASCII 與 URL/模板特殊字元之原始碼可還原; 長度不超過 Chrome 之 URL 上限(2 MiB)
-//   J-maplibre  依賴之 maplibre 內部判斷(僅認 '.cjs' 結尾為 classic; 跨來源且 classic 時 fetch 後建 Blob; 以 URL 來源與 location.origin 比對判跨來源;
-//            6.17.0 起(#8912)不透明來源之 module worker 改 fetch 後以 data: URL 建, 該分支只限 module——本套件之 classic data: URL 不經此分支)未變;
-//            此為第三方實作細節, maplibre-gl 升版若改了, 本案即紅, 須重新評估 mapCore.mjs 之 data: URL 作法並跑 e2e-fileprotocol
+//   J-url    buildClassicWorkerUrl: Blob URL 結尾加 '#.cjs'(maplibre 以「整串 URL 以 '.cjs' 結尾」判為 classic); Blob 內容 = classic 前段(不含末尾 export),
+//            含非 ASCII 與 URL/模板特殊字元之原始碼原樣保存
+//   J-maplibre  依賴之 maplibre 內部判斷(整串或去掉 ?、# 後以 '.cjs' 結尾為 classic; 跨來源且 classic 時 fetch 後建 Blob; 跨來源以 URL 來源與 globalThis.origin || location.origin 比對;
+//            6.17.0 起(#8912)不透明來源之 module worker 改 fetch 後以 data: URL 建, 該分支只限 module——本套件之 classic Blob URL 不經此分支)未變;
+//            此為第三方實作細節, maplibre-gl 升版若改了, 本案即紅, 須重新評估 mapCore.mjs 之 classic Blob URL 作法並跑 e2e-fileprotocol
 import assert from 'assert'
+import { resolveObjectURL } from 'buffer'
 import fs from 'fs'
 import vm from 'vm'
 import workerSource, { classicLength } from '../src/js/maplibreWorkerInline.mjs'
@@ -19,10 +20,17 @@ import { needClassicWorker, buildClassicWorkerUrl } from '../src/js/mapCore.mjs'
 import { findClassicLength } from '../toolg/gDistRollupWorkerFuncs.mjs'
 
 //maplibre 判斷 classic 之規則(maplibre-gl 之 isClassicWorkerUrl 的複本, 由 U52 釘住其與 maplibre 同步)
-//6.15.0 起(#8769)於「去掉 ?、# 後以 .cjs 結尾」之前加「整串 URL 以 .cjs 結尾」; 本套件之 data: URL 兩者皆成立(編碼後無 ? 與 #)
+//6.15.0 起(#8769)於「去掉 ?、# 後以 .cjs 結尾」之前加「整串 URL 以 .cjs 結尾」; 本套件之 Blob URL 結尾加 '#.cjs', 只靠整串比對成立
 let isClassicWorkerUrl = (url) => url.endsWith('.cjs') || url.split(/[?#]/)[0].endsWith('.cjs')
 
-let PREFIX = 'data:text/javascript;charset=utf-8,'
+//讀回 Blob URL 之內容(Node 之 resolveObjectURL; '#' 之後為片段, 不屬 Blob 之識別)
+let readBlobUrl = async (url) => {
+    let blob = resolveObjectURL(url.split('#')[0])
+    assert.ok(blob, `須可解析之 Blob URL: ${url}`)
+    assert.strictEqual(blob.type, 'text/javascript', 'Blob 型別')
+    return await blob.text()
+}
+
 let EXPORT_TAIL = /^\n*export\s*\{\s*[\w$]+\s+as\s+default\s*\};?\s*$/
 
 //檢查 maplibre-gl 主程式(production build, 識別字被壓縮故以 [\w$]+ 代之: 6.16.0 起壓縮器產生含 $ 之識別字如 $c, 純 \w 比對不到)內 worker 建立之判斷是否仍如 mapCore.mjs 所依賴; 回傳未通過之檢查名稱
@@ -31,11 +39,11 @@ function checkMaplibreWorkerFactory(s) {
     let checks = [
         // isClassicWorkerUrl(6.15.0 起): 整串 URL 以 .cjs 結尾, 或去掉 ? 與 # 之後以 .cjs 結尾
         ['isClassicWorkerUrl', /function [\w$]+\(([\w$])\)\{return \1\.endsWith\(`\.cjs`\)\|\|\1\.split\(\/\[\?#\]\/\)\[0\]\.endsWith\(`\.cjs`\)\}/],
-        // isCrossOrigin: new URL(url, location.href).origin !== location.origin
-        ['isCrossOrigin', /function [\w$]+\(([\w$])\)\{if\(!\1\)return!1;let ([\w$])=globalThis\.location;if\(!\2\)return!1;try\{return new URL\(\1,\2\.href\)\.origin!==\2\.origin\}catch\{return!1\}\}/],
-        // workerFactory: asModule = !isClassic(url); 6.17.0 起(#8912)不透明來源(globalThis.origin === 'null')且為 module → fetch 後以 data: URL 建(classic 不經此分支, 本套件之 //.cjs data: URL 為 classic);
-        //   同來源直接 createWorker; 跨來源且 module 包 import Blob; 跨來源且 classic → fetch 後建 Blob 再 createWorker
-        ['workerFactory', /async function [\w$]+\(\)\{let ([\w$])=[\w$.]+\.WORKER_URL\|\|[\w$]+\(\),([\w$])=!([\w$]+)\(\1\);if\(\2&&([\w$]+)\(\)\)return ([\w$]+)\(await ([\w$]+)\(\1\),\2\);if\(!([\w$]+)\(\1\)\)return \5\(\1,\2\);if\(\2\)\{let ([\w$])=([\w$]+)\(\1\);try\{return \5\(\8,\2\)\}finally\{URL\.revokeObjectURL\(\8\)\}\}let ([\w$])=await ([\w$]+)\(\1\);try\{return \5\(\10,\2\)\}finally\{URL\.revokeObjectURL\(\10\)\}\}/],
+        // isCrossOrigin(6.22.0 起): new URL(url, location.href).origin !== (globalThis.origin || location.origin)
+        ['isCrossOrigin', /function [\w$]+\(([\w$])\)\{if\(!\1\)return!1;let ([\w$])=globalThis\.location;if\(!\2\)return!1;let ([\w$])=globalThis\.origin\|\|\2\.origin;try\{return new URL\(\1,\2\.href\)\.origin!==\3\}catch\{return!1\}\}/],
+        // workerFactory: asModule = !isClassic(url); 6.17.0 起(#8912)不透明來源(globalThis.origin === 'null')且為 module → fetch 後以 data: URL 建(classic 不經此分支, 本套件之 #.cjs Blob URL 為 classic);
+        //   跨來源則建包裝用之 Blob(module 包 import; classic fetch 後建 Blob)再由 createWorkerFromBlobUrl 建 worker, 同來源直接 createWorker(6.22.0 起之三元式)
+        ['workerFactory', /async function [\w$]+\(\)\{let ([\w$])=[\w$.]+\.WORKER_URL\|\|[\w$]+\(\),([\w$])=!([\w$]+)\(\1\);return \2&&([\w$]+)\(\)\?([\w$]+)\(await ([\w$]+)\(\1\),\2\):([\w$]+)\(\1\)\?([\w$]+)\(\2\?([\w$]+)\(\1\):await ([\w$]+)\(\1\),\2\):\5\(\1,\2\)\}/],
         // 不透明來源之判斷與 data: URL 輔助(#8912)
         ['不透明來源判斷', /function [\w$]+\(\)\{return globalThis\.origin===`null`\}/],
         ['module 於不透明來源之 data: URL 輔助', /async function [\w$]+\(([\w$])\)\{return`data:text\/javascript;charset=utf-8,\$\{encodeURIComponent\(await [\w$]+\(\1\)\)\}`\}/],
@@ -120,43 +128,69 @@ describe('unit-workerClassic', function() {
     })
 
     // ---- J-url ----
-    it('U50 buildClassicWorkerUrl: 解碼後為前段加 //.cjs, 判為 classic, 編碼後無 ? 與 #, 特殊字元可還原', function() {
+    it('U50 buildClassicWorkerUrl: Blob URL 結尾加 #.cjs 判為 classic, 內容為 classic 前段, 特殊字元原樣保存', async function() {
         // J-url: 原始碼含非 ASCII、#、?、%、反引號、${}、換行、引號與末尾 export
         let front = 'var a = "中文 #hash ?q=1 %41 `tpl` ${x} \'s\' \\"d\\"";\nself.x = a;'
         let src = front + '\n\nexport { a as default };\n'
         let len = findClassicLength(src)
         let url = buildClassicWorkerUrl(src, len)
 
-        assert.ok(url.startsWith(PREFIX), '須為 data:text/javascript;charset=utf-8, 開頭')
-        assert.strictEqual(new URL(url).protocol, 'data:')
-        let decoded = decodeURIComponent(url.slice(PREFIX.length))
-        assert.strictEqual(decoded, front + '\n//.cjs', '解碼後 = classic 前段 + 換行 + //.cjs')
-        assert.ok(!/export/.test(decoded), '不含末尾 export')
-        assert.doesNotThrow(() => new vm.Script(decoded), '解碼後仍為合法 classic 腳本(//.cjs 為行註解)')
+        assert.ok(url.startsWith('blob:'), '須為 Blob URL(頁面 CSP 只需 worker-src blob:)')
+        assert.ok(url.endsWith('#.cjs'), '須以 #.cjs 結尾')
+        let body = await readBlobUrl(url)
+        assert.strictEqual(body, front, 'Blob 內容 = classic 前段')
+        assert.ok(!/export/.test(body), '不含末尾 export')
+        assert.doesNotThrow(() => new vm.Script(body), '仍為合法 classic 腳本')
 
-        // J-url: 編碼後無 ? 與 #(否則 maplibre 去掉 ?/# 之後的 '.cjs' 判斷被截斷)
-        assert.ok(url.indexOf('?') < 0 && url.indexOf('#') < 0, `編碼後不得含 ? 或 #: ${url.slice(0, 200)}`)
+        // J-url: maplibre 以「整串 URL 以 .cjs 結尾」判為 classic; 去掉片段後之 Blob URL 為 module(對照)
         assert.ok(isClassicWorkerUrl(url), 'maplibre 之判斷須視為 classic')
-        assert.ok(!isClassicWorkerUrl(PREFIX + encodeURIComponent(front)), '對照: 不加 //.cjs 結尾則為 module')
+        assert.ok(!isClassicWorkerUrl(url.split('#')[0]), '對照: 不加 #.cjs 結尾則為 module')
     })
 
-    it('U51 內嵌 worker 之 data: URL: 可還原為 classic 前段, 長度不超過 Chrome URL 上限 2 MiB', function() {
-        // J-url: 以現行內嵌原始碼組出之 URL
+    it('U51 內嵌 worker 之 classic Blob URL: 內容為 classic 前段, 由呼叫端給之 URL 介面建立', async function() {
+        // J-url: 以現行內嵌原始碼建立
         let url = buildClassicWorkerUrl(workerSource, classicLength)
-        assert.strictEqual(decodeURIComponent(url.slice(PREFIX.length)), workerSource.slice(0, classicLength) + '\n//.cjs')
         assert.ok(isClassicWorkerUrl(url))
-        assert.ok(url.indexOf('?') < 0 && url.indexOf('#') < 0)
+        assert.strictEqual(await readBlobUrl(url), workerSource.slice(0, classicLength))
 
-        // J-url: Chrome 之 URL 長度上限為 2 MiB(2*1024*1024 字元), 超過則 fetch/new Worker 失敗; maplibre 升版使 worker 變大時須改以其他編碼
-        let LIMIT = 2 * 1024 * 1024
-        assert.ok(url.length < LIMIT, `data: URL 長度 ${url.length} 逾 Chrome 上限 ${LIMIT}(內嵌原始碼 ${workerSource.length} 字元)`)
+        // J-url: 瀏覽器端以 window.URL || window.webkitURL 呼叫, 須用傳入之介面建立
+        let got = []
+        let createObjectURL = (blob) => {
+            got.push(blob.size)
+            return 'blob:fake/1'
+        }
+        let fake = { createObjectURL }
+        assert.strictEqual(buildClassicWorkerUrl('var a=1;', 8, fake), 'blob:fake/1#.cjs')
+        assert.deepStrictEqual(got, [8])
+    })
+
+    // ---- J-cond + J-url 接線 ----
+    it('U73 createMap 於 file: 頁面: 交給 maplibre 之 worker URL 為 classic Blob URL, 內容為內嵌原始碼之 classic 前段', async function() {
+        // J-cond + J-url: 以 maplibregl.getWorkerUrl() 觀察本套件交付之 URL(mapCore 之 worker URL 每行程只設一次, 本案須為此行程首次呼叫 createMap 者)
+        let { createMap } = await import('../src/js/mapCore.mjs')
+        let maplibregl = await import('maplibre-gl')
+        assert.strictEqual(maplibregl.getWorkerUrl(), '', '前置: 尚未設定 worker URL')
+        let keep = { window: globalThis.window, location: globalThis.location }
+        globalThis.window = { URL }
+        globalThis.location = { protocol: 'file:' }
+        try {
+            //Node 無 DOM, 地圖建構必拋錯; worker URL 於建構之前已交給 maplibre
+            assert.throws(() => createMap(null, {}))
+        }
+        finally {
+            globalThis.window = keep.window
+            globalThis.location = keep.location
+        }
+        let url = maplibregl.getWorkerUrl()
+        assert.ok(url.startsWith('blob:') && url.endsWith('#.cjs'), `須為 classic Blob URL, 實際 ${url.slice(0, 40)}`)
+        assert.strictEqual(await readBlobUrl(url), workerSource.slice(0, classicLength), 'Blob 內容 = 內嵌原始碼之 classic 前段')
     })
 
     // ---- J-maplibre ----
-    it('U52 maplibre 內部判斷未變: 僅認 .cjs 結尾為 classic、跨來源且 classic 時 fetch 後建 Blob、以 URL 來源與 location.origin 判跨來源、不透明來源之 data: URL 分支只限 module', function() {
+    it('U52 maplibre 內部判斷未變: 僅認 .cjs 結尾為 classic、跨來源且 classic 時 fetch 後建 Blob、以 URL 來源與頁面來源判跨來源、不透明來源之 data: URL 分支只限 module', function() {
         // J-maplibre: 讀實際被打包之 maplibre-gl 主程式(production build)
         let s = fs.readFileSync(new URL('../node_modules/maplibre-gl/dist/maplibre-gl.mjs', import.meta.url), 'utf8')
-        assert.deepStrictEqual(checkMaplibreWorkerFactory(s), [], 'maplibre-gl 之 workerFactory 判斷已變, 須重新評估 src/js/mapCore.mjs 之 data: URL(//.cjs 結尾)作法, 並跑 test/e2e-fileprotocol.test.mjs')
+        assert.deepStrictEqual(checkMaplibreWorkerFactory(s), [], 'maplibre-gl 之 workerFactory 判斷已變, 須重新評估 src/js/mapCore.mjs 之 classic Blob URL(#.cjs 結尾)作法, 並跑 test/e2e-fileprotocol.test.mjs')
     })
 
     it('U53 U52 之檢查本身有鑑別力: 對 maplibre 原始碼的各種改動皆被偵測', function() {
@@ -168,11 +202,12 @@ describe('unit-workerClassic', function() {
             ['classic 之判斷不再整串比對結尾(6.15.0 前之舊式)', (t) => t.replace(/(function [\w$]+\([\w$]\)\{return )[\w$]\.endsWith\(`\.cjs`\)\|\|/, '$1'), 'isClassicWorkerUrl'],
             ['classic 之判斷不再去掉 ? 與 #', (t) => t.replace(/(function [\w$]+\(([\w$])\)\{return \2\.endsWith\(`\.cjs`\))\|\|\2\.split\(\/\[\?#\]\/\)\[0\]\.endsWith\(`\.cjs`\)/, '$1'), 'isClassicWorkerUrl'],
             ['跨來源改為同來源才成立', (t) => t.replace(/(new URL\([\w$],[\w$]\.href\)\.origin)!==/, '$1==='), 'isCrossOrigin'],
-            ['跨來源不再比對 location.origin', (t) => t.replace(/(new URL\([\w$],[\w$]\.href\)\.origin!==)[\w$]\.origin/, '$1""'), 'isCrossOrigin'],
-            ['跨來源且 classic 不再 fetch', (t) => t.replace(/let ([\w$])=await ([\w$]+)\(([\w$])\);try\{return ([\w$]+)\(\1,([\w$])\)\}finally\{URL\.revokeObjectURL/, 'let $1=$3;try{return $4($1,$5)}finally{URL.revokeObjectURL'), 'workerFactory'],
-            ['同來源不再直接建 worker', (t) => t.replace(/(return [\w$]+\(await [\w$]+\([\w$]\),[\w$]\);)if\(!([\w$]+)\(([\w$])\)\)return ([\w$]+)\(\3,([\w$])\);/, '$1'), 'workerFactory'],
-            ['不透明來源之 data: URL 分支不再限 module(classic 亦走該分支, 6.17.0 起新增之 #8912 分支)', (t) => t.replace(/(let [\w$]=[\w$.]+\.WORKER_URL\|\|[\w$]+\(\),[\w$]=![\w$]+\([\w$]\);if\()[\w$]+&&/, '$1'), 'workerFactory'],
-            ['不透明來源之 data: URL 分支被移除', (t) => t.replace(/if\([\w$]+&&[\w$]+\(\)\)return [\w$]+\(await [\w$]+\([\w$]\),[\w$]\);/, ''), 'workerFactory'],
+            ['跨來源不再比對頁面來源', (t) => t.replace(/(new URL\([\w$],[\w$]\.href\)\.origin!==)[\w$]/, '$1""'), 'isCrossOrigin'],
+            ['頁面來源改回只取 location.origin(6.22.0 前)', (t) => t.replace(/globalThis\.origin\|\|([\w$])\.origin;/, '$1.origin;'), 'isCrossOrigin'],
+            ['跨來源且 classic 不再 fetch', (t) => t.replace(/:await [\w$]+\(([\w$])\),([\w$])\):/, ':$1,$2):'), 'workerFactory'],
+            ['同來源不再直接建 worker', (t) => t.replace(/(:await [\w$]+\([\w$]\),[\w$]\):)[\w$]+\([\w$],[\w$]\)\}/, '$1null}'), 'workerFactory'],
+            ['不透明來源之 data: URL 分支不再限 module(classic 亦走該分支, 6.17.0 起新增之 #8912 分支)', (t) => t.replace(/(\.WORKER_URL\|\|[\w$]+\(\),[\w$]=![\w$]+\([\w$]\);return )[\w$]+&&/, '$1'), 'workerFactory'],
+            ['不透明來源之 data: URL 分支被移除', (t) => t.replace(/(\.WORKER_URL\|\|[\w$]+\(\),[\w$]=![\w$]+\([\w$]\);return )[\w$]+&&[\w$]+\(\)\?[\w$]+\(await [\w$]+\([\w$]\),[\w$]\):/, '$1'), 'workerFactory'],
             ['不透明來源判斷由 globalThis.origin 改為其他', (t) => t.replace('return globalThis.origin===`null`', 'return globalThis.origin===`nul1`'), '不透明來源判斷'],
             ['data: URL 輔助不再編碼', (t) => t.replace(/(return`data:text\/javascript;charset=utf-8,\$\{)encodeURIComponent\((await [\w$]+\([\w$]\))\)\}/, '$1$2}'), 'module 於不透明來源之 data: URL 輔助'],
             ['fetch 輔助不再檢查 response.ok', (t) => t.replace(/if\(!([\w$])\.ok\)throw Error\(`Failed to fetch worker script/, 'if(!1)throw Error(`Failed to fetch worker script'), 'fetch 輔助'],
