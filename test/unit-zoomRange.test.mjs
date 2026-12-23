@@ -87,9 +87,9 @@ describe('unit-zoomRange', function() {
         assert.strictEqual(computeBasicOpt({ zoom: 25 }).zoom, 25)
         assert.strictEqual(computeBasicOpt({ zoom: -3 }).zoom, -3)
         assert.strictEqual(computeBasicOpt({ zoom: 10.123456789 }).zoom, 10.123456789)
-        //±Infinity 亦原樣交地圖(由地圖夾至範圍端點, 元件以實際層級回寫)
-        assert.strictEqual(computeBasicOpt({ zoom: Infinity }).zoom, Infinity)
-        assert.strictEqual(computeBasicOpt({ zoom: -Infinity }).zoom, -Infinity)
+        //非有限數(±Infinity)視為未給, 取預設 6(依自有套件〈輸入參數之檢測機制〉, 不再交地圖夾至端點)
+        assert.strictEqual(computeBasicOpt({ zoom: Infinity }).zoom, 6)
+        assert.strictEqual(computeBasicOpt({ zoom: -Infinity }).zoom, 6)
     })
 
     it('U22 J-zoom 數字字串轉為數字; 非數值/未給為預設 6', function() {
@@ -193,9 +193,9 @@ describe('unit-zoomRange', function() {
                 assert.doesNotThrow(() => {
                     b = computeBasicOpt(opt)
                 }, `輸入 ${String(bz)}/${String(bc)}`)
-                //輸出合法: zoom 為數字(含 ±Infinity, 交地圖夾); 範圍 0<=min<=max<=24; center 為有限數且緯度 ±90 內
+                //輸出合法: zoom 為有限數(超出範圍者仍交地圖夾); 範圍 0<=min<=max<=24; center 為有限數且緯度 ±90 內
                 assert.strictEqual(typeof b.zoom, 'number')
-                assert.ok(!Number.isNaN(b.zoom))
+                assert.ok(Number.isFinite(b.zoom))
                 assert.ok(b.minZoom >= 0 && b.maxZoom <= 24 && b.minZoom <= b.maxZoom, `範圍 ${b.minZoom}~${b.maxZoom}`)
                 assert.ok(Number.isFinite(b.center[0]) && Number.isFinite(b.center[1]) && Math.abs(b.center[0]) <= 90, `center ${b.center}`)
                 let r = null

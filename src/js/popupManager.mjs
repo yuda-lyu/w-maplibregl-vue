@@ -2,9 +2,9 @@
  * popupManager.mjs
  * 方向性 Popup/Tooltip 建立、動態翻轉偵測、Icon 圖片註冊
  */
-import isNumber from 'lodash-es/isNumber.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import * as maplibregl from 'maplibre-gl' //maplibre-gl 6.x 起為 ESM-only 且移除 default export, 須以 namespace 方式匯入
+import { readPopupGap } from './numOpts.mjs'
 
 
 //方向 → maplibre Popup anchor/offset 對照(gap 為與錨點間距, anchorOffset 為額外偏移 [dx,dy], 正x=右移/正y=下移)。
@@ -51,7 +51,7 @@ function checkOverflow(dir, proj, cw, ch, elW, elH, gap, anchorOffset) {
  */
 export function createDirectionalPopup(map, lngLat, content, position, gap, extraOpts, anchorOffset) {
     if (!map) return null
-    gap = isNumber(gap) ? Math.abs(gap) : 5
+    gap = readPopupGap(gap)
     let posMap = buildPosMap(gap, anchorOffset)
 
     // 第一階段：以預估尺寸決定初始方向

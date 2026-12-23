@@ -18,5 +18,6 @@
 | 底圖、地形與疊加層 | `rulebook_basemap.md` | R6、R7、R8、R9、R10、R14、R18 | 改 `basemapManager.mjs`、`defBaseMaps.mjs`、`defTerrainMap.mjs`、底圖/地形/疊加層欄位或其執行期變更之差異判斷(含僅 `name`、僅地形倍率之就地路徑)、`previewOverlayOpacity` 時查 |
 | 位姿(縮放範圍與 `opt` 寫回) | `rulebook_pose.md` | R11、R12(含〈R12 實作後站點表〉)、R13、〈破壞性/行為變更紀錄:圖台縮放範圍預設放寬〉、〈重評條件〉 | 改 `opt.zoom`/`opt.center`/`opt.minZoom`/`opt.maxZoom`、`changeOpt` 位姿段、寫回(`holdWriteBack`、`panTarget`、`syncZoomFromMap` 等)、`configProcessor.computeBasicOpt`/`computeZoomRange`,或要新增任何元件改寫 `opt` 之欄位、評估是否調整 `opt` 雙向同步結構時查 |
 | 比例尺與移動狀態 | `rulebook_display.md` | R15、R16 | 改 `scaleBar.mjs`、比例尺顯示、`moveState.mjs`、根節點 `state` 屬性時查 |
+| 數值設定之檢測 | `rulebook_opts.md` | R21 | 改或新增任何數值選項(`opt`、各 `*Set`、面板、公開方法引數)、`src/js/numOpts.mjs`、叢集級數時查 |
 
 分檔各於檔頭說明收錄範圍;新增規則時依上表類型放入對應分檔,並更新本索引(單一檔逾約 30 KB 再依類型拆分).

@@ -22,7 +22,6 @@ import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
 import oc from 'wsemi/src/color.mjs'
 import dig from 'wsemi/src/dig.mjs'
 import calcContours from 'w-gis/src/calcContours.mjs'
@@ -31,6 +30,7 @@ import flattenMultiPolygon from 'w-gis/src/flattenMultiPolygon.mjs'
 import invCoordMultiPolygonOrMultiPolyline from 'w-gis/src/invCoordMultiPolygonOrMultiPolyline.mjs'
 import splitAndProcGeoJSON from 'w-gis/src/splitAndProcGeoJSON.mjs'
 import { offDelegatedListenersByLayer } from './layerVisibility.mjs'
+import { readSetNums, readPointLineWidth, readImageBounds, readImageOpacity, readLegendNumDig } from './numOpts.mjs'
 
 
 // ===== 工具函式 =====
@@ -433,11 +433,12 @@ export function getContourColor(k, n, gradient, funGetColor, polygonSet) {
  */
 export function buildContourLegend(data, contourSet) {
     let legends = lmap(data.polygonSets, 'range')
+    let numDig = readLegendNumDig(contourSet) //0~100 之整數才取位, 其餘不取(判準與元件正規化同一函數)
     function getText(k, range) {
         let low = range.low; let up = range.up; let delimiter = '-'
-        if (isNumber(contourSet.legendNumDig)) {
-            low = dig(range.low, contourSet.legendNumDig)
-            up = dig(range.up, contourSet.legendNumDig)
+        if (numDig !== null) {
+            low = dig(range.low, numDig)
+            up = dig(range.up, numDig)
         }
         if (isfun(contourSet.legendTextFormater)) {
             let r = contourSet.legendTextFormater({ low, up, legends, index: k })
@@ -540,6 +541,7 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
         let psIconSize = get(ps, 'iconSize', [25, 41])
         let psIconAnchor = get(ps, 'iconAnchor', null)
         let psIconKey = `point-icon-ps-${kid}`
+        let psLineWidth = readSetNums(ps, 1).lineWidth //圓點框線寬: 判準與元件正規化同一函數
 
         let features = []
         let iconLoadTasks = []
@@ -556,7 +558,7 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
                 props._radius = pt.radius || get(ps, 'size', 10)
                 props._fillColor = pt.fillColor || get(ps, 'fillColor', 'rgba(0,150,255,0.65)')
                 props._lineColor = pt.lineColor || get(ps, 'lineColor', 'rgba(255,255,255,1)')
-                props._lineWidth = pt.lineWidth || get(ps, 'lineWidth', 1)
+                props._lineWidth = readPointLineWidth(pt, psLineWidth)
             }
             else if (ptype === 'icon') {
                 let ptIconSrc = get(pt, 'iconSrc', null) || psIconSrc
@@ -1190,16 +1192,22 @@ export function renderImageSets(map, imageSets, tracked, callbacks) {
         if (!isestr(url)) {
             removeImageSetByKid(map, kid, tracked, store); return
         }
+        //四至為必要值: 任一缺漏或非有效數字即略過本影像(不靜默當 0), 警告為固定詞彙不含輸入值
+        let bds = readImageBounds(img)
+        if (bds === null) {
+            console.warn(`[WMaplibreglVue] imageSets[${k}].image 之 lngMin、lngMax、latMin、latMax 須皆為有效數字, 略過該影像`)
+            removeImageSetByKid(map, kid, tracked, store); return
+        }
         //四至以實際數值定 west/east/north/south, 不信任 lngMin/lngMax/latMin/latMax 之欄位命名方向:
         //呼叫端可能以「像素列慣例」填 latMin=頂列緯度(北, 較大值), 直接取 latMax 當頂邊會使影像上下顛倒。
         //maplibre image source 之 coordinates 須為 [左上, 右上, 右下, 左下](北在上), 故 north 取較大緯度。
         //對 latMin<latMax 之合規呼叫端結果不變。
-        let _lnA = cdbl(get(img, 'lngMin', 0)); let _lnB = cdbl(get(img, 'lngMax', 0))
-        let _ltA = cdbl(get(img, 'latMin', 0)); let _ltB = cdbl(get(img, 'latMax', 0))
+        let _lnA = bds.lngMin; let _lnB = bds.lngMax
+        let _ltA = bds.latMin; let _ltB = bds.latMax
         let lnW = _lnA < _lnB ? _lnA : _lnB; let lnE = _lnA > _lnB ? _lnA : _lnB
         let ltS = _ltA < _ltB ? _ltA : _ltB; let ltN = _ltA > _ltB ? _ltA : _ltB
         let coordinates = [[lnW, ltN], [lnE, ltN], [lnE, ltS], [lnW, ltS]]
-        let op = get(im, 'opacity', null); if (!isNumber(op)) op = 1
+        let op = readImageOpacity(im) //判準與元件正規化同一函數
         let sameImage = store.imageSetsPrev[kid] && isEqual(get(store.imageSetsPrev[kid], 'image', null), img) //須於覆寫 prev 前取值
         store.imageSetsPrev[kid] = im //實際套用才記錄(aliasing 契約同 pointSetsPrev: 整批替換 + visible 走獨立路徑)
         if (map.getSource(sid)) {

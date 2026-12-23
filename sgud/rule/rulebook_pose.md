@@ -66,7 +66,7 @@
 ## R13 opt 輸入正規化為全函式
 
 - **要求**:`computeBasicOpt`/`computeZoomRange` 對任何輸入(非數值、`NaN`、`±Infinity`、超界、數字字串、型別錯、`opt` 為 `null/undefined`)皆回合法值並**不拋錯**;不合法值之處置(預設/夾限/忽略)逐欄位寫於 `@vue-prop`:
-  - `zoom`:數字或數字字串;非數值(含 `NaN`)→6;**不夾範圍**(R11),`±Infinity` 亦原樣交地圖(由地圖夾至範圍端點,R12 回寫實際層級).
+  - `zoom`:有效數字(數字或數字字串);無效值(含 `NaN`、`±Infinity`、`'0x10'`)→6(2026-12-22 起依 R21,±Infinity 不再交地圖);**不夾範圍**(R11),超出範圍者由地圖拉入、R12 回寫實際層級.
   - `minZoom`/`maxZoom`:見 R11.
   - `center`:兩值皆須為**有限數**且緯度 |lat| ≤ 90(經度 |lng| 不限,maplibre 會 wrap),否則視為未給用預設 `[23.5, 121.1]`(`isNumber` 對 `NaN` 為 true,僅驗型別會使 `new Map` 拋 `Invalid LngLat latitude value`/`Invalid LngLat object: (NaN, NaN)` → 元件崩潰,執行中賦值則 `currentCenter` 被污染為非法值).數字字串 `['25','121']` 維持視為非法(HEAD 行為).
 - **why**:center 驗證為 R12 合併 `jumpTo` 之**前置條件**:center 非法時 `jumpTo` 先套 zoom 後設 center 而拋錯(`maplibre-gl-dev.mjs:43509-43513`),無地形時活的 transform 被半改且不發事件、有地形時 zoom 停在舊值而 `opt.zoom` 已寫新值;HEAD 為 `setZoom` 先成功、`panTo` 才拋錯,故不驗證即上線比 HEAD 更糟.

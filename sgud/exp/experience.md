@@ -97,3 +97,12 @@
 - **worker 相關改動要另查使用端之 CSP,不能只看「地圖有沒有出來」**:6.22.0 改 `isCrossOrigin`,file:// 下原供之 data: URL 照樣能載入(e2e F1–F4 全綠),但使用端所需 CSP 指令由 `worker-src blob:` 翻成 `worker-src data:`;改供 classic Blob URL 加 `#.cjs`(maplibre 認整串結尾)後只需 `worker-src blob:`.探測方式:file:// 與 sandbox 頁面各加 `<meta>` CSP,舊建置與新建置並排跑.
 - **驗 CSP 測試要先證明 CSP 真的在擋**:測試先以被禁止之資源(`new Worker('data:…')`)觸發 `securitypolicyviolation`,否則 meta 沒生效時斷言仍綠.
 - **預設值組合要納入並排探測**:本輪唯一看得出的相機行為改變在「globe＋地形」(本套件預設投影自動＋預設遠端 DEM),只測墨卡托或無地形看不出來;DEM 以 `context.route` 供全圖等高之 terrarium PNG 可讓偏移量固定可斷言.
+
+## 數值設定判定之經驗(2026-12-22 ml1071;規則帳本 R21)
+
+- **`k in def` 走原型鏈**:`mergePanel` 以 `in` 判「def 是否有此鍵」時,`Object.prototype` 被污染即把污染值當預設併入面板設定;該判斷本身多餘(結果物件已由 `def` 展開,無效值只要不覆蓋即可),改為不判斷.
+- **機械變異找出的缺口多在「同一行上之其他欄位」與「警告訊息之描述」**:正規化函數整行改寫後,該行之 `visible`、`id`、顏色沿用也算改動行;讀取器之 `desc` 引數只影響 `debug: true` 之警告,須以開 `debug` 之警告案釘住(`getOptReader.resetWarned()` 逐案重置去重表).
+- **繼承鍵案要比「自有鍵」**:函數回傳之 plain object,讀未寫入之鍵同樣繼承污染值,直接讀 `.x` 會假紅;測試只讀自有鍵.
+- **wsemi `getOptReader` 只讀 plain object 之自有屬性**:class 實例整個視為未給、存取器拋錯視為未給、警告僅 `opt.debug===true`;使用端之點物件可能是 class 實例,讀前攤平 `{ ...pt }`.
+- **改判準前先 Grep 測試內釘住舊行為者**:`unit-zoomRange` 曾斷言 `±Infinity` 原樣交地圖,改判準後須一併改.
+- **e2e 紅測**:本套件 e2e 經 dev server 讀 `src/`(非 `dist/`),以改前 `src/` 暫換即得修前紅;跑完還原並比雜湊.

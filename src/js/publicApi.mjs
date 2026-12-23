@@ -6,16 +6,14 @@
  */
 import get from 'lodash-es/get.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
-import isNumber from 'lodash-es/isNumber.js'
 import each from 'lodash-es/each.js'
 import size from 'lodash-es/size.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import getCentroidMultiPolygon from 'w-gis/src/getCentroidMultiPolygon.mjs'
+import { optReader, readSetIndex } from './numOpts.mjs'
 
 
 /**
@@ -53,8 +51,9 @@ export function getMapObject(map) {
  */
 export function calcPanToCenter(map, latLng, opt) {
     if (!isearr(latLng) || !map) return null
-    let ratioHorizontal = get(opt, 'ratioHorizontal'); if (isnum(ratioHorizontal)) ratioHorizontal = cdbl(ratioHorizontal)
-    let ratioVertical = get(opt, 'ratioVertical'); if (isnum(ratioVertical)) ratioVertical = cdbl(ratioVertical)
+    let rd = optReader(opt)
+    let ratioHorizontal = rd.num('ratioHorizontal', undefined, undefined, 'a number') //非有限數等視為未給(不偏移)
+    let ratioVertical = rd.num('ratioVertical', undefined, undefined, 'a number')
     let funLatLng = get(opt, 'funLatLng')
 
     let bds = map.getBounds()
@@ -63,17 +62,13 @@ export function calcPanToCenter(map, latLng, opt) {
     let lngMin = latLng[1] - lngRange / 2; let lngMax = latLng[1] + lngRange / 2
     let latMin = latLng[0] - latRange / 2; let latMax = latLng[0] + latRange / 2
 
-    let lngNew = null; let latNew = null
-    if (isNumber(ratioHorizontal)) {
-        let lngMaxNew = lngMax - lngRange * ratioHorizontal; lngNew = (lngMin + lngMaxNew) / 2
-    }
-    if (isNumber(ratioVertical)) {
-        let latMinNew = latMin + latRange * ratioVertical; latNew = (latMinNew + latMax) / 2
-    }
-
     let latLngNew = cloneDeep(latLng)
-    if (isNumber(ratioVertical)) latLngNew[0] = latNew
-    if (isNumber(ratioHorizontal)) latLngNew[1] = lngNew
+    if (ratioVertical !== undefined) {
+        let latMinNew = latMin + latRange * ratioVertical; latLngNew[0] = (latMinNew + latMax) / 2
+    }
+    if (ratioHorizontal !== undefined) {
+        let lngMaxNew = lngMax - lngRange * ratioHorizontal; latLngNew[1] = (lngMin + lngMaxNew) / 2
+    }
 
     if (isfun(funLatLng)) {
         latLngNew = funLatLng(latLng, { bds, lngRange, latRange, lngMin, lngMax, latMin, latMax, ratioHorizontal, ratioVertical, latLngNew })
@@ -141,14 +136,14 @@ export function findPointById(pointSets, targetId) {
 export function resolveFeatureById(id, polylineSets, polygonSets) {
     if (!isestr(id)) return null
     if (id.startsWith('polylineSet-')) {
-        let idx = parseInt(id.replace('polylineSet-', ''), 10)
+        let idx = readSetIndex(id.slice('polylineSet-'.length)); if (idx === null) return null
         let pls = get(polylineSets, idx, null); if (!pls) return null
         let center = calcPolylineCenter(get(pls, 'latLngs', []))
         if (!center) return null
         return { center, featureData: pls, ownerPath: `polylineSets.${idx}`, type: 'polyline' }
     }
     if (id.startsWith('polygonSet-')) {
-        let idx = parseInt(id.replace('polygonSet-', ''), 10)
+        let idx = readSetIndex(id.slice('polygonSet-'.length)); if (idx === null) return null
         let pg = get(polygonSets, idx, null); if (!pg) return null
         let center = calcPolygonCenter(get(pg, 'latLngs', []))
         if (!center) return null

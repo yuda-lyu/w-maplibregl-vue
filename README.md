@@ -75,7 +75,7 @@ let isIdle = wmaplibreglvue.$el.getAttribute('state') === 'idle'
 
 ## 連續調整疊加層透明度(`previewOverlayOpacity`)
 
-使用端自帶圖層列表與透明度滑桿時,拖曳滑桿期間要地圖即時跟著變,放開時才提交完整狀態。元件的 `setOverlayOpacity(idx, val)` 會回寫 `opt`、同步內部 `baseMaps` 並重繪面板,適合放開時提交,不適合逐幀呼叫(`opt` 愈大、圖層愈多,每次呼叫愈慢);拖曳中請改呼叫公開方法 `previewOverlayOpacity(name, val)`:只改地圖上該疊加層的繪製屬性,不回寫 `opt`、不改元件內部的 `baseMaps`、不重繪面板,可逐幀呼叫。
+使用端自帶圖層列表與透明度滑桿時,拖曳滑桿期間要地圖即時跟著變,放開時才提交完整狀態。元件的 `setOverlayOpacity(idx, val)` 會回寫 `opt`、同步內部 `baseMaps` 並重繪面板(`val` 須為 0~1 之有效數字,否則不改動任何資料並回 `false`),適合放開時提交,不適合逐幀呼叫(`opt` 愈大、圖層愈多,每次呼叫愈慢);拖曳中請改呼叫公開方法 `previewOverlayOpacity(name, val)`:只改地圖上該疊加層的繪製屬性,不回寫 `opt`、不改元件內部的 `baseMaps`、不重繪面板,可逐幀呼叫。
 
 ```js
 // 拖曳中(input 事件): 以名稱定位, 即時預覽
@@ -202,6 +202,26 @@ export default {
 }
 </script>
 ```
+
+## Breaking changes
+
+Versions later than 1.0.143 judge every numeric option by one rule. An optional number is accepted only when it is a finite number or a numeric string (`'12'`). `NaN`, `±Infinity`, `'Infinity'`, `'0x10'`, `'12abc'`, `''`, booleans, `null`, arrays, objects and values outside the documented range are treated as not given, and the default is used. Setting objects (the elements of `*Sets` and the panel settings) are read from their own properties only and must be plain objects (object literals or parsed JSON); the fields of class instances are treated as not given.
+
+Changes relative to 1.0.143:
+
+| Option / method | Before | Now |
+| --- | --- | --- |
+| `opt.zoom` | `±Infinity`, `'0x10'` were passed to the map | default `6` |
+| `opt.clusterPointsLevelNum` | rounded and floored at 1; a huge value or `Infinity` allocated until the page hung | integers from 1 to 16 only, otherwise `3` |
+| `opt.clusterPointsRadius`, `opt.clusterPointsMaxZoom` | any number | greater than 0 (else `50`); 0 to 24 (else `14`) |
+| `*Sets[i].order`, `lineWidth`, `lineWidthHover`; `popupResize.*`; panel `width`, `height`, `maxWidth`, `maxHeight`; compass `size` | numeric strings ignored or passed through as strings; `NaN`, `Infinity`, negative sizes and widths were used | numeric strings are converted; sizes and widths must be at least 0 |
+| `contourSets[i].fillOpacity`, `fillOpacityHover`; `panelBaseMaps.terrainMap.hillshadeExaggeration` | values outside 0 to 1 were passed to the map | 0 to 1 only, otherwise the default |
+| `panelBaseMaps.terrainMap.exaggeration` | negative values and `'Infinity'` were passed on | at least 0, otherwise `1.5` |
+| `contourSets[i].legendNumDig` | `NaN` and `1.5` were passed to the rounding | integers from 0 to 100 only, otherwise no rounding |
+| `imageSets[i].image` (`lngMin`, `lngMax`, `latMin`, `latMax`) | a missing or non-numeric value silently became `0` | the image is skipped and a warning is logged; other images are unaffected |
+| `setOverlayOpacity(idx, val)` | wrote `parseFloat(val)` into `baseMaps`, returned nothing | invalid values and values outside 0 to 1 change nothing and return `false`; otherwise returns `true` |
+| pan-to-center ratios (`ratioHorizontal`, `ratioVertical`); popup/tooltip offset taken from the point size | `Infinity`, `NaN` produced non-finite positions | ignored (the offset falls back to `5`) |
+| feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
 
 ## Testing
 

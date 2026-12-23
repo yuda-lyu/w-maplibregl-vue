@@ -6,7 +6,6 @@ AGENTS*.md
 .env
 .opencode
 .claude
-test-action
 test-screenshot
 test-html
 tmp

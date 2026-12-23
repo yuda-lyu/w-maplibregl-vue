@@ -9,18 +9,16 @@ import cloneDeep from 'lodash-es/cloneDeep.js'
 import isEqual from 'lodash-es/isEqual.js'
 import isobj from 'wsemi/src/isobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
+import { optReader, clampUnit, readOverlayOpacity, SPEC_NONNEG, SPEC_RATIO } from './numOpts.mjs'
 
 
 // 圖磚層級欄位正規化: 數字或數字字串; 非有限數、負數、非數值回 null(視為未給)。
 // maxzoom 無條件捨去、minzoom 無條件進位: maplibre 對小數層級之實際效果等同進位, 故捨去 maxzoom、進位 minzoom 方不請求服務沒有之層級
 function toTileZoom(v, kind) {
-    if (!isnum(v) || !Number.isFinite(Number(v))) return null //須先判有限: cdbl 經 lodash toFinite 會把 Infinity 轉成 Number.MAX_VALUE
-    let n = cdbl(v)
-    if (n < 0) return null
+    if (!isenum(v, SPEC_NONNEG)) return null
+    let n = Number(v)
     return kind === 'min' ? Math.ceil(n) : Math.floor(n)
 }
 
@@ -29,8 +27,9 @@ function toTileZoom(v, kind) {
 // 兩者皆有效但 minzoom > maxzoom 時只捨 minzoom 並警告(maxzoom 為保護性欄位, 不可因 minzoom 誤設而失去)。
 // useMin=false 供地形/陰影: DEM 低於 minzoom 時地形變平而非不顯示, 語義與底圖不同故不開放
 function assignSourceZoomRange(spec, cfg, label, useMin = true) {
-    let maxz = toTileZoom(get(cfg, 'maxzoom'), 'max')
-    let minz = useMin ? toTileZoom(get(cfg, 'minzoom'), 'min') : null
+    let rd = optReader(cfg)
+    let maxz = toTileZoom(rd.read('maxzoom'), 'max')
+    let minz = useMin ? toTileZoom(rd.read('minzoom'), 'min') : null
     if (minz !== null && maxz !== null && minz > maxz) {
         console.warn(`[basemapManager] ${label}: minzoom(${minz}) > maxzoom(${maxz}), 忽略 minzoom`)
         minz = null
@@ -52,11 +51,8 @@ export function getBaseMapOpacity(bm) {
     let type = get(bm, 'type', '')
     if (type === 'style') return null
     let def = type === 'vector' ? 0.8 : 1
-    let v = get(bm, 'opacity', null)
-    if (!isnum(v)) return def
-    v = Number(v)
-    if (!Number.isFinite(v)) return def
-    return Math.min(Math.max(v, 0), 1)
+    let v = optReader(bm).num('opacity', null, undefined, 'a number')
+    return v === null ? def : clampUnit(v) //超出 0~1 夾限(文件載明)
 }
 
 
@@ -238,9 +234,9 @@ export function applyBaseMaps(map, baseMaps) {
 }
 
 
-// 地形高度誇張倍率之單一解讀(整組重套與就地更新共用): 數字或數字字串取其值, 非數值視為未給 → 預設 1.5
+// 地形高度誇張倍率之單一解讀(整組重套與就地更新共用): 大於等於 0 之有效數字(或數字字串)取其值, 其餘視為未給 → 預設 1.5
 function getTerrainExaggeration(tm) {
-    return isnum(get(tm, 'exaggeration')) ? cdbl(tm.exaggeration) : 1.5
+    return optReader(tm).num('exaggeration', 1.5, SPEC_NONNEG, 'a non-negative number')
 }
 
 
@@ -343,7 +339,7 @@ export function applyTerrain(map, terrainMap, trackedLayerIds) {
             source: hillshadeSourceId,
             paint: {
                 'hillshade-shadow-color': '#473B24',
-                'hillshade-exaggeration': isnum(tm.hillshadeExaggeration) ? cdbl(tm.hillshadeExaggeration) : 0.5,
+                'hillshade-exaggeration': optReader(tm).num('hillshadeExaggeration', 0.5, SPEC_RATIO, 'a number from 0 to 1'),
             },
         }
         if (insertBefore && map.getLayer(insertBefore)) map.addLayer(hillshadeSpec, insertBefore)
@@ -385,18 +381,20 @@ export function toggleOverlayVisible(map, baseMaps, idx) {
 
 
 /**
- * 調整疊加圖層透明度
+ * 調整疊加圖層透明度(提交): 值有效時寫入 baseMaps[idx].opacity(數字)並套用至地圖圖層(圖層尚未加入者僅寫值)
  * @param {Object} map
  * @param {Array} baseMaps
  * @param {Number} idx
- * @param {Number|String} val
+ * @param {Number|String} val - 透明度, 須為 0~1 之有效數字(數字或數字字串), 判準同 previewOverlayOpacity
+ * @returns {Boolean} 是否已寫入: false 為查無條目、style 型、val 非有效數字或超出 0~1(皆不改 baseMaps)
  */
 export function setOverlayOpacity(map, baseMaps, idx, val) {
-    let bm = get(baseMaps, idx, null); if (!bm) return
-    if (bm.type === 'style') return //style 型別為整組 style 圖層, 各層自帶 opacity(常為 zoom 表達式, 且含 raster/fill-extrusion 等多種 paint), 不支援整組透明度調整
-    bm.opacity = parseFloat(val)
+    let bm = get(baseMaps, idx, null); if (!bm) return false
+    if (bm.type === 'style') return false //style 型別為整組 style 圖層, 各層自帶 opacity(常為 zoom 表達式, 且含 raster/fill-extrusion 等多種 paint), 不支援整組透明度調整
+    let v = readOverlayOpacity(val); if (v === null) return false
+    bm.opacity = v
     let id = `basemap-layer-${baseMapKeys(baseMaps)[idx]}`
-    if (!map || !map.getLayer(id)) return
+    if (!map || !map.getLayer(id)) return true
     if (bm.type === 'vector') {
         let lt = bm.layerType || 'fill'
         if (lt === 'fill-extrusion') map.setPaintProperty(id, 'fill-extrusion-opacity', bm.opacity)
@@ -406,6 +404,7 @@ export function setOverlayOpacity(map, baseMaps, idx, val) {
     else {
         map.setPaintProperty(id, 'raster-opacity', bm.opacity)
     }
+    return true
 }
 
 
@@ -424,9 +423,7 @@ export function setOverlayOpacity(map, baseMaps, idx, val) {
  */
 export function previewOverlayOpacity(map, baseMaps, name, val) {
     if (!map || !isarr(baseMaps) || !isestr(name)) return false
-    if (!isenum(val)) return false //有效數字(數字或數字字串, 不收 NaN/Infinity/'0x10'/標記字串/包裝物件/布林)
-    let v = Number(val) //檢測之值即使用之值: 其後只用轉換值, 不把字串交給 maplibre
-    if (v < 0 || v > 1) return false //必須參數超出範圍不夾限, 回 false(與 opt 鍵之夾限不同)
+    let v = readOverlayOpacity(val); if (v === null) return false //0~1 之有效數字(與 setOverlayOpacity 同一判準); 必須參數超出範圍不夾限(與 opt 鍵之夾限不同); 檢測之值即使用之值
     try {
         let idx = -1
         let n = 0

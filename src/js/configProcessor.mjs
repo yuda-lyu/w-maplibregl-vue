@@ -13,18 +13,35 @@ import isbol from 'wsemi/src/isbol.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
+import { optReader, SPEC_NONNEG, SPEC_POSITIVE, CLUSTER_LEVEL_NUM_MAX } from './numOpts.mjs'
 
 
-/** 面板尺寸樣式輔助（純函式） */
+const PANEL_SIZE_KEYS = ['width', 'maxWidth', 'height', 'maxHeight']
+
+
+//合併面板設定: 數值鍵另以讀取器讀(無效或未給者沿用 def 之值, def 無該鍵者結果亦無), 其餘鍵原樣覆蓋 def;
+//不以展開運算子整份合併, 因展開會觸發存取器, 讀取拋錯之數值鍵即使整個面板失敗
+function mergePanel(def, user, numKeys) {
+    let rest = isobj(user) ? Object.fromEntries(Object.keys(user).filter((k) => !numKeys.includes(k)).map((k) => [k, user[k]])) : {}
+    let p = { ...def, ...rest }
+    let rd = optReader(user)
+    numKeys.forEach((k) => {
+        let v = rd.num(k, null, SPEC_NONNEG, 'a non-negative number') //無效或未給者不覆蓋, 沿用 p 內展開自 def 之值
+        if (v !== null) p[k] = v
+    })
+    return p
+}
+
+
+/** 面板尺寸樣式輔助（純函式）: p 之 width、maxWidth、height、maxHeight 須大於等於 0(單位 px), 無效者不寫樣式 */
 export function buildPanelStyle(p) {
     let s = {}
-    if (isNumber(p.width)) s.width = `${p.width}px`
-    if (isNumber(p.maxWidth)) s.maxWidth = `${p.maxWidth}px`
-    if (isNumber(p.height)) s.height = `${p.height}px`
-    if (isNumber(p.maxHeight)) s.maxHeight = `${p.maxHeight}px`
+    let rd = optReader(p)
+    PANEL_SIZE_KEYS.forEach((k) => {
+        let v = rd.num(k, null, SPEC_NONNEG, 'a non-negative number')
+        if (v !== null) s[k] = `${v}px`
+    })
     return s
 }
 
@@ -41,8 +58,7 @@ export function buildPanelStyle(p) {
  */
 export function computePanelBaseMaps(opt, currentBaseMaps, currentTerrainMapTemp, currentBaseMapsDataTemp, defBaseMapsData, defTerrainMapData) {
     let def = { show: true, position: 'topleft', baseMaps: [], stopWheel: false }
-    let p = get(opt, 'panelBaseMaps', null); if (!isobj(p)) p = {}
-    p = { ...def, ...p }
+    let p = mergePanel(def, get(opt, 'panelBaseMaps', null), PANEL_SIZE_KEYS)
     if (size(get(p, 'baseMaps', [])) === 0) {
         p.baseMaps = size(currentBaseMaps) === 0 ? cloneDeep(defBaseMapsData) : cloneDeep(currentBaseMaps)
     }
@@ -81,24 +97,21 @@ export function computePanelCompassRose(opt, uiResData) {
         iconSrcLight: uiResData.iconCompassRoseLight,
         iconSrcDark: uiResData.iconCompassRoseDark,
     }
-    let p = get(opt, 'panelCompassRose', null); if (!isobj(p)) p = {}
-    return cloneDeep({ ...def, ...p })
+    return cloneDeep(mergePanel(def, get(opt, 'panelCompassRose', null), ['size']))
 }
 
 
 /** 計算 3D 指北針面板配置 */
 export function computePanelCompass3d(opt) {
     let def = { show: true, position: 'topright', size: 44 }
-    let p = get(opt, 'panelCompass3d', null); if (!isobj(p)) p = {}
-    return cloneDeep({ ...def, ...p })
+    return cloneDeep(mergePanel(def, get(opt, 'panelCompass3d', null), ['size']))
 }
 
 
 /** 計算地圖資訊面板配置 */
 export function computePanelLabels(opt) {
     let def = { show: true, title: '', useItems: ['lng', 'lat', 'zoom'], lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', position: 'topright' }
-    let p = get(opt, 'panelLabels', null); if (!isobj(p)) p = {}
-    p = cloneDeep({ ...def, ...p }); p.style = buildPanelStyle(p)
+    let p = cloneDeep(mergePanel(def, get(opt, 'panelLabels', null), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
     return p
 }
 
@@ -106,8 +119,7 @@ export function computePanelLabels(opt) {
 /** 計算圖層顯隱面板配置 */
 export function computePanelItems(opt) {
     let def = { show: true, position: 'topleft', stopWheel: false }
-    let p = get(opt, 'panelItems', null); if (!isobj(p)) p = {}
-    p = cloneDeep({ ...def, ...p }); p.style = buildPanelStyle(p)
+    let p = cloneDeep(mergePanel(def, get(opt, 'panelItems', null), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
     return p
 }
 
@@ -131,8 +143,7 @@ export function computePanelScale(opt) {
 /** 計算圖例面板配置 */
 export function computePanelLegends(opt) {
     let def = { show: true, position: 'bottomright', maxWidth: 300, stopWheel: false }
-    let p = get(opt, 'panelLegends', null); if (!isobj(p)) p = {}
-    p = cloneDeep({ ...def, ...p }); p.style = buildPanelStyle(p)
+    let p = cloneDeep(mergePanel(def, get(opt, 'panelLegends', null), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
     return p
 }
 
@@ -146,12 +157,10 @@ export function computePanelLegends(opt) {
 export function computeClusterOpts(opt) {
     let cpEnabled = get(opt, 'clusterPoints', null)
     if (!isbol(cpEnabled)) cpEnabled = false
-    let cpRadius = get(opt, 'clusterPointsRadius', null)
-    if (!isnum(cpRadius)) cpRadius = 50; else cpRadius = cdbl(cpRadius)
-    let cpMaxZoom = get(opt, 'clusterPointsMaxZoom', null)
-    if (!isnum(cpMaxZoom)) cpMaxZoom = 14; else cpMaxZoom = cdbl(cpMaxZoom)
-    let cpLevelNum = get(opt, 'clusterPointsLevelNum', null)
-    if (!isnum(cpLevelNum)) cpLevelNum = 3; else cpLevelNum = Math.max(1, Math.round(cdbl(cpLevelNum)))
+    let rd = optReader(opt)
+    let cpRadius = rd.num('clusterPointsRadius', 50, SPEC_POSITIVE, 'a number greater than 0')
+    let cpMaxZoom = rd.num('clusterPointsMaxZoom', 14, { min: 0, max: LIM_ZOOM }, 'a number from 0 to 24')
+    let cpLevelNum = rd.int('clusterPointsLevelNum', 3, { min: 1, max: CLUSTER_LEVEL_NUM_MAX }, `an integer from 1 to ${CLUSTER_LEVEL_NUM_MAX}`)
     //預設陣列補齊到指定長度: levelNum > 預設長度時依規則外插, 避免靜默降級成較少級數
     let padArr = (arr, n, fnNext) => {
         let r = arr.slice(0, n)
@@ -209,23 +218,23 @@ export const DEF_MIN_ZOOM = 0
 export const DEF_MAX_ZOOM = 22
 const LIM_ZOOM = 24 //maplibre MapOptions 之合法上限
 
-function toZoomLimit(v) {
-    if (!isnum(v)) return null
-    v = Number(v)
-    if (!Number.isFinite(v)) return null
-    return Math.min(Math.max(v, 0), LIM_ZOOM)
+//超出 0~24 者夾限(文件載明); 非有效數字者回 null(視為未給)
+function toZoomLimit(rd, key) {
+    let v = rd.num(key, null, undefined, 'a number')
+    return v === null ? null : Math.min(Math.max(v, 0), LIM_ZOOM)
 }
 
 /**
- * 正規化圖台縮放範圍(opt.minZoom、opt.maxZoom): 數字或數字字串依數值; 非數值/非有限視為未給用預設(0、22); 夾在 0~24;
+ * 正規化圖台縮放範圍(opt.minZoom、opt.maxZoom): 有效數字或數字字串依數值; 非有限數、'0x10' 等非有效數字視為未給用預設(0、22); 夾在 0~24;
  * minZoom 大於 maxZoom 時忽略 minZoom(ignoredMin=true, 由呼叫端警告一次; 同圖磚 minzoom/maxzoom 之作法, maxZoom 為保護性欄位)。
  * 範圍只交給地圖把關(R11), 元件側不另夾 opt.zoom
  * @param {Object} opt
  * @returns {{ minZoom: Number, maxZoom: Number, ignoredMin: Boolean }}
  */
 export function computeZoomRange(opt) {
-    let mn = toZoomLimit(get(opt, 'minZoom', null))
-    let mx = toZoomLimit(get(opt, 'maxZoom', null))
+    let rd = optReader(opt)
+    let mn = toZoomLimit(rd, 'minZoom')
+    let mx = toZoomLimit(rd, 'maxZoom')
     let minZoom = mn === null ? DEF_MIN_ZOOM : mn
     let maxZoom = mx === null ? DEF_MAX_ZOOM : mx
     let ignoredMin = false
@@ -255,9 +264,9 @@ export function computeBasicOpt(opt, currentZoom, currentCenter) {
     let zr = computeZoomRange(opt)
 
     //zoom 不在此夾值: 層級範圍只由地圖之 minZoom/maxZoom 把關(地圖實際可達層級另受投影影響, 如 globe 之下限隨緯度而略低於 minZoom,
-    //元件側另夾一次必與地圖實際值不一致而拉回); 超出範圍之值交 map.setZoom/jumpTo, 由 changeOpt 以地圖實際值回寫
-    let zoom = get(opt, 'zoom', null)
-    zoom = isnum(zoom) ? Number(zoom) : 6
+    //元件側另夾一次必與地圖實際值不一致而拉回); 超出範圍之值交 map.setZoom/jumpTo, 由 changeOpt 以地圖實際值回寫;
+    //非有限數、'0x10' 等非有效數字視為未給(預設 6)
+    let zoom = optReader(opt).num('zoom', 6, undefined, 'a number')
 
     let center = get(opt, 'center', null)
     if (!isValidCenter(center)) center = [23.5, 121.1]
