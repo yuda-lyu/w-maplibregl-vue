@@ -155,21 +155,32 @@
           panelBaseMaps: {
             baseMaps: [
               {
-                name: "Mapbox",
-                url:
-                  "//api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.png?access_token=pk.eyJ1Ijoic2VtaXNwaGVyZSIsImEiOiJja2s1anBrZzMwN3NkMndsOGt6MHo5ajI5In0._vUKnQ57n7UcWsWgOPIEgQ",
-                visible: true
-              },
-              {
                 name: "OpenStreetMap",
-                url: "//{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-                visible: false
+                url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+                colorShade: "light",
+                visible: true,
+                maxzoom: 19,
+                attribution:
+                  '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors'
               },
               {
                 name: "OpenTopoMap",
-                url: "//{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
-                visible: false
+                url: "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+                colorShade: "light",
+                visible: false,
+                maxzoom: 17,
+                attribution:
+                  'Kartendaten: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende, SRTM | Kartendarstellung: &copy; <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank">CC-BY-SA</a>)'
               }
+              // Services that require an access token are not built in. Apply for your own token and give the url here:
+              // {
+              //     name: 'My satellite',
+              //     url: 'https://api.example.com/satellite/{z}/{x}/{y}.png?access_token=YOUR_TOKEN',
+              //     colorShade: 'dark',
+              //     visible: false,
+              //     maxzoom: 22,
+              //     attribution: '&copy; <a href="https://www.example.com/terms" target="_blank">Provider</a>',
+              // },
             ]
           }
         },
