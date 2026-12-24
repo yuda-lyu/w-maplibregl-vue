@@ -107,7 +107,7 @@
     <div id="app" class="bkh" style>
         <div style="padding-bottom:10px; font-size:0.85rem; color:#777;">
             baseMaps[i].opacity 驗證頁(e2e 用): 疊加層(colorShade 空字串)的預設透明度與值域由
-            <b>getBaseMapOpacity</b> 單一決定，面板滑桿、百分比與實繪(paint)一致：raster與wms預設1、vector預設0.8，可給數字或數字字串，超出0~1夾限，非數值視為未給；type為'style'時不支援，面板不顯示滑桿。本頁各疊加層未勾選時圖層即已建立(visibility none)，圖磚與 TileJSON 皆免網路。
+            <b>getBaseMapOpacity</b> 單一決定，面板滑桿、百分比與實繪(paint)一致：raster與wms預設1、vector預設0.8，可給數字或數字字串，超出0~1夾限，非數值視為未給；type為'style'時不支援，面板不顯示滑桿。本頁各疊加層未勾選時圖層即已建立(visibility none)，惟type為'style'者於首次勾選時才建立；圖磚與 TileJSON 皆免網路。
         </div>
 
         <div style="position:relative;">

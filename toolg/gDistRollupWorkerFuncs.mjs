@@ -29,11 +29,11 @@ import { rollup } from 'rollup'
 //  JSON.stringify 輸出為字串字面值, 不經任何模板或字串替換, 故無該問題。
 //  且 base64 會多出約 33% 體積與執行期解碼成本, 而 wsemi 之 b642u8arr 底層 crypto-js 亦自述
 //  「沒有支援chunk或stream機制, 無法處理大量資料」, 不宜用於本處之資料量(約 500KB)。
-//  沿用其做法之處為「Blob + createObjectURL 建立 worker」, 見 src/js/mapCore.mjs。
+//  沿用其做法之處為「Blob + createObjectURL 建立 worker」, 見 src/js/maplibreWorker.mjs。
 //
 //why 另匯出 classicLength(classic 版前段之長度):
 //  內嵌原始碼為 ESM, 於 file:// 頁面(於檔案總管直接開啟 html)與不透明來源(sandbox iframe)下, Chrome 無法以 module worker
-//  載入 Blob, 須改供 classic 版(去掉末尾 export 之前段, 以 data: URL 供 maplibre), 見 src/js/mapCore.mjs。
+//  載入 Blob, 須改供 classic 版(去掉末尾 export 之前段)之 Blob URL, 結尾加 '#.cjs' 使 maplibre 以 classic worker 載入, 見 src/js/maplibreWorker.mjs。
 //  「哪一段是合法 classic 腳本」之切分規則只寫在下方 findClassicLength 一處, 由本腳本以 vm.Script 解析驗證,
 //  不合法(殘留 import/export、import.meta、語法錯誤)即中止產製; 使用端與測試皆只讀其結果(classicLength)。
 //
@@ -106,7 +106,7 @@ async function gDistRollupWorkerFuncs() {
         throw new Error(`打包後仍殘留外部 import: ${mRest[0].slice(0, 120)}`)
     }
 
-    //classic 版前段之長度(file:// 與不透明來源之頁面以 classic worker 載入, 見 src/js/mapCore.mjs), 不合法即中止
+    //classic 版前段之長度(file:// 與不透明來源之頁面以 classic worker 載入, 見 src/js/maplibreWorker.mjs), 不合法即中止
     let classicLength = findClassicLength(code)
 
     let c = ''
@@ -119,8 +119,8 @@ async function gDistRollupWorkerFuncs() {
     c += ` * maplibre-gl 版本: ${ver}\n`
     c += ` *\n`
     c += ` * why: maplibre 6.x 起 worker 為外部檔案, 打包器無法代為處理; 本套件改以 Blob 於執行期載入,\n`
-    c += ` *      使使用端無須另行部署 worker 檔案或設定 setWorkerUrl; file:// 與不透明來源之頁面改以 data: URL 供 classic 版(classicLength)。\n`
-    c += ` *      詳見 toolg/gDistRollupWorkerFuncs.mjs、src/js/mapCore.mjs\n`
+    c += ` *      使使用端無須另行部署 worker 檔案或設定 setWorkerUrl; file:// 與不透明來源之頁面改供 classic 版(classicLength)之 Blob URL, 結尾加 '#.cjs' 使 maplibre 以 classic worker 載入。\n`
+    c += ` *      詳見 toolg/gDistRollupWorkerFuncs.mjs、src/js/maplibreWorker.mjs\n`
     c += ` */\n`
     c += `\n`
     c += `export const maplibreVersion = ${JSON.stringify(ver)}\n`

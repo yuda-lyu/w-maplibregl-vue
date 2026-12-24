@@ -10,12 +10,12 @@
 
 | 類型 | 檔 | 收錄節 | 何時查 |
 | --- | --- | --- | --- |
-| 依賴、建置與 worker 載入 | `rulebook_build.md` | R1、R2、R3、R4、R17 | 改 `package.json` 之 maplibre-gl 版號、`mapCore.mjs` 之 worker 設定、建置腳本或 `script.txt`、file:// 或 sandbox iframe 載入問題時查 |
+| 依賴、建置與 worker 載入 | `rulebook_build.md` | R1、R2、R3、R4、R17 | 改 `package.json` 之 maplibre-gl 版號、`maplibreWorker.mjs`(worker 供給)、建置腳本或 `script.txt`、file:// 或 sandbox iframe 載入問題時查 |
 | maplibre-gl 升版之破壞性變更紀錄 | `rulebook_upgrade.md` | 〈破壞性變更紀錄:maplibre-gl 6.19.0 → 6.20.0〉(2026-12-05 mg913)、〈6.20.0 → 6.21.0〉(2026-12-12 mg1104);6.18.0 → 6.19.0 與更舊各節在 `rulebook_upgrade_hist.md` | 升 maplibre-gl(任何版本)前後查:上次逐項核對之影響清單、並排探測作法與數據、日後升版須重評項 |
 | 同上(較舊各版) | `rulebook_upgrade_hist.md` | 〈破壞性變更紀錄:maplibre-gl 5.24.0 → 6.x〉、〈6.14.0 → 6.16.0〉、〈6.16.0 → 6.18.0〉(2026-12-05 自 `rulebook_upgrade.md` 逐字搬移) | 追查較舊版本引入之行為時查 |
 | 測試配置與 e2e | `rulebook_test.md` | R5(含〈e2e 外部 script 本機副本〉、〈e2e 進場載入條件〉)、〈e2e 映射(本套件之落地與偏離)〉 | 新增或改測試檔、跑測試、改 e2e 進場(首頁載入條件、`gotoApp`)、查 e2e 映射與偏離時查 |
 | e2e 埠與啟動瀏覽器 | `rulebook_e2e.md` | R19、R20(2026-11-19 wml550b 自 `rulebook_test.md` 逐字搬移) | 改 e2e 啟動輔助(`e2e-setup.mjs` 之 `startServer`、`e2ePorts.mjs`)、基準埠或埠位移、啟動瀏覽器(經 w-playwright,R20)時查 |
-| 底圖、地形與疊加層 | `rulebook_basemap.md` | R6、R7、R8、R9、R10、R14、R18 | 改 `basemapManager.mjs`、`defBaseMaps.mjs`、`defTerrainMap.mjs`、底圖/地形/疊加層欄位或其執行期變更之差異判斷(含僅 `name`、僅地形倍率之就地路徑)、`previewOverlayOpacity` 時查 |
+| 底圖、地形與疊加層 | `rulebook_basemap.md` | R6、R7、R8、R9、R10、R14、R18、R22 | 改 `basemapManager.mjs`、`defBaseMaps.mjs`、`defTerrainMap.mjs`、底圖/地形/疊加層欄位或其執行期變更之差異判斷(含僅 `name`、僅地形倍率之就地路徑)、`previewOverlayOpacity`、來源標示(`attribution`、右下角該行與底部面板之讓位)時查 |
 | 位姿(縮放範圍與 `opt` 寫回) | `rulebook_pose.md` | R11、R12(含〈R12 實作後站點表〉)、R13、〈破壞性/行為變更紀錄:圖台縮放範圍預設放寬〉、〈重評條件〉 | 改 `opt.zoom`/`opt.center`/`opt.minZoom`/`opt.maxZoom`、`changeOpt` 位姿段、寫回(`holdWriteBack`、`panTarget`、`syncZoomFromMap` 等)、`configProcessor.computeBasicOpt`/`computeZoomRange`,或要新增任何元件改寫 `opt` 之欄位、評估是否調整 `opt` 雙向同步結構時查 |
 | 比例尺與移動狀態 | `rulebook_display.md` | R15、R16 | 改 `scaleBar.mjs`、比例尺顯示、`moveState.mjs`、根節點 `state` 屬性時查 |
 | 數值設定之檢測 | `rulebook_opts.md` | R21 | 改或新增任何數值選項(`opt`、各 `*Set`、面板、公開方法引數)、`src/js/numOpts.mjs`、叢集級數時查 |

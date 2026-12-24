@@ -1,4 +1,4 @@
-// unit: file:// 與不透明來源(sandbox iframe)以 classic 版 worker 載入之純邏輯(src/js/mapCore.mjs、toolg/gDistRollupWorkerFuncs.mjs, 規則帳本 R17)
+// unit: file:// 與不透明來源(sandbox iframe)以 classic 版 worker 載入之純邏輯(src/js/maplibreWorker.mjs、toolg/gDistRollupWorkerFuncs.mjs, 規則帳本 R17)
 //
 // 不需瀏覽器; 真瀏覽器於 file:// 與 sandbox iframe 載入 worker 之結果由 test/e2e-fileprotocol.test.mjs 驗證。
 // 規格句(以下代稱 J-xxx):
@@ -10,14 +10,16 @@
 //            含非 ASCII 與 URL/模板特殊字元之原始碼原樣保存
 //   J-maplibre  依賴之 maplibre 內部判斷(整串或去掉 ?、# 後以 '.cjs' 結尾為 classic; 跨來源且 classic 時 fetch 後建 Blob; 跨來源以 URL 來源與 globalThis.origin || location.origin 比對;
 //            6.17.0 起(#8912)不透明來源之 module worker 改 fetch 後以 data: URL 建, 該分支只限 module——本套件之 classic Blob URL 不經此分支)未變;
-//            此為第三方實作細節, maplibre-gl 升版若改了, 本案即紅, 須重新評估 mapCore.mjs 之 classic Blob URL 作法並跑 e2e-fileprotocol
+//            此為第三方實作細節, maplibre-gl 升版若改了, 本案即紅, 須重新評估 maplibreWorker.mjs 之 classic Blob URL 作法並跑 e2e-fileprotocol
+//   J-ensure ensureWorkerUrl(規則帳本 R3): 設定 worker URL 之唯一處, 可重複呼叫, 每個頁面只建一個 Blob URL 並只設定一次; 供他套件單獨匯入, 故 maplibreWorker.mjs 只匯入 maplibre-gl 與內嵌原始碼
 import assert from 'assert'
 import { resolveObjectURL } from 'buffer'
 import fs from 'fs'
 import vm from 'vm'
 import workerSource, { classicLength } from '../src/js/maplibreWorkerInline.mjs'
-import { needClassicWorker, buildClassicWorkerUrl } from '../src/js/mapCore.mjs'
+import { needClassicWorker, buildClassicWorkerUrl } from '../src/js/maplibreWorker.mjs'
 import { findClassicLength } from '../toolg/gDistRollupWorkerFuncs.mjs'
+import { importsOf } from './tools/astWalk.mjs'
 
 //maplibre 判斷 classic 之規則(maplibre-gl 之 isClassicWorkerUrl 的複本, 由 U52 釘住其與 maplibre 同步)
 //6.15.0 起(#8769)於「去掉 ?、# 後以 .cjs 結尾」之前加「整串 URL 以 .cjs 結尾」; 本套件之 Blob URL 結尾加 '#.cjs', 只靠整串比對成立
@@ -33,7 +35,7 @@ let readBlobUrl = async (url) => {
 
 let EXPORT_TAIL = /^\n*export\s*\{\s*[\w$]+\s+as\s+default\s*\};?\s*$/
 
-//檢查 maplibre-gl 主程式(production build, 識別字被壓縮故以 [\w$]+ 代之: 6.16.0 起壓縮器產生含 $ 之識別字如 $c, 純 \w 比對不到)內 worker 建立之判斷是否仍如 mapCore.mjs 所依賴; 回傳未通過之檢查名稱
+//檢查 maplibre-gl 主程式(production build, 識別字被壓縮故以 [\w$]+ 代之: 6.16.0 起壓縮器產生含 $ 之識別字如 $c, 純 \w 比對不到)內 worker 建立之判斷是否仍如 maplibreWorker.mjs 所依賴; 回傳未通過之檢查名稱
 function checkMaplibreWorkerFactory(s) {
     let failed = []
     let checks = [
@@ -130,7 +132,7 @@ describe('unit-workerClassic', function() {
     // ---- J-url ----
     it('U50 buildClassicWorkerUrl: Blob URL 結尾加 #.cjs 判為 classic, 內容為 classic 前段, 特殊字元原樣保存', async function() {
         // J-url: 原始碼含非 ASCII、#、?、%、反引號、${}、換行、引號與末尾 export
-        let front = 'var a = "中文 #hash ?q=1 %41 `tpl` ${x} \'s\' \\"d\\"";\nself.x = a;'
+        let front = 'var a = "中文 #hash ?q=1 %41 `tpl` ${x} \'s\' \\"d\\"";\nself.x = a;' //eslint-disable-line no-template-curly-in-string
         let src = front + '\n\nexport { a as default };\n'
         let len = findClassicLength(src)
         let url = buildClassicWorkerUrl(src, len)
@@ -166,7 +168,7 @@ describe('unit-workerClassic', function() {
 
     // ---- J-cond + J-url 接線 ----
     it('U73 createMap 於 file: 頁面: 交給 maplibre 之 worker URL 為 classic Blob URL, 內容為內嵌原始碼之 classic 前段', async function() {
-        // J-cond + J-url: 以 maplibregl.getWorkerUrl() 觀察本套件交付之 URL(mapCore 之 worker URL 每行程只設一次, 本案須為此行程首次呼叫 createMap 者)
+        // J-cond + J-url: 以 maplibregl.getWorkerUrl() 觀察本套件交付之 URL(maplibreWorker.mjs 之 worker URL 每行程只設一次, 本案須為此行程首次呼叫 createMap 者)
         let { createMap } = await import('../src/js/mapCore.mjs')
         let maplibregl = await import('maplibre-gl')
         assert.strictEqual(maplibregl.getWorkerUrl(), '', '前置: 尚未設定 worker URL')
@@ -186,11 +188,78 @@ describe('unit-workerClassic', function() {
         assert.strictEqual(await readBlobUrl(url), workerSource.slice(0, classicLength), 'Blob 內容 = 內嵌原始碼之 classic 前段')
     })
 
+    // ---- J-ensure ----
+    it('U74 ensureWorkerUrl 可重複呼叫: 只建一個 Blob URL、只設定一次, 可辨識來源之頁面為 module Blob 且不釋放', async function() {
+        let maplibregl = await import('maplibre-gl')
+        //以查詢字串取得未曾設定過之模組實例(該檔之 urlWorker 為模組層變數)
+        let { ensureWorkerUrl } = await import('../src/js/maplibreWorker.mjs?u74')
+        let url0 = maplibregl.getWorkerUrl()
+        let blobs = []
+        let revoked = []
+        let keep = { window: globalThis.window, location: globalThis.location }
+        globalThis.window = {
+            URL: {
+                createObjectURL: (blob) => `blob:http://a.example/${blobs.push(blob)}`,
+                revokeObjectURL: (u) => revoked.push(u),
+            },
+        }
+        globalThis.location = { protocol: 'http:' }
+        try {
+            for (let i = 0; i < 3; i++) {
+                ensureWorkerUrl()
+                assert.strictEqual(maplibregl.getWorkerUrl(), 'blob:http://a.example/1') // J-ensure: 多張地圖共用同一 URL
+            }
+        }
+        finally {
+            globalThis.window = keep.window
+            globalThis.location = keep.location
+            maplibregl.setWorkerUrl(url0)
+        }
+        assert.strictEqual(blobs.length, 1) // J-ensure: 只建一個
+        assert.strictEqual(await blobs[0].text(), workerSource)
+        assert.deepStrictEqual(revoked, [], '交給 maplibre 之 Blob URL 不得釋放')
+    })
+
+    it('U75 worker 供給只在 maplibreWorker.mjs 一處, 且該檔只匯入 maplibre-gl 與內嵌原始碼', function() {
+        let fd = new URL('../src/', import.meta.url)
+        let files = fs.readdirSync(fd, { recursive: true }).map((f) => f.replaceAll('\\', '/')).filter((f) => /\.(mjs|vue)$/.test(f) && f !== 'js/maplibreWorkerInline.mjs')
+        assert.ok(files.length > 100, `前提: 盤點到 src 之檔案, 實際 ${files.length}`)
+        let rd = (f) => fs.readFileSync(new URL(f, fd), 'utf8')
+        let where = (re) => files.filter((f) => re.test(rd(f)))
+        assert.deepStrictEqual(where(/setWorkerUrl\(/), ['js/maplibreWorker.mjs']) // J-ensure: 唯一設定處
+        assert.deepStrictEqual(where(/function (?:ensureWorkerUrl|needClassicWorker|buildClassicWorkerUrl)\b/), ['js/maplibreWorker.mjs']) // J-ensure: 不留重複定義
+        assert.deepStrictEqual(where(/maplibreWorkerInline\.mjs'/), ['js/maplibreWorker.mjs'])
+        assert.deepStrictEqual(importsOf(rd('js/maplibreWorker.mjs')), ['maplibre-gl', './maplibreWorkerInline.mjs']) // J-ensure: 不得匯入元件或其他模組
+    })
+
+    it('U76 U75 之匯入來源收集本身有鑑別力: 靜態、多行、無繫結、轉匯出、動態(含非字串來源)皆收集, 註解與字串內者不收集', function() {
+        let cases = [
+            ['import a from \'x\'', ['x']],
+            ['import "x"', ['x']],
+            ['import {\n    a,\n    b,\n} from \'x\'', ['x']],
+            ['import a, * as b\n    from "x"', ['x']],
+            ['export { a } from \'x\'', ['x']],
+            ['export * from \'x\'', ['x']],
+            ['export * as a from \'x\'', ['x']],
+            ['let f = async () => { if (a) { return (await import(\'x\')).default } }', ['x']],
+            ['let a = \'x\'; import(a)', ['(動態運算式)']],
+            ['import(`x`)', ['(動態運算式)']],
+            ['//import a from \'x\'\nlet s = "import a from \'x\'"\nexport { s }', []],
+        ]
+        for (let [code, want] of cases) assert.deepStrictEqual(importsOf(code), want, code)
+    })
+
+    it('U77 maplibreWorker.mjs 另匯出 maplibregl: 即其所匯入(ensureWorkerUrl 設定 worker)之同一份 maplibre-gl', async function() {
+        let m = await import('../src/js/maplibreWorker.mjs')
+        assert.strictEqual(m.maplibregl, await import('maplibre-gl')) // J-ensure: 供 w-leaflet-vue 使用同一份引擎與 worker
+        for (let k of ['Map', 'setWorkerUrl', 'getWorkerUrl', 'getVersion']) assert.strictEqual(typeof m.maplibregl[k], 'function', k)
+    })
+
     // ---- J-maplibre ----
     it('U52 maplibre 內部判斷未變: 僅認 .cjs 結尾為 classic、跨來源且 classic 時 fetch 後建 Blob、以 URL 來源與頁面來源判跨來源、不透明來源之 data: URL 分支只限 module', function() {
         // J-maplibre: 讀實際被打包之 maplibre-gl 主程式(production build)
         let s = fs.readFileSync(new URL('../node_modules/maplibre-gl/dist/maplibre-gl.mjs', import.meta.url), 'utf8')
-        assert.deepStrictEqual(checkMaplibreWorkerFactory(s), [], 'maplibre-gl 之 workerFactory 判斷已變, 須重新評估 src/js/mapCore.mjs 之 classic Blob URL(#.cjs 結尾)作法, 並跑 test/e2e-fileprotocol.test.mjs')
+        assert.deepStrictEqual(checkMaplibreWorkerFactory(s), [], 'maplibre-gl 之 workerFactory 判斷已變, 須重新評估 src/js/maplibreWorker.mjs 之 classic Blob URL(#.cjs 結尾)作法, 並跑 test/e2e-fileprotocol.test.mjs')
     })
 
     it('U53 U52 之檢查本身有鑑別力: 對 maplibre 原始碼的各種改動皆被偵測', function() {

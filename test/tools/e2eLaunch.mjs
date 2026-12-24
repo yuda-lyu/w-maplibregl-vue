@@ -17,6 +17,7 @@
 //
 // 接線測試見 unit-e2eLaunch(替身接住, 不啟動瀏覽器; EL-06 以替身驗取得之記憶、預算與紀錄)與 api-e2eLaunch(真路徑, 取得並啟動 headless shell 一次); 配套子行程 e2eLaunchChild.mjs。
 import wpw from 'w-playwright'
+import { guardBrowser } from './e2eNetGuard.mjs'
 
 /**
  * 取得受管瀏覽器(安裝)之逾時預算, 毫秒
@@ -102,12 +103,13 @@ export function createEnsureE2eBrowser(ensureChromium, log = console.log) {
 export const ensureE2eBrowser = createEnsureE2eBrowser((opt) => wpw.ensureChromium(opt))
 
 /**
- * 啟動 e2e 用之瀏覽器(Promise<Browser>); 每個 case 各呼叫一次, 由呼叫端負責 close; 只用已備妥之瀏覽器(須先 ensureE2eBrowser)
+ * 啟動 e2e 用之瀏覽器(Promise<Browser>); 每個 case 各呼叫一次, 只用已備妥之瀏覽器(須先 ensureE2eBrowser)
+ * 其情境之外部請求由 e2eNetGuard 記錄, 呼叫端於 afterEach 以 closeE2eBrowser(browser) 關閉並斷言沒有放行者
  * @param {Object} [opt={}] - Playwright chromium.launch 之選項(e2e 各檔皆傳 { headless: true }), autoInstall 恆為 false
  * @returns {Promise<Object>} 回傳 Promise, resolve 為 Playwright Browser
  */
 async function launchE2eBrowser(opt = {}) {
-    return wpw.launchChromium({ ...opt, autoInstall: false })
+    return guardBrowser(await wpw.launchChromium({ ...opt, autoInstall: false }))
 }
 
 export default launchE2eBrowser

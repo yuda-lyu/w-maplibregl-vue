@@ -30,8 +30,10 @@
 import assert from 'assert'
 import { PNG } from 'pngjs'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { gotoApp, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
+import { routeBaseMapLocal } from './tools/e2eBaseMapLocal.mjs'
 
 const RED = [220, 40, 40]
 const BLUE = [40, 70, 230]
@@ -69,6 +71,7 @@ describe('e2e-basemapzoom', function() {
     beforeEach(async function() {
         browser = await launchE2eBrowser({ headless: true })
         let ctx = await browser.newContext({ viewport: { width: 1000, height: 760 } })
+        await routeBaseMapLocal(ctx) //底圖與地形請求由本機替身供應, 其餘外部請求一律中止(test/tools/e2eBaseMapLocal.mjs; 須早於 routeCdnLocal)
         await routeCdnLocal(ctx) //首頁之外部 script 以本機同版副本回應, 進場不依賴外部 CDN(test/tools/e2eCdnLocal.mjs)
         page = await ctx.newPage()
         errs = []
@@ -78,11 +81,12 @@ describe('e2e-basemapzoom', function() {
         page.on('pageerror', (e) => errs.push(String(e.message)))
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         page = null
         clip = null
     })
+    after(assertE2eBrowsersClosed)
 
     let gotoExample = async () => {
         await gotoApp(page)

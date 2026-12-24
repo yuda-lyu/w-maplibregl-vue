@@ -1,6 +1,6 @@
 # 規則帳本(底圖、地形與疊加層)
 
-本檔為 `sgud/rule/rulebook.md` 之分檔(2026-11-06 依全域設定 sgud 過長整理):圖磚來源層級欄位、底圖/地形欄位與 JSDoc 對應、底圖欄位執行期變更之路徑、預設底圖、url 無效處理、疊加層 opacity、透明度預覽.節號與標題與拆分前一致,內容以搬移為主(同日另有修訂,標註 2026-11-06);索引與盤點指令說明見 `rulebook.md`.
+本檔為 `sgud/rule/rulebook.md` 之分檔(2026-11-06 依全域設定 sgud 過長整理):圖磚來源層級欄位、底圖/地形欄位與 JSDoc 對應、底圖欄位執行期變更之路徑、預設底圖、url 無效處理、疊加層 opacity、透明度預覽、內建清單之服務與來源標示(R22).節號與標題與拆分前一致,內容以搬移為主(同日另有修訂,標註 2026-11-06);索引與盤點指令說明見 `rulebook.md`.
 
 ## R6 圖磚來源之層級欄位(minzoom/maxzoom)單一正規化
 
@@ -13,8 +13,8 @@
 ## R7 底圖/地形設定欄位與 JSDoc 一一對應
 
 - **要求**:`basemapManager.mjs` 讀取之 `bm.*`、`tsrc.*`、`hsrc.*`、`tm.*` 欄位皆須有 `src/components/WMaplibreglVue.vue` 之 `@vue-prop`(`opt.panelBaseMaps.baseMaps[i].*`、`opt.panelBaseMaps.terrainMap.*`);url 之說明依 type 分述.
-- **盤點**:`Grep -o "\b(bm|tsrc|hsrc|tm)\.[a-zA-Z]+" src/js/basemapManager.mjs` 去重,另加 helper 以 `get(cfg, 'minzoom'|'maxzoom')` 讀取之兩欄 → 逐一對 `Grep "@vue-prop.*panelBaseMaps\.(baseMaps\[i\]|terrainMap)" src/components/WMaplibreglVue.vue`(2026-10-16:baseMaps[i] 12 項、terrainMap 8 項,皆對上).
-- **站點全集(2026-10-16)**:bm:name、url、type、colorShade、visible、opacity、layerType、layer、layers、colorFillExtrusion、maxzoom、minzoom;tsrc/hsrc:url、encoding、tileSize、maxzoom;tm:terrainSource、hillshadeSource、exaggeration、hillshadeExaggeration → 皆已有 JSDoc.`defTerrainMap.terrainSource.layerType` 無程式讀取,為保留欄位,刻意不列 JSDoc(預設檔已加註).
+- **盤點**:`Grep -o "\b(bm|tsrc|hsrc|tm)\.[a-zA-Z]+" src/js/basemapManager.mjs` 去重,另加 helper 讀取之三欄(`assignSourceZoomRange` 之 `minzoom`、`maxzoom`,`assignSourceAttribution` 之 `attribution`)→ 逐一對 `Grep "@vue-prop.*panelBaseMaps\.(baseMaps\[i\]|terrainMap)" src/components/WMaplibreglVue.vue`(2026-12-24:baseMaps[i] 13 項、terrainMap 9 項〔含 `terrainMap` 本身〕,皆對上;`attribution` 為本次新增).
+- **站點全集(2026-12-24)**:bm:name、url、type、colorShade、visible、opacity、layerType、layer、layers、colorFillExtrusion、maxzoom、minzoom、attribution;tsrc/hsrc:url、encoding、tileSize、maxzoom、attribution;tm:terrainSource、hillshadeSource、exaggeration、hillshadeExaggeration → 皆已有 JSDoc.`defTerrainMap.terrainSource.layerType` 無程式讀取,為保留欄位,刻意不列 JSDoc(預設檔已加註).
 
 ## R8 底圖欄位執行期變更之路徑
 
@@ -28,11 +28,11 @@
 ## R9 預設底圖之層級須符合服務實況
 
 - **要求**:`src/js/defBaseMaps.mjs` 中服務層級有上限之 raster 預設必帶 `maxzoom`.
-- **修訂(2026-10-16,圖台上限放寬至 22 後)**:原「OpenStreetMap、Mapbox 19 級有實圖 = 不需」之前提是圖台被寫死 ≤18(256px 圖磚於地圖層級 z 請求 round(z+1) 級,地圖 ≤18.49 時圖磚 ≤19)——R11 把圖台預設上限放寬至 22 後該前提**失效**:OSM 於 z≥20 回 400(30 bytes `Bad Request`,無 CORS 標頭,不補則放大過 18.5 即空白並報 CORS 錯誤),故 OSM 須 `maxzoom: 19`;Mapbox 衛星 TileJSON(`api.mapbox.com/v4/mapbox.satellite.json`)宣告 `maxzoom: 22`,對齊宣告,不依賴「超出宣告仍回 200」之未載明行為.
-- **站點全集(2026-10-16 以 curl 抽驗,修訂後)**:OpenTopoMap = `maxzoom: 17`(18 級起回固定佔位圖「max zoom layer = 17」且無 CORS 標頭,未帶時每畫面 24 則 CORS 錯誤);OpenStreetMap = `maxzoom: 19`(z16~19 實圖、z≥20 回 400);Mapbox = `maxzoom: 22`;style 型別 = 不適用(自帶);vector(OpenFreeMap Buildings)= TileJSON 自帶(`maxzoom:14`,放大靠 overzoom);地形 DEM = 沿用 13(保守,不動).
-- **盤點**:對每個未註解之 raster 預設以 `curl -s -o /dev/null -w "%{http_code} %{size_download}"` 抽驗 18~23 級是否為實圖(不同座標大小相同且 md5 相同即佔位圖;HTTP 400 即服務無該級);另 `Grep "maxzoom" src/js/defBaseMaps.mjs` 須見 OSM 19、Mapbox 22、OpenTopoMap 17.
+- **修訂(2026-10-16,圖台上限放寬至 22 後)**:原「OpenStreetMap 19 級有實圖 = 不需」之前提是圖台被寫死 ≤18(256px 圖磚於地圖層級 z 請求 round(z+1) 級,地圖 ≤18.49 時圖磚 ≤19)——R11 把圖台預設上限放寬至 22 後該前提**失效**:OSM 於 z≥20 回 400(30 bytes `Bad Request`,無 CORS 標頭,不補則放大過 18.5 即空白並報 CORS 錯誤),故 OSM 須 `maxzoom: 19`.
+- **站點全集(2026-10-16 以 curl 抽驗;2026-12-24 清單改版後)**:OpenTopoMap = `maxzoom: 17`(18 級起回固定佔位圖「max zoom layer = 17」且無 CORS 標頭,未帶時每畫面 24 則 CORS 錯誤);OpenStreetMap = `maxzoom: 19`(z16~19 實圖、z≥20 回 400);style 型別 = 不適用(自帶);vector(OpenFreeMap Buildings)= TileJSON 自帶(`maxzoom:14`,放大靠 overzoom);地形 DEM = 沿用 13(保守,不動).
+- **盤點**:對每個未註解之 raster 預設以 `curl -s -o /dev/null -w "%{http_code} %{size_download}"` 抽驗 18~23 級是否為實圖(不同座標大小相同且 md5 相同即佔位圖;HTTP 400 即服務無該級);另 `Grep "maxzoom" src/js/defBaseMaps.mjs` 須見 OSM 19、OpenTopoMap 17.
 - **使用端自訂底圖**:本套件不替自訂 raster/wms 補 `maxzoom`;服務層級有限者放大過其層級後空白並報錯,須自行加 `baseMaps[i].maxzoom` 或以 `opt.maxZoom` 限制圖台(見〈圖台縮放範圍預設放寬〉).
-- **測試**:U15、U27.
+- **測試**:U15、U27、`unit-defBaseMaps` DB3.
 
 ## R10 baseMaps 之 url 無效條目略過
 
@@ -72,3 +72,72 @@
 - **盤點**:`git grep -nE --untracked "previewOverlayOpacity" -- src` → `basemapManager.mjs`(定義 1)、`WMaplibreglVue.vue`(import 1、方法 1、檔頭說明 1);`git grep -nE --untracked "setPaintProperty\(id, prop" -- src` → 僅 `previewOverlayOpacity` 內 1 處.
 - **測試**:`test/unit-previewOpacity.test.mjs` U62–U72(11 案:各型別 paint 屬性、輕量〔呼叫序列〕、值域與數字字串、無效值〔33 種加未給〕、名稱、同名、底圖與 style、地圖/圖層狀態、重複呼叫、預覽後提交、預覽後重套);`test/e2e-opacity.test.mjs` E2E-O5(實繪改變、`syncBaseMapsToOpt`/`$forceUpdate`/`changeOpt`/`applyBaseMaps` 皆 0 次、`opt` 與內部 `baseMaps` 序列化不變、面板仍為已提交值、無效輸入回 `false`)、O6(預覽後經 `setOverlayOpacity` 或 `opt` 提交)、O7(預覽後不提交,經 paint-only、增量、完整重建三路徑皆回已提交值)、O8(第二個元件實例:未載入回 `false`、底圖與同名回 `false`、一般疊加層逐幀預覽).
 - **變異證明(2026-11-04,`tmp/wm76b/mutate.mjs`,逐一破壞後跑 `unit-previewOpacity`〔元件層跑 `e2e-opacity` O5–O8〕,結束必還原並以雜湊回驗)**:M1a `isenum`→`isnum`、M1b 移除有效數字檢測、M2 超界改夾限(提案原寫法)、M3 用原字串、M4 同名取最後一個、M5a 不擋底圖、M5b 不擋 style、M6 不查圖層存在、M7 catch 改外拋、M8 回寫 `bm.opacity`(提案草案語意)、M9a/b/c 錯誤 paint 屬性、M10 名稱比對放寬、M11 多取 style、M12 圖層 id 用錯索引、M13 不檢 `name`、M14 不檢 `baseMaps` 為陣列 → 皆被偵測(紅燈案例見證據);M15(略過非物件元素之守門)存活——等價變異:`null`/`undefined` 元素於 `baseMapKeys` 同樣使函式回 `false`,結果相同,保留為防禦性寫法.元件層變異見證據 `wm76-evidence/mutate-e2e.json`.
+
+## R22 內建底圖清單之服務與來源標示
+
+- **要求**:
+  1. **清單**(`src/js/defBaseMaps.mjs`):只收免金鑰、免權杖且條款允許之服務;需權杖者由使用端自行申請並於 `opt.panelBaseMaps.baseMaps` 給網址.底圖之名稱與順序固定為 `OpenFreeMap(淺灰)`、`OpenFreeMap(明亮)`、`OpenFreeMap(自由)`、`OpenFreeMap(峽灣)`、`OpenFreeMap(深色)`、`OpenStreetMap`、`OpenTopoMap`,疊加層 `OpenFreeMap Buildings` 在其後;**恰一筆底圖可見**,為 `OpenFreeMap(淺灰)`.本套件與 `w-leaflet-vue` 皆依兩套件共同之清單規格,改名稱、順序或網址須先改該規格,再兩邊一併改.
+  2. **網址**(底圖清單與內建地形)一律以 `https://` 開頭(`//` 於 `file://` 頁面變成 `file://…`).`OpenStreetMap` 只用 `https://tile.openstreetmap.org/{z}/{x}/{y}.png`,不用子網域.範例頁(`src/App*.vue`)自給之 OpenStreetMap、OpenTopoMap 亦須如此,並各帶 `maxzoom` 與 `attribution`.
+  3. **來源標示**:raster 條目必帶 `attribution`(文字依該服務之條款);`style`、`vector` 沿用服務 TileJSON 自帶者,不重複給.內建地形(`defTerrainMap.mjs` 之 `terrainSource`)亦帶.欄位之讀取只在 `basemapManager.assignSourceAttribution(spec, cfg)`(非有效字串視為未給,不寫入 source).
+  4. **顯示**:`mapCore.createMap` 給 `attributionControl: { compact: false }`(不收合);右下角只放行該控制項,使用端自行 `addControl` 者維持隱藏.目前可見之底圖、疊加層與啟用中之地形才列;皆無來源時整行不出現.
+  5. **讓位**:底部兩角之面板容器以下緣外距讓出該行之**實際高度**(`attribHeight`,由 `watchAttribution` 以 `ResizeObserver` 取得;折行時為多行之高,不出現時為 0,面板距底仍為 10px).不得呼叫 `map.resize()`(R16-6).圖台過矮而上方面板延伸至底部時,該行疊在面板之上(`z-index: 11`).
+  6. **e2e 不連外網**:未自給 `baseMaps`、`terrainMap` 之頁面(含首頁預設範例)一律以 `test/tools/e2eBaseMapLocal.mjs` 之 `routeBaseMapLocal(ctx)` 供應五份 style JSON、TileJSON、向量與 raster 圖磚、DEM;須在 `routeCdnLocal(ctx)` **之前**呼叫(後註冊者優先).預設底圖為 `style` 型,其圖層可能晚於首次 `idle` 加入,故截圖或點擊前另等 `waitBaseMapReady(page)`.**行為守門**:`launchE2eBrowser` 所給之瀏覽器記錄每個外部請求(`test/tools/e2eNetGuard.mjs`):①未由替身回應(`fulfill`)也未中止(`abort`)者留在名單;②處理函數以 `route.fetch()` 向外取回者,不論取回成敗、其後即使 `fulfill` 仍留在名單;③以 `route.continue()`、`route.fallback()` 之選項把請求改送外部網址者列入;④任一頁面之 WebSocket(`ws:`、`wss:`,非本機)一律列入(不經 `route`,亦不發 `request` 事件).全部 e2e 檔於 `afterEach` 以 `closeE2eBrowser(browser)` 關閉並斷言名單為 0,於檔末以 `after(assertE2eBrowsersClosed)` 斷言沒有已啟動而未經上述關閉之瀏覽器;自掛攔截而不套用替身者(`e2e-diffpath`、`e2e-numopts`、`e2e-fileprotocol`)亦同.
+- **why**:2026-12-24 前預設底圖為需權杖之衛星影像服務,權杖一經重刷,已發布之版本即整片空白;各服務條款要求顯示來源,而原本隱藏四角全部控制項.
+- **服務條款(取用 2026-12-24)**:OpenFreeMap `https://openfreemap.org/`(不用金鑰、可商用、須標示來源、不保證可用);OpenStreetMap `https://operations.osmfoundation.org/policies/tiles/`(限用上列網址、須標示來源且不得藏於介面之下、網站不得關閉 `Referer`);OpenTopoMap `https://opentopomap.org/about`(標示文字固定);內建地形 `https://github.com/tilezen/joerd/blob/master/docs/attribution.md`.
+- **站點全集(2026-12-24)**:`assignSourceAttribution` 之呼叫 4 處(`applyBaseMaps` 之 vector、raster/wms,`applyTerrain` 之地形、陰影);`addStyleGroup` 之呼叫 2 處(`applyBaseMaps`、`addBaseMapStyles`);`showBaseMapStyles` 之呼叫 4 處(見下〈樣式檔之下載與恢復〉);`routeBaseMapLocal` 套用 9 檔(`e2e-attribution`、`e2e-basemapstyle`、`e2e-basemapzoom`、`e2e-displayorder`、`e2e-hover`、`e2e-movestate`、`e2e-opacity`、`e2e-runtime`、`e2e-zoomrange`);刻意不套:`e2e-diffpath`、`e2e-numopts`(自掛 `**/*` 中止全部外部請求)、`e2e-fileprotocol`(測試頁自給 data URI 底圖,F8–F16 另由本機 HTTP 伺服器供應樣式檔與圖示檔).
+- **盤點**:`git grep -n --untracked "assignSourceAttribution(" -- src`(定義 1、呼叫 4);`git grep -n --untracked "routeBaseMapLocal(ctx)" -- test`;`git grep -n --untracked "attributionControl:" -- src`(1 處);`git grep -n --untracked "closeE2eBrowser(browser)" -- "test/e2e-*.mjs"`與`git grep -n --untracked "after(assertE2eBrowsersClosed)" -- "test/e2e-*.mjs"`(皆每檔 1 處);`git grep -nE --untracked "(showBaseMapStyles|styleLoader\.(sync|dispose))\(" -- src/components`.
+- **測試**:`unit-defBaseMaps` DB1–DB7(名稱與順序、唯一可見、網址、`maxzoom`、來源標示、範例頁自給之底圖與頁內全部字串〔DB4b 掃描全部 `src/App*.vue`,DB4c 其反向自測〕、套件內容之權杖樣式掃描與其反向自測、內建地形網址);`unit-attribution` AT1–AT8(欄位寫入各型 source、地圖選項);`unit-e2eGoto` G4(e2e 各檔皆先掛本替身,並經守門關閉與檔末斷言)、G5(守門之判定)、G6(未經關閉斷言之瀏覽器);`api-e2eLaunch` EL-07(以真瀏覽器核對 G5 替身之事件形狀);`e2e-attribution` E2E-T1–T5(預設底圖與切換、地形並列、900x600 與 360x640 之來源標示不與任一面板相交且不變淡、無來源時不出現與執行期增減、使用端自加之控制項維持隱藏、過矮圖台不被遮住);樣式檔之下載與恢復見下節.
+- **已知限制**:①底圖服務連不上時,畫面不另顯示提示,只有 console 之一則警告(見下節);瀏覽器與 maplibre 自己之訊息不處理;②陰影 DEM 與地形同網址時共用地形來源,標示以 `terrainSource.attribution` 為準(F7);③底部面板依來源標示之高度上移後,於矮圖台(例:500×400 且有圖例)可能與上方面板相交;已裁定接受,不改版面.
+
+### 樣式檔之下載與恢復(`type` 為 `style` 者)
+
+- **要求**:
+  1. 首次要顯示時才下載;未顯示者不下載.可見者取得後即加入地圖,不等其他底圖.
+  2. **失敗**有四種:連線中斷或非 2xx;內容不是樣式檔(不是 JSON、不是物件、沒有 `layers` 陣列);單次下載滿 30 秒仍未完成(含本體,即中止該請求);內容是樣式檔而 maplibre 套用時拋錯(移除已加入之部分、還原字型來源,並自全頁共用之已下載表移除;圖示來源未曾改動).四種之處置相同:底圖仍為可見時,於失敗後 3、10、30 秒各自動重新下載一次(各自上一次失敗起算,共 3 次),其後停止.
+  3. 每一次**顯示嘗試**(首次下載與其後之自動再試,不論各次是哪一種失敗)只給一則固定文字之 `console.warn`(含底圖名稱,不含網址與堆疊).名稱取失敗當下可見之條目:兩條目同網址而改選者,用改選後之名稱.
+  4. 停止後,只有再次點選該底圖(含切走再切回)或底圖設定之結構變更才開始新的顯示嘗試;切換其他底圖或疊加層、改名稱、順序或透明度皆不下載也不警告.
+  5. **曾失敗之網址**(全頁共用之紀錄,失敗即記,下載成功即清除)其後之下載一律 `cache: 'reload'`:失敗之內容亦可能被瀏覽器快取(例:只帶 `Last-Modified` 之 200 HTML),照預設再試只會讀到同一份.未曾失敗者照瀏覽器預設.
+  6. 過期結果一律不套用:每次下載各有一個中止控制器,逾時、切走、換清單、重新嘗試、銷毀時即中止並取消計時;回應到達時已中止者略過.加入地圖時再以當下清單之可見條目為準.回應到達時同一網址已由同頁他圖台取得者,該次回應不論成敗與內容皆不採用,以既有內容加入地圖,不覆寫、不刪除:他圖台可能已顯示該份,覆寫成無法套用之內容再移除,會使他圖台重新下載並警告.
+  7. 補加只動該底圖自己之來源與圖層,插在清單順序所定之位置(先於它之底圖與疊加層之上,其餘圖層之下);不重建其他底圖,不重抓圖磚,不必重排資料圖層.
+  8. **字型與圖示來源**(`glyphs`、`sprite`)全圖台只有一份:樣式檔加入地圖時,及已在地圖上之 `style` 型底圖由隱藏轉為可見時,改為該份之設定;與現值相同者不動作(不重載).內建五份相同,不受影響.地圖內實際之圖示須屬最後設定者,不得為先設定而較晚載入完成者;各事件之處置見下〈字型與圖示來源之設定時點〉.
+- **狀態與事件**(每個元件實例、每個網址各一份狀態;`成功` 之樣式檔與「曾失敗之網址」全頁共用.狀態只存於 `src/js/baseMapStyles.mjs`):
+
+| 事件 | 未抓 | 抓取中 | 成功 | 失敗待再試 | 失敗停止 |
+|---|---|---|---|---|---|
+| 顯示(首載、勾選、`visible` 改為 `true`) | 下載 | 維持,不重複下載 | 圖層已在地圖上者改為可見,並改用該份之字型與圖示來源;不在者加入;不下載 | 不發生(離開可見即回未抓) | 不發生(同左) |
+| 再次點選已選取者,或點選同網址之另一條目 | 不發生 | 維持 | 不變(另一條目之圖層照上列) | 取消計時,立即開始新嘗試 | 開始新嘗試 |
+| 切走(取消勾選、改選他筆) | 不變 | 中止請求與逾時計時,回未抓;不警告,不記為曾失敗 | 圖層隱藏,保留供切回 | 取消計時,回未抓 | 回未抓 |
+| 換清單(結構變更,整組重建) | 新清單內可見者下載 | 仍需要者沿用同一請求與逾時計時,依新清單加入;否則中止 | 重建時一併加入可見者 | 取消計時;仍需要者立即開始新嘗試 | 仍需要者開始新嘗試;否則回未抓 |
+| 以內容完全相同之新清單再次套用 | 不變 | 維持 | 不變 | 維持計時 | 維持停止,不下載 |
+| 底圖設定之其他變更(透明度、順序、名稱、他筆之可見) | 不變 | 維持 | 不變 | 維持計時 | 維持停止,不下載、不警告 |
+| 同 key 換網址 | 以網址辨識:舊網址視同切走,新網址視同首次顯示 | 舊請求中止,結果不套用;新網址下載 | 舊圖層隨重建移除,新網址下載 | 取消計時;新網址下載 | 新網址下載 |
+| 元件銷毀 | 不變 | 中止請求與逾時計時,不套用、不警告 | 不變 | 取消計時 | 不變 |
+| 再試計時到期 | 不發生(已取消) | 不發生 | 不發生 | 重新下載,同一次嘗試不再警告;第 3 次仍失敗即停止 | 不發生 |
+| 下載逾時(單次滿 30 秒) | 不發生 | 中止請求,視同一次失敗:記為曾失敗,排定再試或停止;遲到之回應不套用.其時同一網址已由他圖台取得者亦同,於 3 秒後直接加入、不下載 | 不發生 | 不發生(計時只在抓取中) | 不發生 |
+| 同一網址已由同頁他圖台取得,本圖台之回應其後才到 | 不發生 | 該次回應(成功、非 2xx、內容不符或連線中斷)不採用:以既有內容加入地圖,不覆寫、不警告、不記為曾失敗 | 不發生 | 不發生(到期時直接加入) | 不發生 |
+| 套用失敗(加入地圖時引擎拋錯) | 不發生 | 剛下載完成即套用而失敗:移除已加入之部分與已下載之樣式檔,記為曾失敗,視同一次失敗而計入同一次嘗試 | 由同頁他圖台下載、本圖台首次加入時失敗:處置同左,自此開始一次嘗試(一則警告,3 秒後重新下載) | 他圖台取得後於本圖台套用失敗:計入同一次嘗試,不再警告 | 同左,維持停止 |
+| 底圖以外之變更(中心、層級等) | 不變 | 不變 | 不變 | 不變 | 不變 |
+
+- **曾失敗之網址**之增減:上表凡「視同一次失敗」者(連線中斷、非 2xx、內容不符、逾時、套用失敗)即記入;下載成功即清除(其後套用失敗者再記入);切走、換清單、銷毀不增不減,故切走再切回之下載亦越過快取.
+- **字型與圖示來源之設定時點**(「前一份」指地圖上尚未載入完成之圖示檔):
+
+| 事件 | 字型來源 | 圖示來源 | 前一份未完成之圖示載入(只指本套件起始者;使用端以 `addSprite` 等自行起始者一律不碰) |
+|---|---|---|---|
+| 樣式檔加入地圖,全部來源與圖層皆成功 | 加入圖層之前設定(引擎於加入文字圖層時即檢查有無字型來源) | 全部加入成功之後才設定 | 設定前先中止 |
+| 樣式檔加入地圖而引擎拋錯 | 還原為加入前之值;原無者還原為沒有字型來源 | 不碰 | 不碰(可見底圖之圖示照常載入完成) |
+| 已在地圖上者由隱藏轉為可見 | 設定 | 設定 | 設定前先中止 |
+| 該份之設定與現值相同,或該份未給(含陣列形式之 `sprite`) | 不動 | 不動 | 不碰 |
+| 隱藏、改選非 `style` 型者 | 不動 | 不動 | 不碰 |
+| 前一份中止不及(已下載完、瀏覽器解碼中)而仍換上,現行者已結束 | 不動 | 以現行之來源重設 | 已結束 |
+| 同上,而現行者未結束 | 不動 | 不重設(現行者完成時自會蓋回) | 已結束 |
+| 同上,而樣式已非設定當時者(繪圖內容遺失後被引擎移除或換掉),或使用端已自行改設來源 | 不動 | 不重設 | 已結束 |
+| 引擎之中止控制器或 `map.style.setSprite` 不存在、讀取拋錯或不能中止 | 照常設定 | 照常設定 | 不中止,不拋錯 |
+| 元件銷毀 | 隨地圖銷毀 | 同左,其後不再重設 | 移除地圖之前先中止 |
+
+- **圖示載入之中止**:引擎各次圖示載入各自獨立進行,先設定者較晚完成時會覆蓋後設定者之圖示,而引擎沒有公開之中止方法,故取其內部欄位 `map.style._spriteRequest`(依 maplibre-gl 6.22.0 之 `src/style/style.ts` `_loadSprite`).引擎於每一次載入結束(含中止)時一律清空該欄位,即使其時欄位已是後一份者;於下次設定時才讀則連續切換三份以上時中止不到中間者,故設定後即把該次之控制器記於 `baseMapStyles.mjs`(每個地圖一個),只中止所記者;欄位現有者可能是使用端以 `addSprite` 起始者,中止即使其圖示永不出現且沒有錯誤事件.圖示檔已下載完而解碼中者中止無效,可發生之時段等於解碼時間(512 像素見方約 4 毫秒,4096 約 300 毫秒),故以引擎之 `map.style.setSprite(網址, {}, 完成時)` 設定,完成而已被取代、且現行者已結束者重設現行者;沒有該方法時退回公開之 `map.setSprite`.只於現行者已結束時重設:否則重設會中止現行者,而現行者若也中止不及,完成時又重設,接連不止.樣式已換者不重設:引擎於繪圖內容遺失時移除 `map.style` 而留快照,此時設定圖示會清掉快照,內容恢復後全部圖層(含使用端之資料圖層)消失.重繪由引擎於載入結束時發出之樣式 `data` 事件觸發.上述內部介面於升版後改變時由 E2E-F13 轉紅.
+- **站點全集(2026-12-24)**:下載、計時、警告、兩份全頁共用之紀錄與各地圖之圖示載入控制器只在 `src/js/baseMapStyles.mjs`(`createBaseMapStyleLoader` 之 `run`〔下載與逾時〕、`fail`〔全部失敗之唯一處置:警告、排定再試〕、`put`〔加入地圖,收回套用失敗之網址〕;`setBaseMapSprite(map, url)` 為唯一設定圖示來源之處,只由 `basemapManager.useStyleAssets` 與其自身之重設呼叫;`stopBaseMapSprite(map)` 由其自身與元件 `beforeDestroy` 呼叫);`useStyleAssets` 之呼叫 3 次(`applyBaseMapVisible` 1、`addStyleGroup` 2〔加入圖層前只給字型來源、全部成功後給整份〕);`basemapManager.addBaseMapStyles` 只回傳內容無法套用之網址,不警告、不記狀態;元件 `initMap` 建立、`beforeDestroy` 以 `dispose()` 收尾;`showBaseMapStyles(restart)` 之呼叫處 4 個——`applyBaseMaps`(首載與整組重建;`true`:先前失敗者皆開始新嘗試)、增量路徑、`toggleOverlayVisible`、`reloadBaseMapStyle(idx)`(給該底圖之網址:先前失敗者只該網址開始新嘗試);後者由 `switchBaseMap` 與 radio 之 `click` 呼叫(已選取之 radio 不發 `change`);僅 paint 之路徑不改變可見者,不呼叫.新增會改變底圖可見與否之路徑須呼叫 `showBaseMapStyles`.顯隱之套用只經 `basemapManager.applyBaseMapVisible(map, baseMaps, idx)`(增量路徑、切換底圖、切換疊加層共 3 處).
+- **盤點**:`git grep -nE --untracked "fetch\(|setTimeout\(|console\.warn" -- src/js/baseMapStyles.mjs`(`fetch` 1、`setTimeout` 2〔逾時、再試〕、`console.warn` 1);`git grep -nE --untracked "'visibility'" -- src/js/basemapManager.mjs`(只在 `applyBaseMapVisible`);`git grep -nE --untracked "\.set(Sprite|Glyphs)\(|_spriteRequest" -- src ':!src/js/maplibreWorkerInline.mjs'`(`setSprite` 2 處〔引擎內部者與退回公開者〕與 `_spriteRequest` 皆只在 `baseMapStyles.mjs`、`setGlyphs` 2 處皆在 `basemapManager.mjs`).
+- **測試**:`unit-baseMapStyles` SL1–SL18(下載器:狀態表各格、間隔與逾時以假時鐘驗、快取選項、警告之名稱、他圖台已取得後才到之回應)、SA1–SA10(補加之位置、內容無法套用者、字型與圖示來源之設定時點、只中止本套件起始者、引擎介面形狀不符者、多個地圖互不影響、中止不及者之重設與其次數上限、不得重設之情形)、SC1–SC14(元件各入口之接線、兩個圖台、連續切換與銷毀時之圖示載入);`e2e-basemapstyle` E2E-BS1–BS9(首載只請求可見者、他份不回應／延遲／失敗時可見底圖照常、一則警告與自動恢復、用盡後再次點選、切走與連續切換、銷毀、內容無法套用、逾時、字型與圖示來源);`e2e-fileprotocol` E2E-F8–F16(真 HTTP 伺服器供應而不掛 `route`:失敗內容已被瀏覽器快取時,自動再試與切走再切回皆取得新內容;本體一直未傳完者逾時中止;圖示檔較慢之底圖切走後、或勾選內容無法套用之疊加層後,畫面上之圖示仍為可見底圖所有;引擎之圖示載入可由上述欄位中止並於完成時通知;使用端自行加入之圖示不受影響;解碼途中改選與載入途中銷毀.Playwright 之 `route` 會停用 HTTP 快取,故不得改在掛替身之檔驗).
+- **同頁多個圖台**:樣式檔與「曾失敗之網址」共用而工作各自獨立;抓取中、等待再試或已停止時同一網址已由他圖台取得者,於本圖台之回應到達、再試計時到期、可見性、順序、名稱或清單變更時直接加入,不再下載.
+- **取捨**:①停止後不因透明度、名稱、順序等變更而重試,是因使用端可能逐幀寫入設定,重試會連續下載並連續警告;②以內容完全相同之新清單再次套用者視為沒有變更,不重新下載;③樣式檔內個別圖層之屬性不合規範時 maplibre 只發錯誤事件而不拋錯,其餘圖層照常顯示,不視為套用失敗.
+- **已知限制(字型與圖示來源)**:①同時可見兩份以上來源不同之 `style` 型條目(底圖加疊加層)時,以最後變為可見者為準,其後隱藏該份亦不改回;②`sprite` 只支援字串形式;③設定圖示來源即取代引擎記下之來源清單,故使用端以 `addSprite` 加入者於改選底圖後仍可使用,但不再出現於 `getSprite()`,亦不能再以 `removeSprite` 移除;④非本套件起始而未完成之預設圖示載入(使用端自行以 `map.setSprite` 設定者,或繪圖內容恢復後引擎自行重載者)於改選底圖時不中止,較晚完成時其圖示會蓋上改選後之底圖,再切換一次即恢復.

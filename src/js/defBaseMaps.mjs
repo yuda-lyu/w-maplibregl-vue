@@ -1,38 +1,21 @@
 /**
  * defBaseMaps.mjs
  * 預設底圖與疊圖清單, 供組件預設值使用, 亦可由外部直接引用或作為自訂清單之基礎
+ *
+ * 清單規則(規則帳本 R9、R22):
+ *   - 只收免金鑰、免權杖且條款允許之服務; 需權杖之服務由使用端自行申請, 於 opt.panelBaseMaps.baseMaps 給網址
+ *   - 恰一筆底圖 visible 為 true; 網址一律以 https:// 開頭(以 file:// 開啟之頁面亦可用)
+ *   - 服務層級有上限之 raster 必帶 maxzoom; raster 必帶 attribution(來源標示, 以 HTML 顯示於地圖右下角), style 與 vector 沿用服務 TileJSON 自帶者
  */
 let defBaseMaps = [
     {
-        name: 'Mapbox',
-        //api.mapbox.com/v4/mapbox.satellite
-        //api.mapbox.com/v4/mapbox.mapbox-streets-v8
-        //api.mapbox.com/v4/mapbox.terrain-rgb
-        //api.mapbox.com/v4/mapbox.mapbox-traffic-v1
-        url: '//api.mapbox.com/v4/mapbox.satellite/{z}/{x}/{y}.png?access_token=pk.eyJ1Ijoic2VtaXNwaGVyZSIsImEiOiJja2s1anBrZzMwN3NkMndsOGt6MHo5ajI5In0._vUKnQ57n7UcWsWgOPIEgQ',
-        colorShade: 'dark',
+        name: 'OpenFreeMap(淺灰)',
+        type: 'style',
+        url: 'https://tiles.openfreemap.org/styles/positron',
+        colorShade: 'light',
         opacity: 1,
         visible: true,
-        maxzoom: 22, //對齊 TileJSON(api.mapbox.com/v4/mapbox.satellite.json)宣告之 maxzoom:22, 不依賴「超出宣告仍回 200」之未載明行為
     },
-    {
-        name: 'OpenStreetMap',
-        // url: '//{s}.tile.osm.org/{z}/{x}/{y}.png', //同樣位址
-        url: '//{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
-        colorShade: 'light',
-        opacity: 1,
-        visible: false,
-        maxzoom: 19, //服務只提供至 19 級(20 級起回 400 且無 CORS 標頭), 圖台可放大至 22 級, 超出改以 19 級放大顯示
-    },
-    {
-        name: 'OpenTopoMap',
-        url: '//{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
-        colorShade: 'light',
-        opacity: 1,
-        visible: false,
-        maxzoom: 17, //服務只提供至 17 級(18 級起回固定佔位圖且無 CORS 標頭), 超出改以 17 級放大顯示
-    },
-
     {
         name: 'OpenFreeMap(明亮)',
         type: 'style',
@@ -45,14 +28,6 @@ let defBaseMaps = [
         name: 'OpenFreeMap(自由)',
         type: 'style',
         url: 'https://tiles.openfreemap.org/styles/liberty',
-        colorShade: 'light',
-        opacity: 1,
-        visible: false,
-    },
-    {
-        name: 'OpenFreeMap(淺灰)',
-        type: 'style',
-        url: 'https://tiles.openfreemap.org/styles/positron',
         colorShade: 'light',
         opacity: 1,
         visible: false,
@@ -72,6 +47,25 @@ let defBaseMaps = [
         colorShade: 'dark',
         opacity: 1,
         visible: false,
+    },
+
+    {
+        name: 'OpenStreetMap',
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', //官方僅支援此網址, 不用子網域
+        colorShade: 'light',
+        opacity: 1,
+        visible: false,
+        maxzoom: 19, //服務只提供至 19 級(20 級起回 400 且無 CORS 標頭), 圖台可放大至 22 級, 超出改以 19 級放大顯示
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
+    },
+    {
+        name: 'OpenTopoMap',
+        url: 'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+        colorShade: 'light',
+        opacity: 1,
+        visible: false,
+        maxzoom: 17, //服務只提供至 17 級(18 級起回固定佔位圖且無 CORS 標頭), 超出改以 17 級放大顯示
+        attribution: 'Kartendaten: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende, SRTM | Kartendarstellung: &copy; <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank">CC-BY-SA</a>)',
     },
 
     // //使用google.cn圖資, maplibre-gl嚴格限制cors無法使用
@@ -96,7 +90,7 @@ let defBaseMaps = [
     //     opacity: 1,
     //     visible: false,
     // },
-    
+
     // {
     //     name: 'EsriWorldImagery',
     //     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
@@ -108,7 +102,7 @@ let defBaseMaps = [
     {
         name: 'OpenFreeMap Buildings',
         type: 'vector',
-        url: '//tiles.openfreemap.org/planet',
+        url: 'https://tiles.openfreemap.org/planet',
         layer: 'building',
         layerType: 'fill-extrusion',
         colorShade: '',

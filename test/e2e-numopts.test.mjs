@@ -18,6 +18,7 @@
 //   - E2E-N4 clusterPointsLevelNum: 初始 Infinity 可掛載且為 3 級; 改 5 為 5 級; 改 Infinity 回 3 級
 import assert from 'assert'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { gotoApp, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
 
@@ -79,10 +80,11 @@ describe('e2e-numopts', function() {
         })
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         page = null
     })
+    after(assertE2eBrowsersClosed)
 
     let ev = (fn, arg) => page.evaluate(fn, arg)
 

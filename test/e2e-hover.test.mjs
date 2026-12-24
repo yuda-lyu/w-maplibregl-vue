@@ -52,8 +52,10 @@
 //               新函數生效, #clickLog 顯示其寫入內容
 import assert from 'assert'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { gotoApp, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
+import { routeBaseMapLocal, waitBaseMapReady } from './tools/e2eBaseMapLocal.mjs'
 
 // 範例頁 AppBSCHoverInteractions 之固定地圖參數(與該頁 opt 一致)
 const MAP_CENTER = [24.0, 121.0] //[lat, lng]
@@ -100,20 +102,23 @@ describe('e2e-hover', function() {
         //launchE2eBrowser 經 w-playwright 啟動(守門參數, 規則帳本 R20); 只用已備妥之瀏覽器(上方第一個 before 之 ensureE2eBrowser 已取得, autoInstall: false)
         browser = await launchE2eBrowser({ headless: true })
         let ctx = await browser.newContext({ viewport: VIEWPORT })
+        await routeBaseMapLocal(ctx) //底圖與地形請求由本機替身供應, 其餘外部請求一律中止(test/tools/e2eBaseMapLocal.mjs; 須早於 routeCdnLocal)
         await routeCdnLocal(ctx) //首頁之外部 script 以本機同版副本回應, 進場不依賴外部 CDN(test/tools/e2eCdnLocal.mjs)
         page = await ctx.newPage()
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         page = null
         cbb = null
     })
+    after(assertE2eBrowsersClosed)
 
     let gotoExample = async () => {
         await gotoApp(page)
         await page.locator('.clsSubMenu-basic', { hasText: 'hoverInteractions' }).first().click()
         await waitUntilExist(page, 'map canvas', () => !!document.querySelector('.maplibregl-canvas'))
+        await waitBaseMapReady(page) //預設底圖為 style 型, 其圖層待 style JSON 載入後才加入; 晚於本檔之前後截圖比對即誤判
         await page.waitForTimeout(3000) //等圖層(含非同步 icon/等值線)render + idle 就位
         cbb = await page.locator('.maplibregl-canvas').boundingBox()
         //前置斷言: 最低目標(與 hoverAt 同一換算)須落在視窗內; 範例頁版面改變使目標出界時, 於此明確失敗,
@@ -236,7 +241,10 @@ describe('e2e-hover', function() {
         let restored = false
         for (let i = 0; i < 10; i++) {
             let shotAfter = await page.screenshot({ clip })
-            if (shotAfter.equals(shotBase)) { restored = true; break }
+            if (shotAfter.equals(shotBase)) {
+                restored = true
+                break
+            }
             await page.waitForTimeout(300)
         }
         assert.ok(restored, '滑出後等值線區域畫面應還原為 hover 前樣式')

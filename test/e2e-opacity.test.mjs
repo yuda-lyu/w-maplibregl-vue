@@ -7,7 +7,7 @@
 // 真實 user path(6 步):
 //   1. 開首頁(App.vue 範例選單)
 //   2. 點主選單 panelBaseMaps > 子選單 baseMap.opacity(真實點擊)
-//   3. 看到地圖與底圖面板之 11 個疊加層(未勾選; 圖層已建立 visibility none)
+//   3. 看到地圖與底圖面板之 11 個疊加層(未勾選; 圖層已建立 visibility none, style 型者於首次勾選時才建立)
 //   4. (E2E-O4)勾選疊加層 checkbox, Tab 鍵移至其透明度滑桿, 以方向鍵調整(真實鍵盤)
 //   5. 觀察面板滑桿 value、百分比文字
 //   6. (補強)讀 window.__getMapStyle() 之圖層 paint 設定值, 證明三者一致
@@ -30,8 +30,10 @@
 //     val須為0~1之有效數字(數字或數字字串); 回傳true表已套用, 地圖未載入、查無名稱、名稱重複、底圖或style型別、圖層尚未加入、值無效或超出0~1時回傳false」
 import assert from 'assert'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { gotoApp, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
+import { routeBaseMapLocal } from './tools/e2eBaseMapLocal.mjs'
 
 describe('e2e-opacity', function() {
     this.timeout(180000)
@@ -53,28 +55,43 @@ describe('e2e-opacity', function() {
     beforeEach(async function() {
         browser = await launchE2eBrowser({ headless: true })
         let ctx = await browser.newContext({ viewport: { width: 1000, height: 1000 } })
+        await routeBaseMapLocal(ctx) //底圖與地形請求由本機替身供應, 其餘外部請求一律中止(test/tools/e2eBaseMapLocal.mjs; 須早於 routeCdnLocal)
         await routeCdnLocal(ctx) //首頁之外部 script 以本機同版副本回應, 進場不依賴外部 CDN(test/tools/e2eCdnLocal.mjs)
         page = await ctx.newPage()
         errs = []
         page.on('pageerror', (e) => errs.push(String(e.message)))
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         page = null
     })
+    after(assertE2eBrowsersClosed)
 
     let gotoExample = async () => {
         await gotoApp(page)
         await page.locator('.clsMainMenu-basic', { hasText: 'panelBaseMaps' }).first().click()
         await page.locator('.clsSubMenu-basic', { hasText: 'baseMap.opacity' }).first().click()
         await waitUntilExist(page, 'map canvas', () => !!document.querySelector('.maplibregl-canvas') && !!window.__getMapStyle)
-        //圖層就緒: style 型疊加層為非同步載入(最後建立, 其後整組重建)→ 見其展開圖層(尾碼 -0-bgop)與首個 raster 疊加層即就緒
+        //圖層就緒: raster、wms、vector 於地圖載入時同步建立, 見首個 raster 疊加層即就緒(style 型於首次顯示時才建立, 見 showStyleOnce)
         //(不以「全部圖層數」判斷: 無效 opacity 者於修前不會被建立, 以數量等待會卡在前置而掩蓋真正的斷言失敗)
         await waitUntilExist(page, '疊加層圖層已建立', () => {
             let st = window.__getMapStyle()
-            return !!st && st.layers.some((l) => String(l.id).endsWith('-0-bgop')) && st.layers.some((l) => String(l.id).endsWith('_ovRasterDef'))
+            return !!st && st.layers.some((l) => String(l.id).endsWith('_ovRasterDef'))
         })
+    }
+    //勾選 style 型疊加層, 待其樣式檔取得而展開圖層(尾碼 -0-bgop)加入後取消勾選: 圖層保留於地圖而不可見
+    //以鍵盤(空白鍵)操作: 該列為清單末項, 於本頁之圖台高度其勾選框落在左下縮放鈕之下, 滑鼠點不到
+    let showStyleOnce = async () => {
+        let visOf = (want) => waitUntilExist(page, `style 型疊加層之圖層為 ${want}`, (v) => {
+            let l = window.__getMapStyle().layers.find((x) => String(x.id).endsWith('-0-bgop'))
+            return !!l && l.layout.visibility === v
+        }, { arg: want })
+        await rowLabel('ovStyle').locator('input[type=checkbox]').press('Space')
+        await visOf('visible')
+        assert.strictEqual(await rowOpa('ovStyle').count(), 0, 'style 型疊加層顯示中亦不應有滑桿列') //J-opa
+        await rowLabel('ovStyle').locator('input[type=checkbox]').press('Space')
+        await visOf('none')
     }
     //該疊加層在面板內之列(label 之後的 div: 滑桿 + 百分比)
     let rowLabel = (name) => page.locator('label').filter({ has: page.getByText(name, { exact: true }) })
@@ -132,6 +149,8 @@ describe('e2e-opacity', function() {
         await rowLabel('ovStyle').waitFor({ state: 'attached', timeout: 15000 })
         //J-opa: type為'style'時不支援(各層自帶opacity), 面板不顯示滑桿; 修前顯示無作用之惰性滑桿(互動指示符號兌現不了就移除)
         assert.strictEqual(await rowOpa('ovStyle').count(), 0, 'style 型疊加層不應有滑桿列')
+        await showStyleOnce() //圖層加入後亦同
+        assert.strictEqual(await rowOpa('ovStyle').count(), 0, 'style 型疊加層不應有滑桿列')
         //對照: 同頁其他型別疊加層有滑桿
         assert.strictEqual(await rowOpa('ovRasterDef').locator('input[type=range]').count(), 1)
     })
@@ -164,6 +183,7 @@ describe('e2e-opacity', function() {
     //J-prev: 連續調整(拖曳滑桿)期間之預覽, 使用端可逐幀呼叫: 只改該疊加層之繪製屬性, 不回寫 opt、不觸發同步與面板重繪
     it('E2E-O5 previewOverlayOpacity: 只改實繪, 不回寫 opt/內部值、不走同步與重繪; 查無名稱、無效值、超出 0~1、style 型別回 false', async function() {
         await gotoExample()
+        await showStyleOnce() //使 style 型之圖層已在地圖上: 回 false 係因型別, 非因圖層尚未加入
         let r = await evalWm(async (wm) => {
             let map = wm.getMapObject()
             let cnt = { sync: 0, force: 0, changeOpt: 0, applyBaseMaps: 0, setPaint: 0 }

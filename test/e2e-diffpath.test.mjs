@@ -24,6 +24,7 @@ import assert from 'assert'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { baseUrl, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==', 'base64')
@@ -71,10 +72,11 @@ describe('e2e-diffpath', function() {
         page.on('pageerror', (e) => errs.push(String(e.message)))
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         page = null
     })
+    after(assertE2eBrowsersClosed)
 
     let sumBase = () => Object.values(counts.base).reduce((a, b) => a + b, 0)
     let sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))

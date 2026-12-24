@@ -66,4 +66,4 @@
 | globe 之射線交球、相機後方投影點與地形遮擋分開處理 | 是:`getBounds`(偏移平移)、`queryRenderedFeatures`(hover);傾斜球面邊緣之結果可能略異 | 讀碼(外審指出);邊緣情形未逐一實測 |
 | popup、marker、控制項 | `popup.ts`、`marker.ts` 兩版相同;`NavigationControl` 僅內部訂閱型別改動(本套件不用內建控制項) | 讀碼 |
 
-**日後升版須重評**:①R17 之 `isCrossOrigin`／`workerFactory`／`createWorkerFromBlobUrl`(U52 釘住前二者;`createWorkerFromBlobUrl` 只撤銷 maplibre 自建之 Blob URL,本套件交給 `setWorkerUrl` 之 URL 不在其內——若日後改為撤銷傳入之 URL,R3 之 `restart()` 與地圖移除後重建即失敗,E2E-F7 釘住後者);②globe＋地形之相機行為(E2E-Z22);③前次列之 `map._delegatedListeners`、觸控 `touchmove` 項照舊.
+**日後升版須重評**:①R17 之 `isCrossOrigin`／`workerFactory`／`createWorkerFromBlobUrl`(U52 釘住前二者;`createWorkerFromBlobUrl` 只撤銷 maplibre 自建之 Blob URL,本套件交給 `setWorkerUrl` 之 URL 不在其內——若日後改為撤銷傳入之 URL,R3 之 `restart()` 與地圖移除後重建即失敗,E2E-F7 釘住後者);②globe＋地形之相機行為(E2E-Z22);③前次列之 `map._delegatedListeners`、觸控 `touchmove` 項照舊;④圖示載入之中止與重設所依之 `map.style._spriteRequest`、`map.style.setSprite` 之完成通知,及載入結束時之樣式 `data` 事件會觸發重繪(`style.ts` `_loadSprite`、`map.ts`,R22〈圖示載入之中止〉;E2E-F13 釘住前二者,E2E-F11、F14–F16 釘住結果).

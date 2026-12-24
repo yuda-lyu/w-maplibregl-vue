@@ -12,7 +12,7 @@
             <div style="padding-bottom:10px; font-size:0.85rem;">
                 建物統一色 <b>colorFillExtrusion</b>：
                 <button v-for="c in colors" :key="String(c.val)" @click="setColor(c.val)" :style="btnStyle(c.val)">{{ c.label }}</button>
-                <span style="color:#777; padding-left:8px;">目前：{{ color || '資料原色(coalesce colour)' }}　·　按住右鍵拖曳可傾斜看 3D 立體建物（換色不會重設視角）</span>
+                <span style="color:#777; padding-left:8px;">目前：{{ color || '資料原色(coalesce colour)' }}&#12288;·&#12288;按住右鍵拖曳可傾斜看 3D 立體建物（換色不會重設視角）</span>
             </div>
 
             <div style="position:relative;">
@@ -51,11 +51,19 @@ export default {
                 zoom: 16,
                 panelBaseMaps: {
                     baseMaps: [
-                        { name: 'OSM', url: '//{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', colorShade: 'light', opacity: 1, visible: true },
+                        {
+                            name: 'OSM',
+                            url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                            colorShade: 'light',
+                            opacity: 1,
+                            maxzoom: 19,
+                            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
+                            visible: true,
+                        },
                         {
                             name: '3D建物(OpenFreeMap)',
                             type: 'vector',
-                            url: '//tiles.openfreemap.org/planet',
+                            url: 'https://tiles.openfreemap.org/planet',
                             layer: 'building',
                             layerType: 'fill-extrusion',
                             colorShade: '', //空字串=疊加層(overlay)

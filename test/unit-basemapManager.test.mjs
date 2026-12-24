@@ -8,12 +8,13 @@
 //   J-url  baseMaps[i].url: 「url非有效字串之條目會被略過(console.warn)且不影響其他條目」
 //   J-tm   terrainMap.terrainSource.maxzoom: 「給法同baseMaps[i].maxzoom」; terrainSource 無 minzoom 欄位;
 //          hillshadeSource: 「須同時給有效之terrainSource才生效, url與terrainSource.url相同時共用地形來源」
-//   J-def  sgud/rule/rulebook.md R9: 預設底圖 OpenTopoMap 帶 maxzoom 17(服務只提供至 17 級); OpenStreetMap 帶 maxzoom 19(z>=20 回 400)、Mapbox 帶 maxzoom 22(TileJSON 宣告)
+//   J-def  sgud/rule/rulebook.md R9: 預設底圖 OpenTopoMap 帶 maxzoom 17(服務只提供至 17 級); OpenStreetMap 帶 maxzoom 19(z>=20 回 400)
 //   J-opa  baseMaps[i].opacity: 「透明度數字(0~1), 可給數字或數字字串, 超出範圍夾限, 非數值視為未給, raster與wms預設1、vector預設0.8(面板滑桿與實繪一致),
 //          type為'style'時不支援(各層自帶opacity)」(sgud/rule/rulebook.md R14)
 //   J-diff isBaseMapsPaintOnlyDiff/isBaseMapsStructuralDiff 之函式說明(僅 paint → P1; 僅順序/可見性/paint → 增量; 其餘 → 完整重建)
 import assert from 'assert'
-import { applyBaseMaps, applyTerrain, preloadBaseMapStyles, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, updateBaseMapPaint } from '../src/js/basemapManager.mjs'
+import { createBaseMapStyleLoader, getBaseMapStyle } from '../src/js/baseMapStyles.mjs'
+import { applyBaseMaps, applyTerrain, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, updateBaseMapPaint } from '../src/js/basemapManager.mjs'
 import defBaseMaps from '../src/js/defBaseMaps.mjs'
 
 
@@ -40,6 +41,8 @@ function genMap() {
             let i = layers.findIndex((l) => l.id === id)
             if (i >= 0) layers.splice(i, 1)
         },
+        getGlyphs: () => null,
+        getSprite: () => [],
         setTerrain: () => {},
         paints: [],
         setPaintProperty(id, prop, val) {
@@ -156,7 +159,7 @@ describe('unit-basemapManager', function() {
         let fetch0 = globalThis.fetch
         globalThis.fetch = async () => ({ ok: true, json: async () => st })
         try {
-            await preloadBaseMapStyles([{ name: 'st', type: 'style', url: styleUrl }])
+            await new Promise((resolve) => createBaseMapStyleLoader(() => getBaseMapStyle(styleUrl) && resolve()).sync([{ name: 'st', type: 'style', url: styleUrl, visible: true }]))
         }
         finally {
             globalThis.fetch = fetch0
@@ -230,15 +233,11 @@ describe('unit-basemapManager', function() {
         assert.strictEqual(msgs.filter((m) => m.includes('url')).length, 3, JSON.stringify(msgs)) //J-url: 各無效條目皆 console.warn
     })
 
-    it('U27 預設底圖 OpenStreetMap 帶 maxzoom 19、Mapbox 帶 maxzoom 22, 且套用至 source', function() {
+    it('U27 預設底圖 OpenStreetMap 帶 maxzoom 19 且套用至 source', function() {
         let osm = defBaseMaps.find((bm) => bm.name === 'OpenStreetMap')
         assert.ok(osm, 'defBaseMaps 應含 OpenStreetMap')
         assert.strictEqual(osm.maxzoom, 19) //J-def: OSM 帶 maxzoom 19(z>=20 回 400 且無 CORS 標頭, 圖台上限放寬至 22 後不補即空白)
         assert.strictEqual(specOf({ ...osm }).maxzoom, 19) //J-def→J-max: 套用至 source
-        let mb = defBaseMaps.find((bm) => bm.name === 'Mapbox')
-        assert.ok(mb, 'defBaseMaps 應含 Mapbox')
-        assert.strictEqual(mb.maxzoom, 22) //J-def: Mapbox 帶 maxzoom 22(TileJSON 宣告)
-        assert.strictEqual(specOf({ ...mb }).maxzoom, 22) //J-def→J-max: 套用至 source
     })
 
     it('U28 getBaseMapOpacity: 預設(raster/wms 1、vector 0.8)、數字字串、夾限、無效值視為未給、style 不支援', function() {

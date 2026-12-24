@@ -31,7 +31,7 @@
 ## 建置流程(script.txt)
 
 - **`gDistApp.mjs` 會清空 `docs/examples/`**(`rollupVueToHtml` 所致),116 個 `ex-*.html` 須由其後之 `gExtractHtml.mjs` + `gDocExams.mjs` 重建.**驗證時不可只挑部分步驟跑**,否則 docs 被刪(2026-10-01 曾發生,補跑兩步後恢復).只需驗 dist 時只跑 `gDistRollupComps.mjs`(僅寫 dist).
-- **`gDistApp.mjs` 之產物亦含內嵌 worker**:`App.vue` → 各範例組件 → `WMaplibreglVue.vue` → `mapCore.mjs` → `maplibreWorkerInline.mjs`(重產後 app.umd.js 增約 500KB 可證).
+- **`gDistApp.mjs` 之產物亦含內嵌 worker**:`App.vue` → 各範例組件 → `WMaplibreglVue.vue` → `mapCore.mjs` → `maplibreWorker.mjs` → `maplibreWorkerInline.mjs`(重產後 app.umd.js 增約 500KB 可證).
 - **以副本並指定 cwd 驗 toolg 腳本(2026-11-02 mlw267;作法依 dspec〈自有套件之發布與建置腳本〉規則 4)**:toolg 腳本取 `./src`、`./dist`、`./package.json`、`./node_modules/<套件>/…` 等 cwd 相對路徑,故測試把所需檔複製到 `test/_tmp/<名>/`(保持相對位置)後 `spawn(process.execPath, ['toolg/xxx.mjs'], { cwd })`(輔助 `test/tools/toolgCopy.mjs`).副本夾**不需 `node_modules` 目錄連結**:腳本之裸 import(`w-package-tools`、`rollup`)與被建置之 `src` 內裸 import 皆由 node 與 rollup 往上層解析到套件根 `node_modules`(實測 `gDistRollupComps` 於副本成功建置);腳本若直接讀 `./node_modules/<套件>/…`(如 worker 產製腳本)則只複製其所需的幾個檔到副本同一相對位置.`rollupFile` 之 banner 以 `getPks('./package.json')` 讀 cwd 之 package.json(缺檔即拋錯),副本須含.不為測試改寫 toolg.
 - **vue-cli `devServer` 設定會與預設做物件合併**:傳陣列(如 `static: [...]`)會被併成 `{0:..,1:..}` 而 schema 驗證失敗;且 `static` 預設承載 `public/`(內有 e2e 用之 `e2e-dem.png`、`e2e-icon-init.png`).需加中介層時用 `setupMiddlewares`(`@vue/cli-service/lib/commands/serve.js:252-253` 會呼叫專案者並採其回傳值).
 
@@ -106,3 +106,25 @@
 - **wsemi `getOptReader` 只讀 plain object 之自有屬性**:class 實例整個視為未給、存取器拋錯視為未給、警告僅 `opt.debug===true`;使用端之點物件可能是 class 實例,讀前攤平 `{ ...pt }`.
 - **改判準前先 Grep 測試內釘住舊行為者**:`unit-zoomRange` 曾斷言 `±Infinity` 原樣交地圖,改判準後須一併改.
 - **e2e 紅測**:本套件 e2e 經 dev server 讀 `src/`(非 `dist/`),以改前 `src/` 暫換即得修前紅;跑完還原並比雜湊.
+
+## 內建底圖改版與來源標示之經驗(2026-12-24;規則帳本 R22)
+
+- **內建預設不可依賴屬於某帳號之權杖**:權杖一經重刷,已發布之每一版都整片空白,只能改版補救;需權杖之服務一律由使用端自給.
+- **maplibre 之來源標示依文字長度排序**,與加入先後、底圖或地形無關;另會把被他項完全包含之文字略去.測試逐項比對內容,不比先後(初版以固定先後斷言,3 案逾時而紅).
+- **wsemi `domDetect` 於元素尺寸歸 0(`display:none`)時不發事件**:來源標示行消失後,底部面板會停在上移後之位置;此處直接用 `ResizeObserver`,歸 0 時照樣回呼.
+- **`style` 型底圖之圖層晚於首次 `idle`**:樣式檔載入後才加入圖層,`loading` 結束時底圖可能尚未出現;截圖前後比對、以畫面座標點擊之測試,除等 `idle` 外須另等底圖圖層已加入,否則前一張拍到空白底而誤判.
+- **`context.route` 後註冊者優先**:全攔截之替身(`**/*`)要先註冊,針對個別網址者後註冊,順序顛倒時個別規則永不生效.
+- **多份遠端檔不可一起等**:原以 `Promise.all` 等全部樣式檔下載完才加入任何底圖,一份不回應就使可見底圖永不出現;改為各份各自取得、各自加入,失敗與過期亦各自處理.
+- **把建立時機延後時, 要找出以「圖層已存在」為就緒條件之測試與範例頁**:`e2e-opacity` 原以隱藏之 `style` 型疊加層之圖層出現為就緒條件,改為首次顯示才下載後 8 案全部逾時;改為見同步建立之圖層即就緒,需要該圖層之案先勾選一次再取消.
+- **已選取之 radio 再點不發 `change`**:要讓「再點一次」有作用,須另綁 `click`;切換他筆時兩個事件都會發,處理函數須能重複呼叫而無副作用.
+- **在 Node 掛載元件測監看器時要設 `Vue.config.errorHandler`**:監看器內拋錯會使 Vue 之排程停在「沖刷中」,其後所有更新都不執行,看似功能無效;收集錯誤並於每案後斷言為空.
+- **假地圖之 `getStyle()` 須回傳副本**:回傳內部陣列時,被測碼邊走訪邊移除會漏掉項目,真實 maplibre 每次回傳新物件.
+- **「測試不連外網」要以請求之處置判定,不以成敗判定**:離線時放行之請求同樣失敗,看成敗會漏報;記下每個外部請求,由替身回應或中止者除名,每案結束時名單須為空.
+- **頁面以假時鐘測再試時**:`fastForward` 每次對同一計時器至多觸發一次,載入期間真實時間亦在走而可能已自行再試過;快轉取最長之間隔,並以請求次數與失敗訊息同步,不斷言快轉前之確切次數.
+- **失敗之內容也會被瀏覽器快取**:服務暫時回 200 之網頁且只帶 `Last-Modified` 時,瀏覽器自行估計有效期並快取,其後照預設再試只讀到同一份,服務恢復亦不出現;曾失敗之網址改以 `cache: 'reload'` 下載.
+- **Playwright 之 `route` 會停用該情境之 HTTP 快取**:掛替身之 e2e 測不到快取造成之問題(全綠);須由真 HTTP 伺服器供應且不掛任何 `route`,並先以同一網址連取兩次、伺服器只收到一次,證明該瀏覽器確會快取.
+- **頁面之 WebSocket 不經 `route`,也不發 `request` 事件**(只有頁面之 `websocket` 事件):以 `request` 事件寫之替身與守門會互相印證而全綠;替身之事件形狀須另以真瀏覽器核對一次.
+- **地圖物件上之設定值正確不等於畫面正確**:圖示來源之設定值是最後一份,而引擎各次圖示載入各自獨立、先設定者較晚完成時覆蓋後設定者;驗「可見底圖之圖示」須看地圖內實際之圖示(`listImages()`)與畫面像素,並以伺服器扣住圖示檔造出先後,不看 `getSprite()`.
+- **借用引擎內部之中止控制器時, 先讀引擎何時清空它**:引擎於每一次圖示載入結束即清空 `_spriteRequest`,即使其時欄位已是後一份者;只讀欄位時,切換兩份看似正確,連續切換三份以上即中止不到中間者;須於設定後自行記下該次之控制器,也只中止自己記下者:欄位現有者可能是使用端以 `addSprite` 起始者,中止後其圖示永不出現而沒有任何錯誤事件.
+- **中止請求不等於結果不會套用**:圖示檔已下載完而瀏覽器解碼中時,中止無效,時段隨檔案大小增加(4096 像素見方約 0.3 秒);要在完成時核對「自己是否仍為現行者」,不是則重設.測試以頁面內扣住 `createImageBitmap` 造出此時段,不靠延遲碰運氣.
+- **同一份結果有兩處可能失敗(下載、套用)時,處置只寫一處**:原由套用端自行警告而下載端仍視為成功,每次重建都再套用、再警告一次;改為套用端只回報,由下載端統一排定再試與警告.

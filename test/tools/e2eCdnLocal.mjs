@@ -7,7 +7,7 @@
 //   - 無對應套件者(w-demores 之兩支資料檔, 本套件未安裝 w-demores)放 test/fixtures/cdn/<套件>-<版本>/(1.0.36, 兩檔合計約 90 KB)
 // 失敗即拋(不靜默回退外網): ①public/index.html 有未列於 CDN_LOCAL 之外部 script/stylesheet ②副本檔不存在
 // 用法: let ctx = await browser.newContext(...); await routeCdnLocal(ctx)
-// 套用: 經 dev server 首頁進場之 e2e(basemapzoom、displayorder、hover、movestate、opacity、runtime、zoomrange)。
+// 套用: 經 dev server 首頁進場之 e2e(attribution、basemapstyle、basemapzoom、displayorder、hover、movestate、opacity、runtime、zoomrange)。
 //   e2e-diffpath 不套用: 其後另掛 ctx.route('**/*') 把非本機請求一律 abort(後註冊者優先), 原本即不連外; e2e-fileprotocol 用自己的測試頁, 無外部 script。
 import fs from 'fs'
 import path from 'path'

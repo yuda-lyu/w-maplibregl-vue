@@ -6,6 +6,7 @@
 //   J-build  在副本重跑產製腳本: 離開碼 0、產出 src/js/maplibreWorkerInline.mjs, 匯出恰為 maplibreVersion、classicLength、default,
 //            maplibreVersion = 安裝版, classicLength = findClassicLength(default)
 //   J-sync   重跑結果與入版控之產製物(src/js/maplibreWorkerInline.mjs)一致(忽略換行差異): 產製物不得與腳本、安裝版脫節(maplibre-gl 升版後須重跑)
+//   J-head  產製物與腳本檔頭所述之 classic 版供給方式與 src/js/maplibreWorker.mjs 之現行作法一致: Blob URL, 結尾 '#.cjs', 不是 data: URL
 //   J-pin    package.json 之 dependencies.maplibre-gl 非固定版號(^、~、未指定)或與安裝版不符, 腳本須非零離開並說明原因, 且不產出(R1 守門①)
 import assert from 'assert'
 import fs from 'fs'
@@ -68,6 +69,15 @@ describe('unit-workerBuild', function() {
 
         // J-sync: 與入版控之產製物一致(忽略換行差異)
         assert.strictEqual(readLf(FP_OUT), readLf(FP_REPO_PRODUCT), 'src/js/maplibreWorkerInline.mjs 與重跑結果不一致: 腳本或 maplibre-gl 版本已變, 須重跑 node toolg/gDistRollupWorkerFuncs.mjs 並入版控')
+
+        // J-head: 作法取自 maplibreWorker.mjs 之程式碼, 兩處檔頭所述須相同
+        let code = readLf(path.join(ROOT, 'src', 'js', 'maplibreWorker.mjs')).split('\n').filter((s) => !/^\s*(?:\/\/|\*|\/\*)/.test(s)).join('\n')
+        assert.ok(/createObjectURL\(/.test(code) && code.includes('#.cjs') && !code.includes('data:'), '前提: 現行作法為 Blob URL 加 #.cjs')
+        for (let fp of [FP_REPO_PRODUCT, path.join(ROOT, 'toolg', 'gDistRollupWorkerFuncs.mjs')]) {
+            let lines = readLf(fp).split('\n').filter((s) => s.length < 400 && s.includes('classic 版(')) //略過內嵌原始碼之長列
+            assert.ok(lines.some((s) => s.includes('Blob URL') && s.includes('#.cjs')), `${path.basename(fp)} 須說明 classic 版之供給方式`)
+            assert.deepStrictEqual(lines.filter((s) => s.includes('data: URL')), [], path.basename(fp))
+        }
     })
 
     it('U55 dependencies.maplibre-gl 非固定版號或與安裝版不符: 產製腳本非零離開、說明原因、不產出', async function() {

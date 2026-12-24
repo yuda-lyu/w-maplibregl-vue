@@ -2,8 +2,8 @@
 //
 // 目的: 本套件以 module Blob 供 worker, maplibre 於 file:// 判為跨來源而以 module worker 載入 Blob, 不透明來源(sandbox iframe)亦以 module worker 載入 Blob,
 //   Chromium 皆載入失敗('Worker failed to load', 建構子不丟錯、失敗於非同步 error 事件), 點位(GeoJSON, 須經 worker)與面板皆不顯示, 底圖照常(1.0.5 正常)。
-//   修正後該等環境改供 classic 版 worker(Blob URL 加 '#.cjs', src/js/mapCore.mjs), 結果須與 http 相同; http(s) 路徑不變(仍為 module Blob)。
-//   本測試同時釘住 mapCore.mjs 所依賴之 maplibre 內部判斷(僅 '.cjs' 結尾走 classic): maplibre-gl 升版改了判斷時, F1、F3～F7 即紅。
+//   修正後該等環境改供 classic 版 worker(Blob URL 加 '#.cjs', src/js/maplibreWorker.mjs), 結果須與 http 相同; http(s) 路徑不變(仍為 module Blob)。
+//   本測試同時釘住 maplibreWorker.mjs 所依賴之 maplibre 內部判斷(僅 '.cjs' 結尾走 classic): maplibre-gl 升版改了判斷時, F1、F3～F7 即紅。
 //
 // 須測當前 src 之產物, 不得靜默測到過期之 dist: before 把 src、toolg/gDistRollupComps.mjs(script.txt 之建置列)、package.json 複製到 test/_tmp/e2e-fileprotocol/(副本),
 //   以該夾為 cwd 執行 node toolg/gDistRollupComps.mjs, 產物為副本之 dist(test/_tmp/e2e-fileprotocol/dist), 不讀 ./dist; 建置選項只在 toolg 腳本內, 測試不另寫; after 刪除該夾(含 dist)。
@@ -23,9 +23,19 @@
 //   - E2E-F5 file:// 且頁面自帶 CSP(worker-src blob:; connect-src 'self', 不放行 data:): 同 F1 結果(README 之 CSP 需求只有 worker-src blob:)
 //   - E2E-F6 sandbox iframe(src)且頁面自帶同一 CSP: 同 F3 結果
 //   - E2E-F7 file:// 開啟後移除地圖再重新掛載(單頁應用切換畫面): worker 重新建立(所供之 worker URL 仍有效), 結果同 F1
+//   - E2E-F8 樣式檔網址暫時回應 200 而內容為網頁(只帶 Last-Modified, 瀏覽器會快取): 恢復後自動再試即出現(規則帳本 R22〈樣式檔之下載與恢復〉: 曾失敗之網址其後越過瀏覽器快取)
+//   - E2E-F9 同上, 於恢復後切到另一底圖再切回: 出現
+//   - E2E-F10 樣式檔已開始回應而本體一直未傳完: 滿 30 秒即中止連線並警告, 其後自動再試即出現
+//   - E2E-F11 圖示來源各異之底圖 A、B、C: 切到 B(再切到 C)而其圖示檔較慢, 即切回 A: 較晚到達者不蓋掉 A 之圖示, 地圖內與畫面上皆為 A 之圖示(R22: 設定圖示來源前先中止前一份未完成之載入)
+//   - E2E-F12 A 可見時勾選內容無法套用且自帶字型與圖示來源之疊加層: 首次與自動再試皆不請求其圖示檔, 圖示仍為 A 所有且未重載; 字型來源還原為沒有
+//   - E2E-F13 引擎守門: 進行中之圖示載入可由 map.style._spriteRequest 中止, map.style.setSprite 於完成時通知(中止者給錯誤); 兩者為 src/js/baseMapStyles.mjs 之 setBaseMapSprite 所依之內部介面, maplibre-gl 升版後改變時本案即紅
+//   - E2E-F14 使用端以 getMapObject().addSprite 自行加入之圖示仍在載入時, 預設底圖之樣式檔才到達、其後又改選底圖: 使用端之圖示照常出現
+//   - E2E-F15 B 之圖示檔已下載完而瀏覽器解碼中時切回 A(中止不及): 解碼完成後仍為 A 之圖示
+//   - E2E-F16 連續切換兩份後於圖示載入途中銷毀: 兩份之請求皆中止
+//   F8 至 F16 以真 HTTP 伺服器(tools/styleServer.mjs; 127.0.0.1, 埠由系統指派)供應頁面(test/fixtures/styleCache.html)與樣式檔, 不掛任何 route: 掛了 route 之情境瀏覽器停用 HTTP 快取, 測不到快取之作用
 //   F5、F6 之 CSP(connect-src 'self')同時擋下本測試頁之 data: 底圖圖磚(底圖僅見灰底), 故兩案只斷言 worker、點位與面板
 //
-// http 與 sandbox 以 context.route 於瀏覽器內供應(來源為虛擬之 127.0.0.1:8195, 不開 port、不連外); file:// 為真實檔案路徑。
+// F2 至 F6 之 http 與 sandbox 以 context.route 於瀏覽器內供應(來源為虛擬之 127.0.0.1:8195, 不開 port、不連外); file:// 為真實檔案路徑。
 // 標準圖政策: 依規則帳本〈e2e 映射〉無跨 run 標準圖(語意斷言 + 畫面取樣)。每個 it() 各自 new browser。
 import assert from 'assert'
 import fs from 'fs'
@@ -33,6 +43,9 @@ import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { PNG } from 'pngjs'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
+import { waitColor, TILE_COLOR } from './tools/e2eBaseMapLocal.mjs'
+import { startStyleServer } from './tools/styleServer.mjs'
 import { copyToCopy, runNodeInCopy } from './tools/toolgCopy.mjs'
 
 //以模組位置定位(不依執行目錄)
@@ -180,11 +193,12 @@ describe('e2e-fileprotocol', function() {
         page.on('pageerror', (e) => errs.push(String(e.message)))
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         ctx = null
         page = null
     })
+    after(assertE2eBrowsersClosed)
 
     //共同斷言: frame(主頁面或 iframe)內之地圖已 idle、3 個點位繪出且畫面上有點位色、面板可見、無 worker 載入錯誤; 回傳 worker 記錄
     let assertMapShown = async (frame, shot) => {
@@ -232,7 +246,7 @@ describe('e2e-fileprotocol', function() {
     })
 
     //sandbox iframe(allow-scripts, 無 allow-same-origin)為不透明來源: window.origin 為 'null'
-    //(src 載入時 location.origin 仍為該 URL 之來源, srcdoc 時為 'null'; 故判斷不能用 location.origin, 見 src/js/mapCore.mjs)
+    //(src 載入時 location.origin 仍為該 URL 之來源, srcdoc 時為 'null'; 故判斷不能用 location.origin, 見 src/js/maplibreWorker.mjs)
     for (let [name, pathParent, expectedProtocol, expectedLocationOrigin] of [
         ['E2E-F3 sandbox iframe(src, protocol http:)', PATH_SANDBOX_SRC, 'http:', ORIGIN],
         ['E2E-F4 sandbox iframe(srcdoc, protocol about:)', PATH_SANDBOX_SRCDOC, 'about:', 'null'],
@@ -303,6 +317,272 @@ describe('e2e-fileprotocol', function() {
         //須確有新建 worker(否則 worker 沿用, 本案無鑑別力)
         assert.ok(workers.length > first.length, `重新掛載須再建立 worker(前 ${first.length} 後 ${workers.length})`)
         assert.deepStrictEqual([...new Set(workers.map((w) => w.type))], ['classic'], 'file:// 須以 classic worker 載入')
+    })
+
+    describe('樣式檔經真 HTTP 伺服器', function() {
+        const COLOR = [30, 160, 60]
+        const STYLE = JSON.stringify({ version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': `rgb(${COLOR.join(',')})` } }] })
+        let FILES = {
+            '/': [path.join(ROOT, 'test', 'fixtures', 'styleCache.html'), MIME['.html']],
+            '/vue.js': [path.join(ROOT, 'node_modules', 'vue', 'dist', 'vue.min.js'), MIME['.js']],
+            '/umd.js': [path.join(DIR_DIST, 'w-maplibregl-vue.umd.js'), MIME['.js']],
+        }
+        let server = null
+        let warns = null //元件之警告
+        beforeEach(async function() {
+            warns = []
+            server = await startStyleServer(FILES, STYLE)
+            page.on('console', (m) => {
+                if (m.type() === 'warning' && m.text().startsWith('[baseMapStyles]')) warns.push(m.text())
+            })
+            await ctx.clock.install() //假時鐘, 自動再試之間隔與下載時限以快轉到期(情境內仍不掛 route)
+        })
+        afterEach(async function() {
+            await server.stop()
+        })
+
+        let waitFor = async (fn, msg) => {
+            for (let t0 = Date.now(); !fn();) {
+                if (Date.now() - t0 > 30000) assert.fail(msg())
+                await page.waitForTimeout(50)
+            }
+        }
+        let open = async (mode) => {
+            server.mode = mode
+            await page.goto(`${server.origin}/`, { waitUntil: 'load' })
+            await page.waitForFunction(() => window.__vm.$refs.m.mapLoaded, null, { timeout: 60000 })
+        }
+        let click = (name) => page.locator('label', { hasText: name }).locator('input').click()
+        //前提: 本情境之瀏覽器確會快取此種回應(同一網址取兩次, 伺服器只收到一次), 否則 F8、F9 沒有鑑別力
+        let assertCacheable = async () => {
+            for (let i = 0; i < 2; i++) await page.evaluate(() => fetch('/probe.json').then((r) => r.text()))
+            assert.strictEqual(server.hits['/probe.json'], 1, '前提: 瀏覽器會快取只帶 Last-Modified 之回應')
+        }
+
+        it('E2E-F8 樣式檔暫時回應網頁(瀏覽器會快取): 服務恢復後自動再試即出現, 全程一則警告', async function() {
+            await open('html')
+            await waitFor(() => warns.length > 0, () => '應有一則警告')
+            await assertCacheable()
+            let n = server.hits['/style.json']
+            server.mode = 'ok'
+            await ctx.clock.fastForward(10000) //首次間隔 3 秒; 快轉較長, 使載入期間已自行再試過一次者(機器忙碌)亦到期
+            await waitColor(page, COLOR, '恢復後自動出現')
+            assert.deepStrictEqual([server.hits['/style.json'], warns.length], [n + 1, 1])
+            assert.deepStrictEqual(errs.filter((s) => !/404/.test(s)), [])
+        })
+
+        it('E2E-F9 樣式檔暫時回應網頁(瀏覽器會快取): 服務恢復後切到另一底圖再切回即出現, 不再警告', async function() {
+            await open('html')
+            await waitFor(() => warns.length > 0, () => '應有一則警告')
+            await assertCacheable()
+            await click('base blue')
+            await waitColor(page, TILE_COLOR.topo, '另一底圖')
+            let n = server.hits['/style.json']
+            server.mode = 'ok'
+            await click('base style')
+            await waitColor(page, COLOR, '切回後出現')
+            assert.deepStrictEqual([server.hits['/style.json'], warns.length], [n + 1, 1])
+            assert.deepStrictEqual(errs.filter((s) => !/404/.test(s)), [])
+        })
+
+        it('E2E-F10 樣式檔之本體一直未傳完: 滿 30 秒即中止連線並警告一則, 其後自動再試即出現', async function() {
+            await open('stall')
+            await waitFor(() => server.hits['/style.json'] === 1, () => '應已請求')
+            assert.deepStrictEqual([server.cuts, warns.length], [[], 0], '前提: 時限內不中止')
+            await ctx.clock.fastForward(30000)
+            await waitFor(() => server.cuts.join() === '/style.json' && warns.length === 1, () => `應中止連線並警告一則, 實際 ${server.cuts}、${warns.length}`)
+            server.mode = 'ok'
+            await ctx.clock.fastForward(3000)
+            await waitColor(page, COLOR, '自動再試後出現')
+            assert.deepStrictEqual([server.hits['/style.json'], warns.length], [2, 1])
+            assert.deepStrictEqual(errs.filter((s) => !/404/.test(s)), [])
+        })
+
+        //圖示來源各異之樣式檔: 底色與畫面中央之圖示顏色各異; 圖示檔各有兩個圖示: mark(各份同名而顏色不同, 即畫面上所用者)與 only-<名稱>(該份自有)
+        const BG = { a: [225, 235, 225], b: [235, 225, 235], c: [225, 230, 240] }
+        const ICON = { a: [230, 30, 30], b: [30, 60, 230], c: [20, 180, 60], u: [240, 160, 20] } //u 為使用端自行加入者
+        let genIcon = (rgb) => {
+            let png = new PNG({ width: 32, height: 32 })
+            for (let i = 0; i < 32 * 32; i++) png.data.set([...rgb, 255], i * 4)
+            return PNG.sync.write(png)
+        }
+        let rgbOf = (v) => `rgb(${v.join(',')})`
+        let genIconStyle = (k, ext) => ({
+            version: 8,
+            sprite: `${server.origin}/icon-${k}`,
+            sources: { p: { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [121, 0] } } } }, //頁面之地圖中心
+            layers: [
+                { id: 'bg', type: 'background', paint: { 'background-color': rgbOf(BG[k]) } },
+                { id: 'p', type: 'symbol', source: 'p', layout: { 'icon-image': 'mark', 'icon-size': 2, 'icon-allow-overlap': true, 'icon-ignore-placement': true } },
+            ],
+            ...ext,
+        })
+        //供應一份圖示檔
+        let putIcon = (k, cache) => {
+            let icon = { x: 0, y: 0, width: 32, height: 32, pixelRatio: 1 }
+            server.assets[`/icon-${k}.json`] = [{ 'content-type': 'application/json', 'cache-control': cache }, JSON.stringify({ mark: icon, [`only-${k}`]: icon })]
+            server.assets[`/icon-${k}.png`] = [{ 'content-type': 'image/png', 'cache-control': cache }, genIcon(ICON[k])]
+        }
+        //供應各份樣式檔與圖示檔並開頁; ks 為 { 名稱: 樣式檔之其他欄位 }, 第一份為可見之底圖 A; cache 為圖示檔之 Cache-Control
+        let openIcons = async (ks, { cache, overlay = '' }) => {
+            for (let k of Object.keys(ks)) {
+                server.assets[`/${k}.json`] = [{ 'content-type': 'application/json' }, JSON.stringify(genIconStyle(k, ks[k]))]
+                putIcon(k, cache)
+            }
+            let baseMaps = Object.keys(ks).map((k, i) => ({ name: `base ${k}`, type: 'style', url: `${server.origin}/${k}.json`, colorShade: k === overlay ? '' : 'light', visible: i === 0 }))
+            await page.addInitScript((v) => {
+                window.__baseMaps = v
+            }, baseMaps)
+            await open('ok')
+        }
+        let center = { x: 450, y: 300 }
+        //地圖內實際之圖示與畫面中央之圖示皆屬 k
+        let assertIcon = async (k, label) => {
+            await waitColor(page, ICON[k], `${label}: 畫面上之圖示`, center)
+            assert.deepStrictEqual(await page.evaluate(() => window.__vm.$refs.m.getMapObject().listImages().sort()), ['mark', `only-${k}`], `${label}: 地圖內之圖示`)
+        }
+        let hitsOf = (k) => ['json', 'png'].map((e) => server.hits[`/icon-${k}.${e}`] || 0)
+
+        it('E2E-F11 圖示來源各異之底圖: 切到圖示檔較慢之 B(再切到 C)後即切回 A, 較晚到達者不蓋掉 A 之圖示; 其後切到 B 仍取得 B 之圖示', async function() {
+            await openIcons({ a: {}, b: {}, c: {} }, { cache: 'max-age=86400' })
+            await assertIcon('a', '首載')
+            for (let ks of [['b'], ['b', 'c']]) { //其後一份; 其後連續兩份(先者中止後, 後者仍須能中止)
+                server.cuts.length = 0
+                for (let k of ks) {
+                    server.hold.add(`/icon-${k}.png`)
+                    let n = hitsOf(k)[1]
+                    await click(`base ${k}`)
+                    await waitColor(page, BG[k], `切到 ${k}`)
+                    await waitFor(() => hitsOf(k)[1] === n + 1, () => `前提: ${k} 之圖示檔應已請求而未回應`)
+                }
+                await click('base a')
+                await waitColor(page, BG.a, '切回 a')
+                await page.waitForTimeout(300) //A 之圖示取自瀏覽器快取, 先於 B、C 完成
+                server.release()
+                await page.waitForTimeout(700) //B、C 之圖示若仍會套用, 於此期間即蓋掉 A 者
+                await assertIcon('a', `${ks} 較晚到達後`)
+                assert.deepStrictEqual(server.cuts.sort(), ks.map((k) => `/icon-${k}.png`), '未完成之圖示載入皆已中止')
+            }
+            assert.deepStrictEqual(hitsOf('a'), [1, 1], '前提: 切回時 A 之圖示檔取自瀏覽器快取')
+            server.hold.clear()
+            await click('base b')
+            await assertIcon('b', '對照: 切到 B')
+            assert.deepStrictEqual([warns, errs.filter((s) => !/404/.test(s))], [[], []])
+        })
+
+        it('E2E-F12 A 可見時勾選內容無法套用且自帶字型與圖示來源之疊加層: 首次與各次自動再試皆不動 A 之圖示, 也不請求其圖示檔; 字型來源還原為沒有', async function() {
+            let broken = { glyphs: `${server.origin}/{fontstack}/{range}.pbf`, layers: [...genIconStyle('c').layers, null] } //來源與前兩個圖層已加入後才拋錯
+            await openIcons({ a: {}, c: broken }, { cache: 'no-store', overlay: 'c' })
+            await assertIcon('a', '首載')
+            server.hold.add('/icon-c.png')
+            await click('base c')
+            await waitFor(() => warns.length > 0, () => '應有一則警告')
+            for (let ms of [3000, 10000, 30000]) {
+                let n = server.hits['/c.json']
+                await ctx.clock.fastForward(ms)
+                await waitFor(() => server.hits['/c.json'] === n + 1, () => `應於 ${ms} 毫秒後再試`)
+                await page.waitForTimeout(300) //已收到並嘗試套用
+            }
+            server.release()
+            await page.waitForTimeout(700) //C 之圖示若已請求, 於此期間即蓋掉 A 者
+            await assertIcon('a', '套用失敗後')
+            assert.deepStrictEqual([hitsOf('c'), hitsOf('a')], [[0, 0], [1, 1]], 'C 之圖示檔未請求, A 者未重載')
+            assert.deepStrictEqual(await page.evaluate(() => {
+                let map = window.__vm.$refs.m.getMapObject()
+                return [map.getGlyphs(), map.getSprite().map((v) => v.url), map.getStyle().layers.filter((l) => /_c_json/.test(l.id)).length]
+            }), [null, [`${server.origin}/icon-a`], 0])
+            assert.deepStrictEqual([warns.length, errs.filter((s) => !/404/.test(s))], [1, []])
+        })
+
+        it('E2E-F13 引擎守門: 進行中之圖示載入可由 map.style._spriteRequest 中止, 結束後清空該欄位; map.style.setSprite 於完成時通知, 中止者給錯誤', async function() {
+            server.hold.add('/icon-a.png')
+            await openIcons({ a: {} }, { cache: 'no-store' })
+            await waitFor(() => hitsOf('a')[1] === 1, () => '前提: 圖示檔應已請求而未回應')
+            let hint = 'maplibre-gl 之圖示載入已改寫, src/js/baseMapStyles.mjs 之 setBaseMapSprite 須隨之改'
+            assert.strictEqual(await page.evaluate(() => {
+                let ctrl = window.__vm.$refs.m.getMapObject().style._spriteRequest
+                if (!(ctrl instanceof AbortController)) return String(ctrl)
+                ctrl.abort()
+                return 'aborted'
+            }), 'aborted', `欄位應為 AbortController: ${hint}`)
+            await waitFor(() => server.cuts.includes('/icon-a.png'), () => `圖示檔之請求應已中止: ${hint}`)
+            server.release()
+            await page.waitForFunction(() => window.__vm.$refs.m.getMapObject().style._spriteRequest === null, null, { timeout: 30000 })
+            assert.deepStrictEqual(await page.evaluate(() => window.__vm.$refs.m.getMapObject().listImages()), [], `中止者之圖示不得套用: ${hint}`)
+            server.hold.clear()
+            assert.deepStrictEqual(await page.evaluate(async (url) => {
+                let style = window.__vm.$refs.m.getMapObject().style
+                let load = (abort) => new Promise((resolve) => {
+                    style.setSprite(url, {}, (err) => resolve(err ? 'error' : 'done'))
+                    if (abort) style._spriteRequest.abort()
+                })
+                return [await load(true), await load(false)]
+            }, `${server.origin}/icon-a`), ['error', 'done'], `完成之通知: ${hint}`)
+        })
+
+        it('E2E-F14 使用端自行加入之圖示仍在載入時, 預設底圖之樣式檔才到達、其後改選底圖: 使用端之圖示照常出現, 其請求不被中止', async function() {
+            for (let url of ['/a.json', '/icon-u.png']) server.hold.add(url)
+            putIcon('u', 'no-store')
+            await openIcons({ a: {}, b: {} }, { cache: 'no-store' })
+            await page.evaluate((url) => {
+                let map = window.__vm.$refs.m.getMapObject()
+                map.addSprite('u', url)
+                map.addSource('own', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [121.2, 0] } } }) //地圖中心往右約 290 像素
+                map.addLayer({ id: 'own', type: 'symbol', source: 'own', layout: { 'icon-image': 'u:mark', 'icon-size': 2, 'icon-allow-overlap': true, 'icon-ignore-placement': true } })
+            }, `${server.origin}/icon-u`)
+            await waitFor(() => hitsOf('u')[1] === 1, () => '前提: 使用端之圖示檔應已請求而未回應')
+            server.release('/a.json')
+            await waitColor(page, ICON.a, '預設底圖之圖示', center)
+            await click('base b')
+            await waitColor(page, ICON.b, '改選後之圖示', center)
+            server.release()
+            await waitColor(page, ICON.u, '使用端之圖示', { x: center.x + 291, y: center.y })
+            assert.deepStrictEqual([server.cuts, hitsOf('u'), warns, errs.filter((s) => !/404/.test(s))], [[], [1, 1], [], []])
+        })
+
+        it('E2E-F15 B 之圖示檔已下載完而解碼中時切回 A: 解碼完成後畫面與地圖內仍為 A 之圖示', async function() {
+            await page.addInitScript(() => {
+                //扣住下一次之影像解碼(引擎以 createImageBitmap 解碼圖示檔)
+                let fun = window.createImageBitmap
+                window.__decode = { hold: false, go: null }
+                window.createImageBitmap = async (...args) => {
+                    if (window.__decode.hold) {
+                        window.__decode.hold = false
+                        await new Promise((resolve) => (window.__decode.go = resolve))
+                    }
+                    return fun(...args)
+                }
+            })
+            await openIcons({ a: {}, b: {} }, { cache: 'max-age=86400' })
+            await assertIcon('a', '首載')
+            await page.evaluate(() => (window.__decode.hold = true))
+            await click('base b')
+            await page.waitForFunction(() => window.__decode.go !== null, null, { timeout: 30000 })
+            await click('base a')
+            await waitColor(page, BG.a, '切回 a')
+            await assertIcon('a', '解碼完成前')
+            await page.evaluate(() => window.__decode.go())
+            await page.waitForTimeout(700) //B 之圖示於此期間換上; 其後須改回 A 者
+            await assertIcon('a', '解碼完成後')
+            assert.deepStrictEqual([server.cuts, hitsOf('a'), hitsOf('b')], [[], [1, 1], [1, 1]], '前提: B 之圖示檔已完整下載')
+            assert.deepStrictEqual([warns, errs.filter((s) => !/404/.test(s))], [[], []])
+        })
+
+        it('E2E-F16 連續切換兩份後於圖示載入途中銷毀: 兩份之圖示檔請求皆中止', async function() {
+            await openIcons({ a: {}, b: {}, c: {} }, { cache: 'no-store' })
+            await assertIcon('a', '首載')
+            for (let k of ['b', 'c']) {
+                server.hold.add(`/icon-${k}.png`)
+                await click(`base ${k}`)
+                await waitFor(() => hitsOf(k)[1] === 1, () => `前提: ${k} 之圖示檔應已請求而未回應`)
+            }
+            await page.evaluate(() => window.__vm.$destroy())
+            await waitFor(() => server.cuts.length === 2, () => `兩份皆應中止, 實際 ${server.cuts}`)
+            assert.deepStrictEqual(server.cuts.slice().sort(), ['/icon-b.png', '/icon-c.png'])
+            server.release()
+            await page.waitForTimeout(300)
+            assert.deepStrictEqual([warns, errs.filter((s) => !/404/.test(s))], [[], []])
+        })
     })
 
 })

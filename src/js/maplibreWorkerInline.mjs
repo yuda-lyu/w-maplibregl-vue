@@ -7,8 +7,8 @@
  * maplibre-gl 版本: 6.22.0
  *
  * why: maplibre 6.x 起 worker 為外部檔案, 打包器無法代為處理; 本套件改以 Blob 於執行期載入,
- *      使使用端無須另行部署 worker 檔案或設定 setWorkerUrl; file:// 與不透明來源之頁面改以 data: URL 供 classic 版(classicLength)。
- *      詳見 toolg/gDistRollupWorkerFuncs.mjs、src/js/mapCore.mjs
+ *      使使用端無須另行部署 worker 檔案或設定 setWorkerUrl; file:// 與不透明來源之頁面改供 classic 版(classicLength)之 Blob URL, 結尾加 '#.cjs' 使 maplibre 以 classic worker 載入。
+ *      詳見 toolg/gDistRollupWorkerFuncs.mjs、src/js/maplibreWorker.mjs
  */
 
 export const maplibreVersion = "6.22.0"

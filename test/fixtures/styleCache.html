@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>e2e style cache</title>
+<!-- 由 test/e2e-fileprotocol.test.mjs 之本機伺服器供應(E2E-F8 至 F16): 樣式檔取自同一伺服器之 /style.json, 或由測試於開頁前以 window.__baseMaps 給底圖清單(F11 至 F16);
+     頁面不掛任何攔截, 使瀏覽器之 HTTP 快取照常作用;
+     umd 為該測試於 before 自 src 建置者 -->
+<script src="/vue.js"></script>
+<script src="/umd.js"></script>
+</head>
+<body style="margin:0;">
+<div id="app" style="width:900px; height:600px;">
+    <w-maplibregl-vue ref="m" style="width:100%; height:100%;" :opt="opt"></w-maplibregl-vue>
+</div>
+<script>
+    //TILE_BLUE, 1x1 色塊 [40,70,230]
+    var TILE_BLUE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mPQcHv2HwAEQgJU1FeLxgAAAABJRU5ErkJggg=='
+    var lib = window['w-maplibregl-vue']
+    window.__vm = new Vue({
+        el: '#app',
+        components: { 'w-maplibregl-vue': lib.default || lib },
+        data: {
+            opt: {
+                center: [0, 121.0],
+                zoom: 10,
+                panelBaseMaps: {
+                    terrainMap: {},
+                    baseMaps: window.__baseMaps || [
+                        { name: 'base style', type: 'style', url: location.origin + '/style.json', colorShade: 'light', visible: true },
+                        { name: 'base blue', url: TILE_BLUE, colorShade: 'light', visible: false },
+                    ],
+                },
+            },
+        },
+    })
+</script>
+</body>
+</html>

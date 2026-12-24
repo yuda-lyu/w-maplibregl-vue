@@ -33,8 +33,10 @@
 // 標準圖政策: 依規則帳本〈e2e 映射〉無跨 run 標準圖(語意斷言)。無 i18n, 單一變體。每個 it() 各自 new browser。
 import assert from 'assert'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { baseUrl, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
+import { routeBaseMapLocal } from './tools/e2eBaseMapLocal.mjs'
 
 const EPS = 1e-9
 const IDLE_WAIT_MS = 3000 //= MOVE_IDLE_WAIT_MS(src/js/moveState.mjs); e2e 以頁面外觀察, 不 import src 以免與被測碼同源
@@ -60,16 +62,18 @@ describe('e2e-movestate', function() {
     beforeEach(async function() {
         browser = await launchE2eBrowser({ headless: true })
         let ctx = await browser.newContext({ viewport: { width: 1000, height: 1100 } })
+        await routeBaseMapLocal(ctx) //底圖與地形請求由本機替身供應, 其餘外部請求一律中止(test/tools/e2eBaseMapLocal.mjs; 須早於 routeCdnLocal)
         await routeCdnLocal(ctx) //首頁之外部 script 以本機同版副本回應, 進場不依賴外部 CDN(test/tools/e2eCdnLocal.mjs)
         page = await ctx.newPage()
         errs = []
         page.on('pageerror', (e) => errs.push(String(e.message)))
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         page = null
     })
+    after(assertE2eBrowsersClosed)
 
     //首頁預設範例(size)載入遠端底圖, networkidle 取決於外網而可能逾時; 本檔只需 App 掛載完成(選單出現), 故用 domcontentloaded
     let gotoExample = async () => {

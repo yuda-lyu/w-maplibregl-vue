@@ -4,14 +4,15 @@
  */
 let defTerrainMap = {
     terrainSource: {
-        url: '//s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+        url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
         layerType: 'raster-dem', //保留欄位, 程式不讀(地形來源固定為 raster-dem)
         encoding: 'terrarium',
         tileSize: 256,
         maxzoom: 13,
+        attribution: 'Terrain: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank">Tilezen Joerd</a>', //來源標示(以 HTML 顯示於地圖右下角)
     },
     // hillshadeSource: {
-    //     url: '//s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
+    //     url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
     //     layerType: 'raster-dem',
     //     encoding: 'terrarium',
     //     tileSize: 256,

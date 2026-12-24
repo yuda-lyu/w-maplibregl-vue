@@ -54,8 +54,10 @@
 import assert from 'assert'
 import { PNG } from 'pngjs'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
+import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { gotoApp, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
+import { routeBaseMapLocal } from './tools/e2eBaseMapLocal.mjs'
 
 const EPS = 1e-6
 const MIN_TOL = [-0.2, 0.3] //下限容差(相對 minZoom), 依據見檔頭
@@ -98,6 +100,7 @@ describe('e2e-zoomrange', function() {
     beforeEach(async function() {
         browser = await launchE2eBrowser({ headless: true })
         let ctx = await browser.newContext({ viewport: { width: 1000, height: 1100 } })
+        await routeBaseMapLocal(ctx) //底圖與地形請求由本機替身供應, 其餘外部請求一律中止(test/tools/e2eBaseMapLocal.mjs; 須早於 routeCdnLocal)
         await routeCdnLocal(ctx) //首頁之外部 script 以本機同版副本回應, 進場不依賴外部 CDN(test/tools/e2eCdnLocal.mjs)
         page = await ctx.newPage()
         errs = []
@@ -108,10 +111,11 @@ describe('e2e-zoomrange', function() {
         })
     })
     afterEach(async function() {
-        if (browser) await browser.close()
+        if (browser) await closeE2eBrowser(browser)
         browser = null
         page = null
     })
+    after(assertE2eBrowsersClosed)
 
     //地圖就緒(公開 API getMapObject() 取得且 loaded) + 掛 zoom/zoomend/move 事件鉤子(觀察用)
     let waitMapReady = async () => {
