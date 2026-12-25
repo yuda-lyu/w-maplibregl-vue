@@ -52,12 +52,15 @@
 //               (latMin 南 < latMax 北)、右張以像素慣例(latMin 北 > latMax 南)宣告 → 兩張皆須綠在北、
 //               藍在南(北側取樣兩張相同、南側取樣兩張相同, 且北南不同色); style 之 image source
 //               coordinates 首角(左上)緯度須大於末角(左下)(補強)
+//   - E2E-016 點之巢狀自訂欄位: 點擊回呼所得之 point 唯讀(改寫即拋 TypeError), 彈窗插槽顯示原值;
+//               改 opt 內之原資料後再點, 回呼與插槽皆得新值(另掛元件實例, 父層持有響應式 opt; 範例頁無此欄位)
 import assert from 'assert'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
 import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { gotoApp, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
 import { routeBaseMapLocal, waitBaseMapReady } from './tools/e2eBaseMapLocal.mjs'
+import { mountHost } from './tools/e2eMount.mjs'
 
 // 範例頁 AppBSCRuntimeSync 之固定地圖參數(與該頁 opt 一致)
 const MAP_CENTER = [0, 121.0] //[lat, lng]
@@ -489,5 +492,54 @@ describe('e2e-runtime', function() {
         assert.ok(coords && coords.ok && coords.pix, '兩張影像之 image source coordinates 皆應存在')
         assert.ok(coords.ok[0][1] > coords.ok[3][1], `合規慣例影像左上角緯度應大於左下角(實際 ${coords.ok[0][1]} vs ${coords.ok[3][1]})`)
         assert.ok(coords.pix[0][1] > coords.pix[3][1], `像素慣例影像左上角緯度應大於左下角(實際 ${coords.pix[0][1]} vs ${coords.pix[3][1]})`)
+    })
+
+    it('E2E-016 點之巢狀自訂欄位: 回呼所得之 point 唯讀, 改 opt 內之原資料後回呼與彈窗插槽得新值', async function() {
+        const TILE_RED = `data:image/png;base64,${'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO4o6HxHwAFPAIs0Zo91QAAAABJRU5ErkJggg=='}`
+        await mountHost(page, {
+            center: [23.5, 121.1],
+            zoom: 10,
+            projection: 'mercator',
+            panelBaseMaps: { terrainMap: {}, baseMaps: [{ name: 'flat', url: TILE_RED, colorShade: 'light', visible: true }] },
+            pointSets: [{ title: 's', type: 'circle', size: 20, points: [{ latLng: [23.5, 121.1], title: 'p', info: { note: 'n0' } }] }],
+            pointSetsClick: null, //預先宣告, 函數不可經 evaluate 之引數傳入, 於頁內再給
+        }, { waitBaseMap: false, pointPopup: ['info', 'note'] })
+        await page.evaluate(() => {
+            window.__clicks = []
+            window.__d.parent.opt.pointSetsClick = function(msg) {
+                'use strict'
+                let point = msg.point
+                let err = null
+                try {
+                    point.info.note = 'x'
+                }
+                catch (e) {
+                    err = e.name
+                }
+                window.__clicks.push({ err, note: point.info.note })
+            }
+        })
+        let ready = (note) => waitUntilExist(page, `點 ${note} 已繪出且靜止`, (n) => {
+            let vm = window.__d.vm
+            let ps = vm.pointSets[0]
+            return !!ps && typeof ps.funSetsClick === 'function' && ps.points[0].info.note === n && vm.state === 'idle' && vm.getMapObject().queryRenderedFeatures([450, 300]).length > 0
+        }, { timeout: 30000, arg: note })
+        let click = async (n) => {
+            await page.mouse.click(450, 300) //圖台 900x600 之中央, 即該點所在
+            await waitUntilExist(page, `第 ${n} 次點擊之回呼`, (k) => window.__clicks.length >= k, { timeout: 10000, arg: n })
+            return page.evaluate(() => window.__clicks)
+        }
+
+        await ready('n0')
+        assert.deepStrictEqual(await click(1), [{ err: 'TypeError', note: 'n0' }]) //spec: 改寫即拋, 值不變
+        await page.locator('#e2ePointPopup', { hasText: /^n0$/ }).waitFor({ state: 'visible', timeout: 10000 }) //spec: 插槽顯示原值
+
+        //使用端改 opt 內之原資料
+        await page.evaluate(() => {
+            window.__d.parent.opt.pointSets[0].points[0].info.note = 'n1'
+        })
+        await ready('n1')
+        assert.deepStrictEqual((await click(2))[1], { err: 'TypeError', note: 'n1' }) //spec: 回呼得新值
+        await page.locator('#e2ePointPopup', { hasText: /^n1$/ }).waitFor({ state: 'visible', timeout: 10000 }) //spec: 插槽得新值
     })
 })

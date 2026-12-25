@@ -7,6 +7,8 @@
 //           相機停止後仍等圖磚載入與繪製完成才轉 idle
 //   J-idle  idle 時 map.isMoving() 為 false 且 map.loaded() 為 true, 畫面(中心、層級、投影)不再改變
 //   J-wheel 靜止時收到滾輪事件即轉 moving(搶在 movestart 之前); 滾輪未引起移動(層級已達上限)則短時間內落定 idle
+//   J-hold  相機已停、等 idle 中(state 仍為 moving)到達之滾輪: 其後 movestart 前之 idle 不使狀態落定; 滾輪後 600ms 內未開始移動者才落定。
+//           相機移動之最後數十毫秒內到達之滾輪不在此列(已知限制): 地圖真停而轉 idle, 隨後由該滾輪之 movestart 再轉 moving
 //   J-proj  投影切換(opt.projection 變更、自動投影於層級 8 切換)期間亦為 moving, 切換結束後才轉 idle
 //   J-back  逾時後備: 相機停止 3000ms 後仍未收到 idle 事件(圖磚逾時未載完、繪製被暫停等)亦落定為 idle; 高負載下亦須落定
 //   J-resize 一次容器尺寸改變只發一組 movestart/resize/moveend(尺寸追蹤單一來源: maplibre 內建 trackResize, 元件不另行偵測尺寸; R16-6), 故 state 恰一組 moving → idle
@@ -22,12 +24,14 @@
 //
 // 按鈕全清單比對(範例頁): 子選單項、#btnPanTo(M2a)、#btnCenterTo(M2b)、#btnEaseTo(M2c)、#btnFlyTo(M2d)、#btnZoomTo(M2e)、#btnJumpTo(M2f)、
 //   #btnLongEase(M14)、#btnApiMercator(M13)、#btnOptCenter(M12a)、#btnZoom7(前置/M8)、#btnZoom22(M4 前置、M12b)、#btnMercator(M5)、#btnGlobe(M5)、
-//   #btnAuto(未獨立案例: 與 #btnMercator/#btnGlobe 同為 opt.projection 賦值, 路徑同 M5)、#btnTall(M6、M6b、M6c)、縮放 +/- 按鈕(M11)、滾輪(M3、M4)、拖曳(M10)。
+//   #btnAuto(未獨立案例: 與 #btnMercator/#btnGlobe 同為 opt.projection 賦值, 路徑同 M5)、#btnTall(M6、M6b、M6c)、縮放 +/- 按鈕(M11)、滾輪(M3、M4)、拖曳(M10; M3b、M4b 之起始移動)。
 //
 // 觀察量以事件同步, 不以固定等待判定: 等「state 變化記錄出現 moving 後再出現 idle」、等「idle 後累計 N 影格」;
-// 唯二用到時間量者: ①否定斷言「idle 事件被吞時, 逾時前不得落定」(M7, 以 moveend 起算之時間差, 下限為逾時常數本身), ②CPU 節流下仍落定(M8)之上限為防懸置。
-// 滾輪手勢(M8 滾輪段、M8b): 連續滾輪不保證為同一手勢(頁面端間隔受負載影響), 依「手勢中地圖是否發過 idle 事件」決定確定期望(assertWheelSeq; 排程第 329 項);
-//   M8b 以事件同步之停頓(等 state=idle)確定性重現中途真停, M8c(注入 idle 事件)、M8d(停頓中未經滾輪之 easeTo)證明該斷言對「中途錯誤 idle」「無輸入之 moving」判紅。
+// 用到時間量者: ①否定斷言「idle 事件被吞時, 逾時前不得落定」(M7, 以 moveend 起算之時間差, 下限為逾時常數本身), ②CPU 節流下仍落定(M8)之上限為防懸置,
+//   ③上限層級之滾輪(M4b): 下限為滾輪等待常數(600ms), 上限為逾時後備(3000ms)加負載寬容。
+// 滾輪手勢(M3、M8 滾輪段、M8b): 連續滾輪不保證為同一手勢(頁面端間隔受負載影響), 依「手勢中地圖是否真停過」決定確定期望(assertWheelSeq; 排程第 329 項);
+//   M8b 以事件同步之停頓(等地圖靜止)確定性重現中途真停, M8c(注入 idle 事件)、M8d(停頓中未經滾輪之 easeTo)證明該斷言對「中途錯誤 idle」「無輸入之 moving」判紅。
+// 滾輪落在 moveend 與 idle 之間(M3b、M4b): 於頁面之 moveend 處理器內派發 wheel 事件, 以事件定位; 該時段只有數十毫秒, 由測試端送滾輪無法保證落點。
 //
 // 圖磚: 範例頁以 maplibregl.addProtocol('e2ems') 供應單色圖磚, 永不連外。
 // 標準圖政策: 依規則帳本〈e2e 映射〉無跨 run 標準圖(語意斷言)。無 i18n, 單一變體。每個 it() 各自 new browser。
@@ -40,6 +44,7 @@ import { routeBaseMapLocal } from './tools/e2eBaseMapLocal.mjs'
 
 const EPS = 1e-9
 const IDLE_WAIT_MS = 3000 //= MOVE_IDLE_WAIT_MS(src/js/moveState.mjs); e2e 以頁面外觀察, 不 import src 以免與被測碼同源
+const WHEEL_WAIT_MS = 600 //= MOVE_WHEEL_WAIT_MS(同上)
 const POSE_FRAMES = 40 //idle 後累計影格數(約 0.7s @60Hz)內位姿須不變
 
 describe('e2e-movestate', function() {
@@ -101,7 +106,9 @@ describe('e2e-movestate', function() {
             window.__offs = []
             window.__ev = []
             window.__frames = []
-            let rec = (type, extra) => () => window.__ev.push({ t: performance.now(), type, moving: m.isMoving(), loaded: m.loaded(), stateDom: root.getAttribute('state'), z: m.getZoom(), proj: m.getProjection() ? m.getProjection().type : null, ...extra })
+            //byWheel: 當下 maplibre 之滾輪縮放進行中(movestart 為真者即由滾輪引起; 程式呼叫與拖曳者為 false)。
+            //  不用 originalEvent: 與前次相隔逾 400ms 之單次滾輪, maplibre 不記下該事件, 其 movestart 可無 originalEvent
+            let rec = (type) => () => window.__ev.push({ t: performance.now(), type, byWheel: m.scrollZoom.isZooming(), moving: m.isMoving(), loaded: m.loaded(), stateDom: root.getAttribute('state'), z: m.getZoom(), proj: m.getProjection() ? m.getProjection().type : null })
             for (let tp of ['movestart', 'moveend', 'idle', 'projectiontransition', 'zoomend']) {
                 let h = rec(tp)
                 m.on(tp, h)
@@ -123,16 +130,17 @@ describe('e2e-movestate', function() {
     //state 於標記後之變化序列
     let stateSeq = async () => await page.evaluate(() => window.__stateLog.filter((e) => e.t >= window.__mark))
     //等「標記後 state 出現 moving, 之後為 idle」(事件同步; 從未出現 moving 即逾時失敗, 訊息帶變化序列), 再等 idle 後累計 POSE_FRAMES 影格
-    //opt.afterLastWheel: 最後一筆 idle 記錄須晚於最後一個 wheel 事件(滾輪手勢可能中途真停而先有中途 idle, 見 assertWheelSeq; 中途 idle 不是終點)
+    //opt.afterLastWheel: 最後一筆 idle 記錄須晚於最後一個 wheel 事件, 且其後已累計 POSE_FRAMES 影格仍為最後一筆(滾輪手勢可能中途真停而先有中途 idle, 見 assertWheelSeq; 中途 idle 不是終點)
     let settleTrace = async (label, timeout = 20000, opt = {}) => {
         try {
-            await page.waitForFunction((afterLastWheel) => {
+            await page.waitForFunction(({ afterLastWheel, n }) => {
                 let l = window.__stateLog.filter((e) => e.t >= window.__mark)
                 if (!(l.length >= 2 && l[l.length - 1].state === 'idle')) return false
                 if (!afterLastWheel) return true
+                let t = l[l.length - 1].t
                 let wh = window.__ev.filter((e) => e.type === 'wheel')
-                return wh.length > 0 && l[l.length - 1].t > wh[wh.length - 1].t
-            }, !!opt.afterLastWheel, { timeout })
+                return wh.length > 0 && t > wh[wh.length - 1].t && window.__frames.filter((f) => f.t > t).length >= n
+            }, { afterLastWheel: !!opt.afterLastWheel, n: POSE_FRAMES }, { timeout })
         }
         catch (err) {
             let seq = await stateSeq()
@@ -193,22 +201,33 @@ describe('e2e-movestate', function() {
     //J-wheel/J-idle 滾輪手勢之確定期望(排程第 329 項, 2026-11-07 mv329b; 規則帳本 R16〈測試〉M8):
     //  連續滾輪(每次後 waitForTimeout(60))不保證為同一手勢——頁面端實收間隔受負載影響(CPU 節流 6x 實測 116~361ms),
     //  相鄰兩次滾輪之間隔超過「滾輪至 idle」(實測 584~1601ms)時地圖真的停下並發 idle, 依 J-idle 須為 idle, 下一次滾輪依 J-wheel 再轉 moving
-    //  (2026-11-02 全庫跟跑之 E2E-M8 紅即此形狀)。故依可觀察條件——手勢中(第一個與最後一個 wheel 事件之間)地圖是否發過 idle 事件——決定期望, 兩者皆確定:
-    //    未發過 → 恰 moving → idle(assertMoveSeq, 同前)
-    //    發過   → moving/idle 交替且以 idle 結束; 第一筆 moving 不早於第一個 wheel; 每段 moving 期間逐影格 state 皆 moving; 每筆 idle 記錄:
+    //  (2026-11-02 全庫跟跑之 E2E-M8 紅即此形狀)。故依可觀察條件——地圖是否中途真停(isMidStop)——決定期望, 兩者皆確定:
+    //    未真停 → 恰 moving → idle(assertMoveSeq, 同前)
+    //    真停過 → moving/idle 交替且以 idle 結束; 第一筆 moving 不早於第一個 wheel; 每段 moving 期間逐影格 state 皆 moving; 每筆 idle 記錄:
     //             本段 moving 之後有 moveend 及其後之 idle 事件(相機已停、圖磚與繪製完成)且 idle 記錄緊隨該事件(<= 1000ms)、記錄當下 isMoving()=false、loaded()=true;
-    //             中途 idle 記錄至下一筆 moving 記錄之間: 須有晚於該 idle 之 wheel(J-wheel; 無輸入之 moving 不接受)、無 movestart、逐影格位姿不變且 state 皆 idle
-    //  中途錯誤 idle(地圖仍在移動)與無輸入之 moving 皆判紅(E2E-M8c、M8d 以注入證明); 最終落定與 idle 後位姿不變另由 assertIdleSettled 斷言
+    //             中途 idle 記錄至下一筆 moving 記錄之間: 須有晚於該 idle 之 wheel(J-wheel; 無輸入之 moving 不接受)、無 movestart、逐影格位姿不變且 state 皆 idle;
+    //             例外一種(J-hold 之已知限制): 該 idle 前最後一個 wheel 於相機移動中到達, 而下一筆 moving 即由滾輪所致之 movestart 引起
+    //  中途錯誤 idle(地圖仍在移動)與無輸入之 moving 皆判紅(E2E-M8c、M8d 以注入證明); 相機已停時到達之滾輪, 其 movestart 前之 idle 使狀態落定者亦判紅(J-hold);
+    //  最終落定與 idle 後位姿不變另由 assertIdleSettled 斷言
+    //isHeldIdle: 不應採計之 idle 事件(J-wheel、J-hold)——滾輪於相機已停時到達而 movestart 未至, 即此前最近一筆 wheel／movestart 為 isMoving()=false 之 wheel
+    let isHeldIdle = (d, i) => {
+        let e = d.ev.slice(0, i).filter((x) => x.type === 'wheel' || x.type === 'movestart').pop()
+        return !!e && e.type === 'wheel' && !e.moving
+    }
+    //isMidStop: 中途真停——第一個 wheel 之後應採計之 idle 事件, 且其後仍有 wheel 或滾輪所致之 movestart
+    let isMidStop = (d, i) => {
+        return d.ev[i].type === 'idle' && d.ev.slice(0, i).some((x) => x.type === 'wheel') && !isHeldIdle(d, i) &&
+            d.ev.slice(i + 1).some((x) => x.type === 'wheel' || (x.type === 'movestart' && x.byWheel))
+    }
     let assertWheelSeq = (d, label) => {
         let wh = d.ev.filter((e) => e.type === 'wheel')
         assert.ok(wh.length >= 1, `${label}: 前提 — 有 wheel 事件`)
         let w0 = wh[0]
-        let wN = wh[wh.length - 1]
-        let midIdle = d.ev.filter((e) => e.type === 'idle' && e.t > w0.t && e.t < wN.t)
+        let midIdle = d.ev.filter((e, i) => isMidStop(d, i))
         if (midIdle.length === 0) return { mid: 0, ...assertMoveSeq(d, label, { wheel: true }) }
         let names = seqNames(d)
         let alt = names.length >= 4 && names.length % 2 === 0 && names.every((s, i) => s === (i % 2 === 0 ? 'moving' : 'idle'))
-        assert.ok(alt, `${label} J-wheel/J-idle: 手勢中地圖發過 idle(${midIdle.length} 次), state 變化應為 moving/idle 交替並以 idle 結束, 實際 ${JSON.stringify(names)}`)
+        assert.ok(alt, `${label} J-wheel/J-idle: 手勢中地圖真停過(${midIdle.length} 次 idle), state 變化應為 moving/idle 交替並以 idle 結束, 實際 ${JSON.stringify(names)}`)
         assert.ok(d.seq[0].t >= w0.t, `${label} J-wheel: 第一筆 moving 記錄不應早於第一個 wheel 事件`)
         for (let i = 1; i < d.seq.length; i += 2) {
             let rm0 = d.seq[i - 1] //本段 moving 記錄
@@ -220,15 +239,18 @@ describe('e2e-movestate', function() {
             let tMe = me[me.length - 1].t
             let ei = d.ev.find((e) => e.type === 'idle' && e.t >= tMe && e.t <= ri.t)
             assert.ok(ei, `${label} J-idle: seq[${i}] 之 idle 記錄須由 moveend 之後之 idle 事件導致(圖磚與繪製完成後才靜止)`)
+            assert.ok(!isHeldIdle(d, d.ev.indexOf(ei)) || ri.t - wh.filter((w) => w.t <= ei.t).pop().t >= 550, `${label} J-hold: seq[${i}] 之 idle 記錄由待移動中之 idle 事件導致, 距其前最後一個 wheel 應達 600ms(容 50ms)`)
             assert.ok(ri.t - ei.t <= 1000, `${label} J-idle: seq[${i}] 之 idle 記錄應緊隨 idle 事件(實際相隔 ${Math.round(ri.t - ei.t)}ms)`)
             assert.strictEqual(ri.moving, false, `${label} J-idle: seq[${i}] 轉 idle 當下 map.isMoving() 應為 false`)
             assert.strictEqual(ri.loaded, true, `${label} J-idle: seq[${i}] 轉 idle 當下 map.loaded() 應為 true`)
             if (i === d.seq.length - 1) break
             let rm = d.seq[i + 1] //下一段 moving 記錄
             let wTrig = wh.find((w) => w.t > ri.t && w.t <= rm.t)
-            assert.ok(wTrig, `${label} J-wheel: seq[${i + 1}] 之 moving 記錄應由晚於 seq[${i}] 之 idle 記錄之 wheel 引起(無輸入之 moving 不接受), idle 於 ${Math.round(ri.t)}ms、moving 於 ${Math.round(rm.t)}ms, 其間 wheel 0 個`)
             let ms = d.ev.filter((e) => e.type === 'movestart' && e.t > ri.t && e.t < rm.t)
-            assert.strictEqual(ms.length, 0, `${label} J-idle: seq[${i}] 至 seq[${i + 1}] 之 idle 期間不應有 movestart(地圖於 state=idle 時開始移動), 實際 ${ms.length}`)
+            //已知限制: 該 idle 前最後一個 wheel 於相機移動中到達, 地圖停下後才由它開始下一段移動
+            let wLate = !wTrig && ms.length === 1 && ms[0].byWheel && wh.filter((w) => w.t <= ri.t).pop().moving
+            assert.ok(wTrig || wLate, `${label} J-wheel: seq[${i + 1}] 之 moving 記錄應由晚於 seq[${i}] 之 idle 記錄之 wheel 引起(無輸入之 moving 不接受), idle 於 ${Math.round(ri.t)}ms、moving 於 ${Math.round(rm.t)}ms, 其間 wheel 0 個`)
+            assert.strictEqual(ms.length, wLate ? 1 : 0, `${label} J-idle: seq[${i}] 至 seq[${i + 1}] 之 idle 期間不應有 movestart(地圖於 state=idle 時開始移動), 實際 ${ms.length}`)
             let fr = d.frames.filter((f) => f.t > ri.t && f.t < rm.t)
             let drift = fr.filter((f) => !poseEq(f, fr[0]) || f.state !== 'idle')
             assert.strictEqual(drift.length, 0, `${label} J-idle: seq[${i}] 至 seq[${i + 1}] 之 idle 期間位姿不應變動且 state 皆 idle, 不符影格 ${drift.length}/${fr.length}`)
@@ -237,7 +259,7 @@ describe('e2e-movestate', function() {
     }
 
     //滾輪手勢(E2E-M8b/M8c/M8d 共用; 前置由呼叫端完成: 7 級 globe 靜止): 畫布中心 deltaY -120 × 14, 每次後 waitForTimeout(60)(僅模擬連續滾動之間隔, 非同步手段)
-    //  opt.throttle: CDP CPU 節流倍率; opt.pauseAt: 第 n 次滾輪前以事件同步停頓——等根節點 state=idle(地圖已真停), 不以固定時間; opt.inPause: 停頓中執行(注入用);
+    //  opt.throttle: CDP CPU 節流倍率; opt.pauseAt: 第 n 次滾輪前以事件同步停頓——等地圖靜止(根節點 state 為 idle 且其後已累計 POSE_FRAMES 影格), 不以固定時間; opt.inPause: 停頓中執行(注入用);
     //  opt.beforeWheel(i): 第 i 次滾輪前執行(注入用)。回傳 settleTrace 之結果(最後一筆 idle 晚於最後一個 wheel)
     let runWheelGesture = async (label, opt = {}) => {
         let cdp = null
@@ -251,7 +273,10 @@ describe('e2e-movestate', function() {
             await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2)
             for (let i = 0; i < 14; i++) {
                 if (i === opt.pauseAt) {
-                    await waitUntilExist(page, `${label}: 中途 state=idle(地圖真停)`, () => window.__getRoot().getAttribute('state') === 'idle', { timeout: 60000 })
+                    await waitUntilExist(page, `${label}: 中途 state=idle(地圖真停)`, (n) => {
+                        let e = window.__stateLog[window.__stateLog.length - 1]
+                        return e.state === 'idle' && window.__frames.filter((f) => f.t > e.t).length >= n
+                    }, { arg: POSE_FRAMES, timeout: 60000 })
                     if (opt.inPause) await opt.inPause()
                 }
                 if (opt.beforeWheel) await opt.beforeWheel(i)
@@ -353,23 +378,69 @@ describe('e2e-movestate', function() {
             await page.waitForTimeout(60) //事件間隔僅為模擬連續滾動, 非同步手段
         }
         assert.ok(n >= 3 && n < 60, `前提: 滾輪次數 ${n}`)
-        let d = await settleTrace('滾輪 7→9')
-        let { ms } = assertMoveSeq(d, '滾輪 7→9', { wheel: true })
+        let d = await settleTrace('滾輪 7→9', 60000, { afterLastWheel: true })
+        //連續滾輪是否為同一手勢由負載決定(頁面端間隔), 依地圖是否中途真停決定確定期望(assertWheelSeq)
+        let rw = assertWheelSeq(d, '滾輪 7→9')
+        console.log(`    [滾輪 7→9] 滾輪 ${n} 次, 中途真停 ${rw.mid} 次, 變化序列=${JSON.stringify(seqNames(d))}`)
         let fin = assertIdleSettled(d, '滾輪 7→9')
-        //J-wheel: 第一個 wheel 事件之後、movestart 之前, state 已轉 moving
+        //J-wheel(以第一段 moving 為準): 第一個 wheel 事件之後、movestart 之前, state 已轉 moving
+        let ms = d.ev.filter((e) => e.type === 'movestart')
         let w0 = d.ev.find((e) => e.type === 'wheel')
         assert.ok(w0, '前提: 有 wheel 事件')
         assert.ok(ms[0].t > w0.t, '前提: movestart 晚於第一個 wheel(滾輪縮放有起始延遲)')
         assert.strictEqual(await page.evaluate(() => window.__domAtFirstMovestart), 'moving', 'J-wheel: 第一個 movestart 當下 DOM 之 state 已為 moving(滾輪搶先標記)')
         assert.ok(d.seq[0].t < ms[0].t + 50, `J-wheel: moving 記錄(${d.seq[0].t})應在 wheel 之後不久(movestart ${ms[0].t})`)
         assert.ok(d.seq[0].t > w0.t)
-        //J-proj: 跨 8 級 → 發生 projectiontransition, 且早於 idle 記錄; idle 時已為 mercator、層級 ≥ 9, 其後投影與層級不再改變
+        //J-proj: 跨 8 級 → 發生 projectiontransition, 且在某段 moving 之內(早於其後之 idle 記錄); 最終 idle 時已為 mercator、層級 ≥ 9, 其後投影與層級不再改變
         let pt = d.ev.filter((e) => e.type === 'projectiontransition')
         assert.ok(pt.length >= 1, `前提: 跨 8 級應發生投影切換 (${pt.length})`)
-        assert.ok(pt.every((e) => e.t < d.seq[1].t), 'J-proj: 投影切換須早於 idle 記錄(切換結束後才靜止)')
+        assert.ok(pt.every((e) => d.seq.some((r, i) => i % 2 === 1 && e.t >= d.seq[i - 1].t && e.t < r.t)), 'J-proj: 投影切換須在 moving 期間、早於其後之 idle 記錄(切換結束後才靜止)')
         assert.strictEqual(fin.proj, 'mercator', 'J-proj: idle 時投影已切為 mercator')
         assert.ok(fin.z >= 9, `idle 時層級 ${fin.z}`)
-        //J-proj: moving 期間不得有 idle 閃爍(已由 assertMoveSeq 斷言序列恰為 moving → idle)
+        //J-proj: moving 期間不得有 idle 閃爍(已由 assertWheelSeq 逐段斷言)
+        assert.strictEqual(errs.length, 0, `不應有頁面錯誤: ${errs.join(' | ')}`)
+    })
+
+    //小幅拖曳(真滑鼠; E2E-M3b、M4b 之起始移動): 圖磚皆已載入, 停下與 idle 在同一次重繪內; 放開前停留使其無慣性
+    //並於其 moveend 當下(相機已停、idle 未至)派發一個滾輪事件, 以事件定位; 未落在「idle 先於 movestart」者(圖磚須載入時)於下一個 moveend 再派發, 至多 max 次
+    let dragThenWheelAtMoveend = async (max) => {
+        await page.evaluate((max) => {
+            let m = window.__getMap()
+            let n = 0
+            let h = () => {
+                let hit = window.__ev.some((e, i) => e.type === 'idle' && i > 0 && window.__ev[i - 1].type === 'wheel')
+                if (hit || n >= max) return
+                n++
+                let el = m.getCanvas()
+                let r = el.getBoundingClientRect()
+                el.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2, bubbles: true, cancelable: true }))
+            }
+            m.on('moveend', h)
+            window.__offs.push(() => m.off('moveend', h))
+        }, max)
+        let bb = await page.locator('.maplibregl-canvas').boundingBox()
+        let cx = bb.x + bb.width / 2
+        let cy = bb.y + bb.height / 2
+        await page.mouse.move(cx, cy)
+        await page.mouse.down()
+        await page.mouse.move(cx + 6, cy, { steps: 3 })
+        await page.waitForTimeout(200) //停留(maplibre 慣性只計放開前 160ms 內之位移), 非同步手段
+        await page.mouse.up()
+    }
+
+    it('E2E-M3b J-hold 滾輪落在 moveend 與 idle 之間: 其後 movestart 前之 idle 不使 state 落定, 全程恰一段 moving → idle', async function() {
+        await gotoExample()
+        assert.strictEqual(await getState(), 'idle', '前置: 載入完成後靜止')
+        await startTrace()
+        await dragThenWheelAtMoveend(10)
+        let d = await settleTrace('moveend 內滾輪', 60000, { afterLastWheel: true })
+        //前提: 有一個滾輪於 moveend 當下(isMoving()=false)到達, 其 idle 先到、movestart 後到
+        let i = d.ev.findIndex((e, j) => e.type === 'wheel' && j > 0 && d.ev[j - 1].type === 'moveend' && d.ev[j + 1] && d.ev[j + 1].type === 'idle')
+        assert.ok(i > 0, `前提: 應有「moveend → wheel → idle」, 事件=${JSON.stringify(d.ev.map((e) => e.type))}`)
+        assert.strictEqual(d.ev[i].moving, false, '前提: 滾輪到達時相機已停')
+        assert.ok(d.ev.slice(i + 2).some((e) => e.type === 'movestart' && e.byWheel), '前提: 該滾輪其後引起移動')
+        assertMoveSeq(d, 'moveend 內滾輪')
+        assertIdleSettled(d, 'moveend 內滾輪')
         assert.strictEqual(errs.length, 0, `不應有頁面錯誤: ${errs.join(' | ')}`)
     })
 
@@ -391,6 +462,27 @@ describe('e2e-movestate', function() {
         let dt = d.seq[1].t - w.t
         assert.ok(dt < 3000, `J-wheel: 滾輪未引起移動應在遠小於 ${IDLE_WAIT_MS}ms 內落定, 實際 ${Math.round(dt)}ms`)
         assertIdleSettled(d, '上限滾輪')
+    })
+
+    it('E2E-M4b J-hold 層級已達上限時滾輪落在 moveend 與 idle 之間(不會移動): 滾輪後 600ms 內仍為 moving, 其後落定 idle, 不超過逾時後備', async function() {
+        await gotoExample()
+        await page.locator('#btnZoom22').click()
+        await waitUntilExist(page, '到達 22 級', () => Math.abs(window.__getMap().getZoom() - 22) < 1e-6)
+        await waitIdle()
+        await startTrace()
+        await dragThenWheelAtMoveend(1)
+        let d = await settleTrace('上限 moveend 內滾輪', 60000, { afterLastWheel: true })
+        let i = d.ev.findIndex((e) => e.type === 'wheel')
+        assert.ok(i > 0 && d.ev[i - 1].type === 'moveend' && d.ev[i].moving === false, `前提: 滾輪於 moveend 當下到達, 事件=${JSON.stringify(d.ev.map((e) => e.type))}`)
+        assert.strictEqual(d.ev.slice(i).filter((e) => e.type === 'movestart').length, 0, '前提: 上限滾輪不引起移動(無 movestart)')
+        assert.deepStrictEqual(seqNames(d), ['moving', 'idle'], 'J-hold: state 變化應恰為 moving → idle')
+        let dt = d.seq[1].t - d.ev[i].t
+        assert.ok(dt >= WHEEL_WAIT_MS - 50, `J-hold: 滾輪後 ${WHEEL_WAIT_MS}ms 內不得落定(實際 ${Math.round(dt)}ms)`)
+        //上限為逾時後備(自 moveend 起算, 滾輪即在其當下), 另加負載寬容 2000ms
+        assert.ok(dt <= IDLE_WAIT_MS + 2000, `J-hold: 未引起移動之滾輪不得使落定晚於逾時後備(實際 ${Math.round(dt)}ms)`)
+        assert.ok(Math.abs(d.frames[d.frames.length - 1].z - 22) < EPS, '層級維持 22')
+        assertIdleSettled(d, '上限 moveend 內滾輪')
+        assert.strictEqual(errs.length, 0, `不應有頁面錯誤: ${errs.join(' | ')}`)
     })
 
     it('E2E-M5 J-proj 投影切換(無相機移動): opt.projection 變更期間為 moving, 切換完成(重繪與圖磚重載)後才 idle', async function() {
@@ -628,9 +720,9 @@ describe('e2e-movestate', function() {
                 await page.waitForTimeout(60)
             }
             let d2 = await settleTrace('高負載 滾輪', 60000, { afterLastWheel: true })
-            //14 次滾輪是否為同一手勢由負載決定(頁面端間隔), 依手勢中地圖是否發過 idle 決定確定期望(assertWheelSeq; 2026-11-02 之紅即中途真停)
+            //14 次滾輪是否為同一手勢由負載決定(頁面端間隔), 依地圖是否中途真停決定確定期望(assertWheelSeq; 2026-11-02 之紅即中途真停)
             let rw = assertWheelSeq(d2, '高負載 滾輪')
-            console.log(`    [高負載 滾輪] 手勢中地圖發 idle ${rw.mid} 次(${rw.mid ? '中途真停, 逐段判定' : '同一手勢, 恰 moving → idle'}), 變化序列=${JSON.stringify(seqNames(d2))}`)
+            console.log(`    [高負載 滾輪] 中途真停 ${rw.mid} 次(${rw.mid ? '中途真停, 逐段判定' : '同一手勢, 恰 moving → idle'}), 變化序列=${JSON.stringify(seqNames(d2))}`)
             let fin = assertIdleSettled(d2, '高負載 滾輪')
             assert.ok(fin.z > 7)
         }
@@ -645,7 +737,7 @@ describe('e2e-movestate', function() {
         //停頓注入(以事件同步, 不以固定時間): 重現 2026-11-02 E2E-M8 之形狀——頁面端相鄰滾輪間隔超過「滾輪至 idle」, 地圖真停
         let d = await runWheelGesture('停頓注入', { throttle: 6, pauseAt: 7 })
         let r = assertWheelSeq(d, '停頓注入')
-        assert.ok(r.mid >= 1, `前提: 手勢中地圖確發過 idle(走「發過」之期望), 實際 ${r.mid}`)
+        assert.ok(r.mid >= 1, `前提: 手勢中地圖確曾真停(走「真停過」之期望), 實際 ${r.mid}`)
         //停頓處(第 7、8 次滾輪之間)確有一筆 idle 記錄, 故序列至少兩段(只斷言恰 moving → idle 之舊斷言於此必紅);
         //  不斷言恰 4 筆: 負載更高時其餘間隔亦可能逾「滾輪至 idle」而多停一次, 各段之真偽由 assertWheelSeq 逐段判定
         let wh = d.ev.filter((e) => e.type === 'wheel')
@@ -659,30 +751,46 @@ describe('e2e-movestate', function() {
 
     it('E2E-M8c J-idle 斷言之鑑別力(負向): 滾輪手勢中注入 idle 事件(地圖仍在移動)使 state 中途轉 idle, assertWheelSeq 須判紅', async function() {
         await gotoExample()
-        //注入: 第 5 次滾輪前(縮放動畫進行中)經公開 API 之 map 派發 idle 事件, 模擬「地圖仍在動卻落定 idle」之缺陷
+        //注入: 第 4 次滾輪後之下一個 move 事件當下(以事件定位, 必在移動中)經公開 API 之 map 派發 idle 事件, 模擬「地圖仍在動卻落定 idle」之缺陷
         let d = await runWheelGesture('注入 idle', {
             beforeWheel: async (i) => {
-                if (i === 4) await page.evaluate(() => window.__getMap().fire('idle'))
+                if (i !== 4) return
+                await page.evaluate(() => {
+                    let m = window.__getMap()
+                    m.once('move', () => m.fire('idle'))
+                })
             },
         })
-        //前提: 注入之 idle 於地圖移動中發出, 且使 state 中途轉 idle
+        //前提: 注入之 idle 於地圖移動中發出, 且使 state 中途轉 idle, 其後仍有滾輪
         let wh = d.ev.filter((e) => e.type === 'wheel')
         assert.strictEqual(wh.length, 14, '前提: 頁面收到 14 個 wheel 事件')
-        assert.ok(d.ev.some((e) => e.type === 'idle' && e.moving === true && e.t > wh[3].t && e.t < wh[4].t), '前提: 第 4、5 次滾輪之間有於 map.isMoving()=true 時發出之 idle 事件(注入)')
-        assert.ok(d.seq.some((e) => e.state === 'idle' && e.t > wh[3].t && e.t < wh[4].t), `前提: 注入使 state 中途轉 idle, 變化序列=${JSON.stringify(seqNames(d))}`)
-        assert.throws(() => assertWheelSeq(d, '注入 idle'), /J-idle: seq\[\d+\] 之 idle 記錄之前\(本段 moving 之後\)應有 moveend/)
+        let inj = d.ev.filter((e) => e.type === 'idle' && e.moving)
+        assert.strictEqual(inj.length, 1, '前提: 恰有一個於 map.isMoving()=true 時發出之 idle 事件(注入)')
+        assert.ok(inj[0].t > wh[3].t && inj[0].t < wh[13].t, '前提: 注入於第 4 次滾輪之後、最後一次之前')
+        let k = d.seq.findIndex((e) => e.t >= inj[0].t)
+        assert.ok(k > 0 && d.seq[k].state === 'idle' && k < d.seq.length - 1, `前提: 注入使 state 中途轉 idle, 變化序列=${JSON.stringify(seqNames(d))}`)
+        //該筆 idle 不是真停, 須以下列之一判紅(同一段內是否已有前一次滾輪之 moveend 由負載決定), 且判紅者即該筆; 其他訊息不接受
+        assert.throws(() => assertWheelSeq(d, '注入 idle'), (err) => {
+            let r = String(err.message).match(/J-idle: seq\[(\d+)\] (?:之 idle 記錄之前\(本段 moving 之後\)應有 moveend|轉 idle 當下 map\.isMoving\(\) 應為 false)/)
+            assert.ok(r, `判紅之訊息不符: ${err.message}`)
+            assert.strictEqual(Number(r[1]), k, `判紅者應為注入之該筆 seq[${k}]: ${err.message}`)
+            return true
+        })
     })
 
     it('E2E-M8d J-wheel 斷言之鑑別力(負向): 中途真停後未經滾輪即移動(以 easeTo 模擬非使用者輸入之移動來源)使 state 再轉 moving, assertWheelSeq 須判紅', async function() {
         await gotoExample()
+        let tEase = null
         let d = await runWheelGesture('無輸入之 moving', {
             pauseAt: 7,
             //停頓中(地圖已真停): 未經滾輪呼叫 easeTo, 等其 moving → idle 完成後才續滾
             inPause: async () => {
                 let n0 = await page.evaluate(() => window.__stateLog.length)
-                await page.evaluate(() => {
+                tEase = await page.evaluate(() => {
                     let m = window.__getMap()
+                    let t = performance.now()
                     m.easeTo({ zoom: m.getZoom() + 0.1, duration: 300 })
+                    return t
                 })
                 await waitUntilExist(page, 'easeTo 之 moving → idle', (n) => {
                     let l = window.__stateLog.slice(n)
@@ -692,9 +800,14 @@ describe('e2e-movestate', function() {
         })
         let wh = d.ev.filter((e) => e.type === 'wheel')
         assert.strictEqual(wh.length, 14, '前提: 頁面收到 14 個 wheel 事件')
-        let inPause = d.seq.filter((e) => e.t > wh[6].t && e.t < wh[7].t).map((e) => e.state)
-        assert.deepStrictEqual(inPause, ['idle', 'moving', 'idle'], `前提: 停頓中先真停(idle), easeTo 再使 state 多一段 moving → idle, 實際停頓中之變化=${JSON.stringify(inPause)}`)
-        assert.throws(() => assertWheelSeq(d, '無輸入之 moving'), /J-wheel: seq\[\d+\] 之 moving 記錄應由晚於 seq\[\d+\] 之 idle 記錄之 wheel 引起/)
+        let k = d.seq.findIndex((e) => e.t >= tEase)
+        assert.ok(k > 0 && d.seq[k - 1].state === 'idle' && d.seq[k - 1].t > wh[6].t, `前提: easeTo 前已真停(第 7 次滾輪之後之 idle), 變化序列=${JSON.stringify(seqNames(d))}`)
+        let inPause = d.seq.filter((e) => e.t >= tEase && e.t < wh[7].t).map((e) => e.state)
+        assert.deepStrictEqual(inPause, ['moving', 'idle'], `前提: easeTo 使 state 多一段 moving → idle, 實際停頓中之變化=${JSON.stringify(inPause)}`)
+        assert.throws(() => assertWheelSeq(d, '無輸入之 moving'), (err) => {
+            assert.ok(String(err.message).includes(`J-wheel: seq[${k}] 之 moving 記錄應由晚於 seq[${k - 1}] 之 idle 記錄之 wheel 引起`), `判紅之訊息不符: ${err.message}`)
+            return true
+        })
     })
 
     it('E2E-M9 J-move 移動中再觸發(panTo 後立即 flyTo): state 全程 moving 無 idle 閃爍, 終點 idle', async function() {

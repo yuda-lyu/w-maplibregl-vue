@@ -53,8 +53,9 @@ To view some examples for more understanding, visit examples:
 | `movestart`(呼叫 `panTo`、`easeTo`、`flyTo`、滾輪、拖曳、縮放鈕、resize 等) | → `moving`,呼叫後下一個微任務即反映於 DOM |
 | 靜止時收到滾輪事件 | → `moving`(搶在 `movestart` 之前:maplibre 滾輪縮放自首個 wheel 事件到 `movestart` 約 40~80ms) |
 | 投影切換(`opt.projection` 變更、自動投影跨層級 8、使用端 `getMapObject().setProjection`;maplibre `projectiontransition`,可無相機移動) | → `moving` |
-| maplibre `idle` 事件 | → `idle`(滾輪已到而 `movestart` 未至時之 `idle` 不採計) |
-| 逾時後備 | 相機停止(`moveend`)3000ms 後仍未收到 `idle`(圖磚逾時未載完、繪製被暫停等)→ `idle`;靜止時滾輪事件後 600ms 內地圖未開始移動(如層級已達上下限)→ `idle`;逾時當下地圖仍在移動(長動畫、持續手勢)則續等 |
+| 相機已停、仍在等 `idle` 時收到滾輪事件 | 維持 `moving`(與靜止時收到滾輪事件相同:等該滾輪的 `movestart`,最多 600ms) |
+| maplibre `idle` 事件 | → `idle`(滾輪已到而 `movestart` 未至時的 `idle` 不採計,`state` 不會先轉 `idle` 再轉 `moving`) |
+| 逾時後備 | 相機停止(`moveend`)3000ms 後仍未收到 `idle`(圖磚逾時未載完、繪製被暫停等)→ `idle`;滾輪事件後 600ms 內地圖未開始移動(如層級已達上下限)→ `idle`;其間再有滾輪到達者,相隔逾約 400ms 才重新起算 600ms,較密之連續滾動不重新起算,滾動停止後隨 maplibre 之 `idle` 落定,但滾輪到達時仍在等 `idle` 而其後也還沒收到者,照原本的等待繼續;逾時當下地圖仍在移動(長動畫、持續手勢)則續等 |
 
 e2e 偵測用法(Playwright;建議替元件根節點加上自己的 class 以限定範圍,避免與其他帶 `state` 屬性的元件混淆;以 Playwright 啟動 Chromium 系瀏覽器之建議作法見〈Testing〉):
 
@@ -68,6 +69,8 @@ await page.locator('.my-map[state="idle"]').waitFor()
 // 使用端程式亦可直接讀取
 let isIdle = wmaplibreglvue.$el.getAttribute('state') === 'idle'
 ```
+
+連續滾輪時,某一次滾輪若恰在前一次移動的最後數十毫秒內到達(`map.isMoving()` 仍為 `true`),地圖會先停下、轉 `idle`,數十毫秒後才由該次滾輪再轉 `moving`。
 
 注意:`state` 只反映相機移動與投影切換,不反映資料圖層(點、線、面)的增刪改;載入階段另有 `loading` 屬性(載入中為 `true`,完成後移除)。
 
@@ -126,14 +129,24 @@ slider.addEventListener('change', (e) => {
 
 ### 大資料:凍結 `points` 省走訪成本
 
-Vue 2 會走訪 `opt` 的全部內容以建立響應式,點越多,每次 `opt` 有變更(含每次平移的位姿寫回)走訪越久。資料集的 `points` 陣列與各點不需要響應式時,以 `Object.freeze` 凍結陣列與各點,Vue 就會略過:
+平移、縮放,以及改**已宣告於 `opt`** 的設定(標題、面板、`opt.zoom` 等),不走訪圖徵資料,不需為此凍結(晚於 1.0.145 的版本起;1.0.145 與更早的版本每次都走訪全部圖徵)。以 `$set`、`$delete` 增刪 `opt` 的頂層鍵,或整個換新 `opt`,仍會走訪全部圖徵:要在執行中變更的設定請預先宣告於 `opt`。凍結 `points` 只省去 Vue 走訪的部分,元件其後仍會比對全部圖徵一次。**掛載與更改圖徵資料時,Vue 2 仍會走訪該型別的全部內容**以建立響應式,點越多越久。資料集的 `points` 陣列與各點不需要響應式時,以 `Object.freeze` 凍結陣列與各點,Vue 就會略過,可減少這一段時間與記憶體:
 
 ```js
 let points = rows.map((r) => Object.freeze({ latLng: [r.lat, r.lng], title: r.name, msg: r.desc }))
 opt.pointSets[0].points = Object.freeze(points) // 資料更新時整組換新
 ```
 
-實測(Chromium、20,000 點、單一底圖):無關 `opt` 變更後的 Vue 更新,中位數由約 20 ms 降到約 1 ms,掛載由約 570 ms 降到約 440 ms(單次量測,數值依機器而異);畫面同樣繪出 20,000 筆。另以 300 點實測:凍結後平移寫回與面板顯隱照常。限制:
+實測 50,000 個圓點(無頭 Chromium、沒有顯示卡、單一底圖;除記憶體外皆為主執行緒的 CPU 時間;未凍結執行 2 次、已凍結 1 次;「改一個點」「切換一組的顯示」另行量測,各 2 次,其中一次時全機 CPU 滿載,故範圍較寬、數值偏高,不宜與其他列相比;數值依機器而異):
+
+| 動作 | 未凍結 | 已凍結 |
+| --- | --- | --- |
+| 載入 | 801～811 ms | 678 ms |
+| 改一個點(已凍結者為整組換新) | 441～752 ms | 236～501 ms |
+| 切換一組的顯示 | 355～586 ms | 246～409 ms |
+| JS 記憶體 | 127～134 MB | 39 MB |
+| 平移停下 | 8～11 ms | 10 ms |
+
+平移停下後,地圖重新繪製全部圓點的時間不在上表內,也不因凍結而減少:同一環境下,停下後最長的一次停頓,未凍結為 136～175 ms,已凍結為 178 ms,20 萬點未凍結為 432～613 ms。有顯示卡的機器未量。另以 300 點實測:凍結後平移寫回與面板顯隱照常。限制:
 
 - 資料須整組換新:把 `points` 換成新的凍結陣列可正常重繪(實測 300 筆換成 301 筆);就地 `push` 凍結陣列會拋 `TypeError`。
 - **不可凍結資料集物件本身**(如 `Object.freeze(opt.pointSets[0])`):面板的顯隱勾選框會失效——勾選框的狀態會變,但圖層不隱藏、`visible` 也不寫入 `opt`(實測)。
@@ -205,6 +218,17 @@ export default {
 
 ## Breaking changes
 
+Versions later than 1.0.145 hand out the `point` object of a point set as read-only, including all nested objects and arrays. The content of a nested `Date`, `Map` or `Set` is not protected.
+
+Changes relative to 1.0.145:
+
+| Item | Before | Now |
+| --- | --- | --- |
+| `point` in the `pointSetsClick` callback and in the `point-popup` and `point-tooltip` slots | its first-level fields could not be changed, but fields inside nested custom data (such as `point.info.note`) could. The change went into a copy inside the component and was lost at the next data change | read-only as a whole, including nested objects and arrays. Assigning to a field throws a `TypeError` in strict mode (ES modules and classes) and has no effect otherwise. Change the source data in `opt` instead; the next click or hover then receives the new value. Keep values typed into a form inside a slot in your own data |
+| root `state` attribute, when a wheel event arrives after the camera has stopped but before the map is idle | changed to `idle` with the next maplibre `idle` event and back to `moving` some 40 to 90 ms later, although the map had never been at rest | stays `moving` until the movement started by the wheel has ended. If the wheel does not move the map (for example at the zoom limit), `state` changes to `idle` 600 ms after the last wheel event, or later when the map is not idle by then |
+| root `state` attribute, when wheel events more than about 400 ms apart arrive at the zoom limit | changed to `idle` 600 ms after the first one, then to `moving` again | stays `moving` until 600 ms after the last one (wheel events closer together behave as before) |
+| root `state` attribute, when a wheel event at rest is followed by a projection change within 600 ms and the map does not move | changed to `idle` after about 3000 ms | changes to `idle` about 600 ms after the wheel event, once the map has sent `idle` |
+
 Versions later than 1.0.144 change the built-in base maps, which are used when `opt.panelBaseMaps.baseMaps` is not given, and always show the source of the map data. When you give your own `baseMaps`, their order and the write-back to `opt` stay the same, and so do their layers and sources, except that a `style` entry is added to the map when it is first shown.
 
 Changes relative to 1.0.144:
@@ -237,6 +261,16 @@ Changes relative to 1.0.143:
 | `setOverlayOpacity(idx, val)` | wrote `parseFloat(val)` into `baseMaps`, returned nothing | invalid values and values outside 0 to 1 change nothing and return `false`; otherwise returns `true` |
 | pan-to-center ratios (`ratioHorizontal`, `ratioVertical`); popup/tooltip offset taken from the point size | `Infinity`, `NaN` produced non-finite positions | ignored (the offset falls back to `5`) |
 | feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
+
+## Changes
+
+Versions later than 1.0.145 watch the settings and the feature data in `opt` separately. Options, public methods and the rendered map stay the same. The read-only `point`, which can break existing code, and the changed timing of the root `state` attribute after wheel events are listed under [Breaking changes](#breaking-changes).
+
+- Panning, zooming and changing settings that are already declared in `opt` no longer walk the feature data (`pointSets`, `polylineSets`, `polygonSets`, `geojsonSets`, `contourSets`, `imageSets`), so the time Vue needs after these actions no longer grows with the number of features. The map still needs time to redraw the features, so a pause can remain with a large number of them. Changing feature data still walks all data of that type.
+- Adding or removing a top-level key of `opt` with `$set` or `$delete`, and replacing the whole `opt`, still walk all feature data. Declare the settings you will change at run time beforehand. Freezing `points` only removes the part done by Vue; the component still compares all features once afterwards.
+- Memory use is lower, because the snapshots that the component compares feature data with are no longer put into reactive data. With 50,000 circle points in headless Chromium without a graphics card, the JS heap went from 186-196 MB to 127-134 MB. The reduction was measured with circle points; it is smaller for polygons, GeoJSON and contours.
+- After `opt` is changed or replaced, the latitude and longitude shown in the labels panel are the map center once the map has stopped. In 1.0.145 they could stay at the position of an interrupted animation, when `opt` was replaced during that animation by one that declares `zoom` but not `center`. As before, they follow the mouse pointer while it moves over the map, and when `opt.center` is not declared they do not change when the map is moved with the keyboard or by calling a map method.
+- The map object returned by `getMapObject()` is no longer observed by Vue. Use map events to follow its state.
 
 ## Testing
 

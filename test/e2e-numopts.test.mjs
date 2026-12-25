@@ -161,12 +161,14 @@ describe('e2e-numopts', function() {
     })
 
     it('E2E-N3 opt.zoom 之無效值: 初始與執行期變更皆取預設 6', async function() {
-        await mount(optBase())
+        //固定平面投影: 層級跨越 8 時之自動投影切換會重新請求當時之圖磚, 下一幀又取消, 早於瀏覽器驅動攔截者會被連外守門計為未處置
+        await mount({ ...optBase(), projection: 'mercator' })
         assert.strictEqual(await ev(() => window.__d.vm.getMapObject().getZoom()), 6) //J-zoom 初始
         await ev(() => {
             window.__d.parent.opt.zoom = 10
         })
-        await waitUntilExist(page, 'zoom 10', () => window.__d.vm.getMapObject().getZoom() === 10, { timeout: 30000 })
+        //另等圖台靜止才改下一次: 圖磚請求剛發出即因層級再變而被頁面取消者, 瀏覽器驅動不交給替身處置, 會被連外守門計為未處置
+        await waitUntilExist(page, 'zoom 10 且靜止', () => window.__d.vm.getMapObject().getZoom() === 10 && window.__d.vm.state === 'idle', { timeout: 30000 })
         await ev(() => {
             window.__d.parent.opt.zoom = '0x10'
         })

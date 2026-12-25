@@ -9,12 +9,13 @@ import { waitBaseMapReady } from './e2eBaseMapLocal.mjs'
  * 開首頁並掛載元件實例, 等底圖面板出現
  * @param {Object} page - Playwright Page
  * @param {Object} opt - 元件之 opt
- * @param {Object} [cfg={}] - width、height 為圖台尺寸; waitBaseMap 為 false 時不等底圖圖層(供底圖不出現之案), 只等地圖載入完成
+ * @param {Object} [cfg={}] - width、height 為圖台尺寸; waitBaseMap 為 false 時不等底圖圖層(供底圖不出現之案), 只等地圖載入完成;
+ *   pointPopup 為點之鍵路徑陣列(如 ['info', 'note']), 有給則以插槽 point-popup 顯示該值(元素 #e2ePointPopup)
  */
-export async function mountHost(page, opt, { width = 900, height = 600, waitBaseMap = true } = {}) {
+export async function mountHost(page, opt, { width = 900, height = 600, waitBaseMap = true, pointPopup = null } = {}) {
     await gotoApp(page)
     await waitUntilExist(page, 'map canvas', () => !!document.querySelector('.maplibregl-canvas'), { timeout: 60000 })
-    await page.evaluate(({ opt: opt2, width: w, height: h2 }) => {
+    await page.evaluate(({ opt: opt2, width: w, height: h2, pointPopup: ks }) => {
         let el = document.querySelector('.maplibregl-canvas')
         while (el && !(el.__vue__ && el.__vue__.getMapObject)) el = el.parentElement
         let Ctor = el.__vue__.constructor
@@ -28,11 +29,12 @@ export async function mountHost(page, opt, { width = 900, height = 600, waitBase
         let parent = new Vue({
             data: { opt: opt2 },
             render(h) {
-                return h('div', [h(Ctor, { props: { opt: this.opt }, style: { width: `${w}px`, height: `${h2}px` }, ref: 'wm' })])
+                let scopedSlots = ks ? { 'point-popup': ({ point }) => h('div', { attrs: { id: 'e2ePointPopup' } }, [String(ks.reduce((v, k) => (v || {})[k], point) || '')]) } : {}
+                return h('div', [h(Ctor, { props: { opt: this.opt }, style: { width: `${w}px`, height: `${h2}px` }, scopedSlots, ref: 'wm' })])
             },
         }).$mount(holder)
         window.__d = { parent, vm: parent.$refs.wm }
-    }, { opt, width, height })
+    }, { opt, width, height, pointPopup })
     if (waitBaseMap) await waitBaseMapReady(page, { sel: '#e2eHost .maplibregl-canvas', timeout: 60000 })
     else await waitUntilExist(page, '地圖載入完成', () => window.__d.vm.mapLoaded, { timeout: 60000 })
     await waitUntilExist(page, '底圖面板', () => !!document.querySelector('#e2eHost .clsPanel'), { timeout: 30000 })
