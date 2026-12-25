@@ -464,6 +464,21 @@ import { optReader, readPopupSizes, readSetNums, readPointLineWidth, readImageSe
 import CmpPopupResizable from './CmpPopupResizable.vue'
 
 
+//opt 之資料鍵與其變更處理。各鍵於 mounted 各掛一個深層監看; opt 設定之監看(created)略過這些鍵,
+//否則任何設定變更(含每次平移之位姿寫回)皆須走訪全部點位。新增資料型別時只加於此
+const dataWatchs = {
+    imageSets: 'changeImageSetsDebounce',
+    pointSets: 'changePointSetsDebounce',
+    pointSetsClick: 'changePointSetsDebounce',
+    polylineSets: 'changePolylineSetsDebounce',
+    polylineSetsClick: 'changePolylineSetsDebounce',
+    polygonSets: 'changePolygonSetsDebounce',
+    polygonSetsClick: 'changePolygonSetsDebounce',
+    geojsonSets: 'changeGeojsonSetsDebounce',
+    geojsonSetsClick: 'changeGeojsonSetsDebounce',
+    contourSets: 'changeContourSetsDebounce',
+    contourSetsClick: 'changeContourSetsDebounce',
+}
 const defPanelsOrder = ['panelBaseMaps', 'panelLabels', 'panelScale', 'panelCompassRose', 'panelCompass3d', 'panelZoom', 'panelItems', 'panelLegends']
 
 
@@ -501,9 +516,9 @@ function freezeCoordField(v) {
  *   - Vue 特定操作（$nextTick / $refs / $forceUpdate）
  *
  * 根節點 state 屬性（唯讀，圖台移動狀態，比照 w-component-vue WDrawer 之 state 語彙，供使用端與 e2e 偵測圖台是否已靜止，讀法如 this.$refs.wm.$el.getAttribute('state')，e2e 以 Playwright 等候根節點 [state="idle"] 即可，詳見 README）：
- *   - 'moving'：移動中。初次載入完成（首次 idle）前亦為此值；其後自 maplibre 的 movestart 起至 idle 止，涵蓋 panTo/centerTo、easeTo、flyTo、jumpTo、zoomTo、縮放按鈕、滾輪縮放、拖曳、羅盤、容器尺寸改變(resize)與投影切換（opt.projection 變更、自動投影於層級8的切換、使用端經 getMapObject().setProjection 切換；投影切換可無相機移動，以 maplibre 的 projectiontransition 標記）；相機停止後仍等圖磚載入與繪製完成才轉為 idle，故此時 map.isMoving() 已為 false 而值仍可為 moving；靜止時收到滾輪事件即轉為 moving（搶在 movestart 之前，maplibre 滾輪縮放自首個 wheel 事件到 movestart 約有 40~80ms）。容器尺寸改變由 maplibre 內建 trackResize 單一來源處理，一次尺寸改變只發一組 movestart/resize/moveend；state 為 Vue 響應式屬性（微任務更新），moving → idle 若於同一 JS 任務內完成（如 resize 後同步重繪即達 idle）則被 Vue 合併，屬性不曾顯示 moving（此時地圖已靜止，維持 idle 即為真），使用端請等待 idle，不要等待 moving 出現。
+ *   - 'moving'：移動中。初次載入完成（首次 idle）前亦為此值；其後自 maplibre 的 movestart 起至 idle 止，涵蓋 panTo/centerTo、easeTo、flyTo、jumpTo、zoomTo、縮放按鈕、滾輪縮放、拖曳、羅盤、容器尺寸改變(resize)與投影切換（opt.projection 變更、自動投影於層級8的切換、使用端經 getMapObject().setProjection 切換；投影切換可無相機移動，以 maplibre 的 projectiontransition 標記）；相機停止後仍等圖磚載入與繪製完成才轉為 idle，故此時 map.isMoving() 已為 false 而值仍可為 moving；靜止時收到滾輪事件即轉為 moving（搶在 movestart 之前，maplibre 滾輪縮放自首個 wheel 事件到 movestart 約有 40~80ms）；相機已停、仍在等 idle 時收到滾輪事件則維持 moving，該滾輪之 movestart 前之 idle 不採計，不會先轉 idle 再轉 moving（滾輪恰在前一次移動之最後數十毫秒內、isMoving() 仍為 true 時到達者除外）。容器尺寸改變由 maplibre 內建 trackResize 單一來源處理，一次尺寸改變只發一組 movestart/resize/moveend；state 為 Vue 響應式屬性（微任務更新），moving → idle 若於同一 JS 任務內完成（如 resize 後同步重繪即達 idle）則被 Vue 合併，屬性不曾顯示 moving（此時地圖已靜止，維持 idle 即為真），使用端請等待 idle，不要等待 moving 出現。
  *   - 'idle'：靜止。maplibre 的 idle 事件（相機不在移動，且目前請求之圖磚皆已載入、繪製完成）。此時 map.isMoving() 為 false 且 map.loaded() 為 true，畫面與中心、層級不再改變。
- *   - 逾時後備：相機停止 3000ms 後仍未收到 idle（圖磚逾時未載完、繪製被暫停等）仍落定為 idle；靜止時滾輪事件後 600ms 內地圖未開始移動（如層級已達上下限）亦落定為 idle；逾時當下地圖仍在移動（長動畫、持續手勢）則續等。
+ *   - 逾時後備：相機停止 3000ms 後仍未收到 idle（圖磚逾時未載完、繪製被暫停等）仍落定為 idle；滾輪事件後 600ms 內地圖未開始移動（如層級已達上下限；其間再到之滾輪相隔逾約 400ms 者才重新起算，較密之連續滾動於停止後隨 idle 落定）亦落定為 idle，但滾輪到達時仍在等 idle 而其後也還沒收到者，照原本之等待繼續；逾時當下地圖仍在移動（長動畫、持續手勢）則續等。
  *   - 只新增屬性，不改變既有外觀、行為與動畫；與 loading 屬性並存（loading 為 true 時才有該屬性，載入完成後移除）。
  *
  * 公開方法 previewOverlayOpacity(name, val)（連續調整疊加層透明度，如拖曳滑桿；詳見 README）：以名稱定位疊加層，只改地圖上該圖層之繪製屬性，不回寫 opt、不改元件內部 baseMaps、不重繪面板，可逐幀呼叫，回傳 true 表已套用、false 表未套用（不拋錯）；放開時以 setOverlayOpacity(idx, val) 或更新 opt.panelBaseMaps.baseMaps[i].opacity 提交。
@@ -627,7 +642,7 @@ function freezeCoordField(v) {
  * @vue-prop {Array} [opt.pointSets[i].iconAnchor=[iconSize[0]/2,iconSize[1]]] 輸入第i個點集合(icon)的圖標定位位置陣列，由圖標左上角起算，往左為+x、往上為+y，單位px，預設[iconSize[0]/2,iconSize[1]]
  * @vue-prop {Array} [opt.pointSets[i].popupAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示popup時的指向偏移陣列[x,y]，由實際定位點起算，往右為+x、往下為+y，單位px，未給時自動依半徑或iconSize計算
  * @vue-prop {Array} [opt.pointSets[i].tooltipAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示tooltip時的指向偏移陣列[x,y]，未給時自動依半徑或iconSize計算
- * @vue-prop {Array} [opt.pointSets[i].points=[]] 輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]
+ * @vue-prop {Array} [opt.pointSets[i].points=[]] 輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]。點可帶自訂欄位(含巢狀物件)，由插槽point-popup、point-tooltip與opt.pointSetsClick以point取得；point為元件內部之副本且整體唯讀(含巢狀欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料，下次點擊或移入即得新值
  * @vue-prop {Array} [opt.pointSets[i].points[j].latLng=[]] 輸入第i個點集合第j個點的緯經度座標陣列[lat,lng]，預設[]
  * @vue-prop {String} [opt.pointSets[i].points[j].title=''] 輸入第i個點集合第j個點的標題字串，預設''
  * @vue-prop {String} [opt.pointSets[i].points[j].msg=''] 輸入第i個點集合第j個點的說明字串，預設''
@@ -641,7 +656,7 @@ function freezeCoordField(v) {
  * @vue-prop {Array} [opt.pointSets[i].points[j].iconAnchor=繼承pointSet] 輸入第i個點集合第j個點的圖標定位位置陣列，未給則繼承所屬點集合
  * @vue-prop {Array} [opt.pointSets[i].points[j].popupAnchor=null] 輸入第i個點集合第j個點顯示popup時的指向偏移陣列[x,y]，預設null
  * @vue-prop {Array} [opt.pointSets[i].points[j].tooltipAnchor=null] 輸入第i個點集合第j個點顯示tooltip時的指向偏移陣列[x,y]，預設null
- * @vue-prop {Function} [opt.pointSetsClick=function(){}] 輸入全域點集合的click呼叫函數，引數為{ point, pointSet, pointSets }，預設function(){}
+ * @vue-prop {Function} [opt.pointSetsClick=function(){}] 輸入全域點集合的click呼叫函數，引數為{ point, pointSet, pointSets }，預設function(){}。point整體唯讀(含巢狀自訂欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料
  * @vue-prop {Array} [opt.polylineSets=[]] 輸入折線集合陣列，各元素為物件，預設[]
  * @vue-prop {String} [opt.polylineSets[i].title=''] 輸入第i個折線集合的標題字串，預設''
  * @vue-prop {String} [opt.polylineSets[i].msg=''] 輸入第i個折線集合的說明字串，預設''
@@ -733,6 +748,8 @@ export default {
             dbcChangeItems: debounce(),
 
             wats: [],
+            dataTick: 0, //資料鍵之監看觸發次數
+            optTick: 0, //遞增即令 opt 設定之監看再執行一次
             currentZoom: 7,
             currentCenter: [23.5, 121.1],
             currentPitch: 0,
@@ -773,17 +790,11 @@ export default {
 
             // 數據集
             imageSets: [],
-            effImageSetsTemp: [],
             pointSets: [],
-            effPointSetsTemp: [],
             polylineSets: [],
-            effPolylineSetsTemp: [],
             polygonSets: [],
-            effPolygonSetsTemp: [],
             geojsonSets: [],
-            effGeojsonSetsTemp: [],
             contourSets: [],
-            effContourSetsTemp: [],
 
             items: [],
             trackedSourceIds: [],
@@ -836,25 +847,17 @@ export default {
         let vo = this
         vo.initMap()
         window.addEventListener('resize', vo.onWindowResize)
-        let wo = { immediate: true, deep: true }
-        each(['imageSets'], (v) => {
-            vo.wats.push(vo.$watch(`opt.${v}`, vo.changeImageSetsDebounce, wo))
+        each(dataWatchs, (name, k) => {
+            vo.wats.push(vo.$watch(`opt.${k}`, () => {
+                vo.dataTick++; vo[name]()
+            }, { deep: true }))
+            vo[name]()
         })
-        each(['pointSets', 'pointSetsClick'], (v) => {
-            vo.wats.push(vo.$watch(`opt.${v}`, vo.changePointSetsDebounce, wo))
-        })
-        each(['polylineSets', 'polylineSetsClick'], (v) => {
-            vo.wats.push(vo.$watch(`opt.${v}`, vo.changePolylineSetsDebounce, wo))
-        })
-        each(['polygonSets', 'polygonSetsClick'], (v) => {
-            vo.wats.push(vo.$watch(`opt.${v}`, vo.changePolygonSetsDebounce, wo))
-        })
-        each(['geojsonSets', 'geojsonSetsClick'], (v) => {
-            vo.wats.push(vo.$watch(`opt.${v}`, vo.changeGeojsonSetsDebounce, wo))
-        })
-        each(['contourSets', 'contourSetsClick'], (v) => {
-            vo.wats.push(vo.$watch(`opt.${v}`, vo.changeContourSetsDebounce, wo))
-        })
+        //Vue 觀察不到之設定變更(如未宣告而直接賦值之 opt.zoom)隨資料變更一併生效: 令設定之監看於同一輪再執行一次。
+        //須建於上列監看之後: 同一輪內依建立順序執行, 多個資料鍵同時觸發(如 $set 新鍵、opt 整個換新)時只重跑一次
+        vo.wats.push(vo.$watch('dataTick', () => {
+            vo.optTick++
+        }))
     },
     beforeDestroy() {
         window.removeEventListener('resize', this.onWindowResize)
@@ -875,14 +878,16 @@ export default {
             this.map.remove(); this.map = null
         }
     },
-    watch: {
-        opt: {
-            handler() {
-                this.changeOpt()
-            },
-            immediate: true,
-            deep: true
-        },
+    created() {
+        let vo = this
+        //opt 設定之監看: 以函數逐次列出資料鍵以外之各鍵(含未宣告而後加者), 深層監看其內容
+        vo.wats.push(vo.$watch(() => {
+            let r = { tick: vo.optTick }
+            each(Object.keys(vo.opt || {}), (k) => {
+                if (!isestr(dataWatchs[k])) r[`opt.${k}`] = vo.opt[k]
+            })
+            return r
+        }, vo.changeOpt, { immediate: true, deep: true }))
     },
     computed: {
 
@@ -940,7 +945,9 @@ export default {
             let vo = this
             vo.loading = true
             vo.$emit('loading', true)
-            vo.map = createMap(vo.$refs.panel, vo.opt)
+            let map = createMap(vo.$refs.panel, vo.opt)
+            Object.defineProperty(map, '__v_skip', { value: true, enumerable: false, configurable: true, writable: true }) //同 Vue 2.7 之 markRaw(屬性描述亦同, 使用端仍可再呼叫 markRaw): 不使 Vue 走訪並觀察地圖內部(拖曳每幀新增之物件亦然)
+            vo.map = map
             //畫布解析度所依之 devicePixelRatio: map 每次 resize 皆以當下值重算畫布, 於 resize 事件記下(非響應式實例屬性), 供 onWindowResize 判斷 devicePixelRatio 是否已變(R16-6)
             vo.dprApplied = window.devicePixelRatio
             vo.map.on('resize', () => {
@@ -1242,7 +1249,9 @@ export default {
                 let oz = optReader(vo.opt).num('zoom', null)
                 if (!(oz !== null &amp;&amp; Math.abs(oz - z) &lt;= 1e-9)) vo.opt.zoom = z
             }
-            vo.showLoc = { lat: dig(basic.center[0], 7), lng: dig(basic.center[1], 7) }
+            //面板經緯度文字: 元件發起之平移未結束時取其目標(停下後即地圖中心)。此時 opt.center 可能是動畫被中斷當下之位置, 而未宣告 center 者於動畫結束後之寫回不觸發監看, 文字會停在該處(R12-9)
+            let loc = vo.panTarget || basic.center
+            vo.showLoc = { lat: dig(loc[0], 7), lng: dig(loc[1], 7) }
             vo.displayPopupOnlyone = basic.displayPopupOnlyone
             vo.displayOrderByType = basic.displayOrderByType
             if (basic.popupPosition) vo.popupPosition = basic.popupPosition
@@ -1469,7 +1478,7 @@ export default {
             })
         },
         //六型別 changeXxxSets 共用流程: cloneDeep → 結構 diff(omit visible) → 早退時僅同步 visible → normalize → 面板清單 + render。
-        //o: { optKey, tempKey, setsKey, defVisible, clickKey, normalize(sets), render(), renderOnIdleIfNotLoaded }
+        //o: { optKey, setsKey, defVisible, clickKey, normalize(sets), render(), renderOnIdleIfNotLoaded }
         //注意: o.defVisible 須與該型別 normalize 內的 visible 預設值一致(point/polyline/polygon/geojson=true, image/contour=false),
         //兩處不一致會使「visible 同步早退」與「完整 normalize」對缺省 visible 的解讀不同
         processSetsChange(o) {
@@ -1478,17 +1487,18 @@ export default {
             let eff = map(sets, (v) => omit(v, 'visible'))
             //全域 click 函數(opt.xxxSetsClick)不在 eff 內(位於 sets 之外), 須另以參考比對偵測——
             //否則 runtime 只更換 click 函數時會被結構早退擋下, 新函數永不進正規化資料
+            if (!vo._effSets) vo._effSets = {} //各型別上次處理之快照, 刻意不進 reactive data: 否則存入時 Vue 走訪全部點位並逐欄掛 getter
             if (!vo._effClickFns) vo._effClickFns = {} //刻意不進 reactive data(僅存函式參考快照)
             let fcNow = o.clickKey ? get(vo, `opt.${o.clickKey}`, null) : null
             let clickChanged = o.clickKey ? vo._effClickFns[o.clickKey] !== fcNow : false
-            if (!clickChanged &amp;&amp; isEqual(vo[o.tempKey], eff)) {
+            if (!clickChanged &amp;&amp; isEqual(vo._effSets[o.optKey] || [], eff)) {
                 //結構未變: 僅同步 visible(涵蓋外部直接改 opt.xxxSets[k].visible 的路徑), 有差異才重新套用顯隱
                 if (vo.syncSetsVisible(vo[o.setsKey], sets, o.defVisible)) {
                     vo.changeItemsDebounce(); if (vo.map &amp;&amp; vo.mapLoaded) o.render()
                 }
                 return
             }
-            vo[o.tempKey] = eff
+            vo._effSets[o.optKey] = eff
             if (o.clickKey) vo._effClickFns[o.clickKey] = fcNow
             vo[o.setsKey] = o.normalize(sets)
             vo.changeItemsDebounce()
@@ -1502,7 +1512,6 @@ export default {
             let vo = this
             vo.processSetsChange({
                 optKey: 'pointSets',
-                tempKey: 'effPointSetsTemp',
                 setsKey: 'pointSets',
                 defVisible: true,
                 clickKey: 'pointSetsClick',
@@ -1620,7 +1629,6 @@ export default {
             let vo = this
             vo.processSetsChange({
                 optKey: 'polylineSets',
-                tempKey: 'effPolylineSetsTemp',
                 setsKey: 'polylineSets',
                 defVisible: true,
                 clickKey: 'polylineSetsClick',
@@ -1662,7 +1670,6 @@ export default {
             let vo = this
             vo.processSetsChange({
                 optKey: 'polygonSets',
-                tempKey: 'effPolygonSetsTemp',
                 setsKey: 'polygonSets',
                 defVisible: true,
                 clickKey: 'polygonSetsClick',
@@ -1706,7 +1713,6 @@ export default {
             let vo = this
             vo.processSetsChange({
                 optKey: 'geojsonSets',
-                tempKey: 'effGeojsonSetsTemp',
                 setsKey: 'geojsonSets',
                 defVisible: true,
                 clickKey: 'geojsonSetsClick',
@@ -1748,7 +1754,6 @@ export default {
             let vo = this
             vo.processSetsChange({
                 optKey: 'imageSets',
-                tempKey: 'effImageSetsTemp',
                 setsKey: 'imageSets',
                 defVisible: false,
                 render: () => vo.renderImageSets(),
@@ -1788,7 +1793,6 @@ export default {
             let vo = this
             vo.processSetsChange({
                 optKey: 'contourSets',
-                tempKey: 'effContourSetsTemp',
                 setsKey: 'contourSets',
                 defVisible: false,
                 clickKey: 'contourSetsClick',
@@ -2180,7 +2184,7 @@ export default {
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 25 2026 02:34:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 26 2026 01:32:36 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

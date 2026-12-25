@@ -68,9 +68,9 @@
 </ul>
 <p>根節點 state 屬性（唯讀，圖台移動狀態，比照 w-component-vue WDrawer 之 state 語彙，供使用端與 e2e 偵測圖台是否已靜止，讀法如 this.$refs.wm.$el.getAttribute('state')，e2e 以 Playwright 等候根節點 [state=&quot;idle&quot;] 即可，詳見 README）：</p>
 <ul>
-<li>'moving'：移動中。初次載入完成（首次 idle）前亦為此值；其後自 maplibre 的 movestart 起至 idle 止，涵蓋 panTo/centerTo、easeTo、flyTo、jumpTo、zoomTo、縮放按鈕、滾輪縮放、拖曳、羅盤、容器尺寸改變(resize)與投影切換（opt.projection 變更、自動投影於層級8的切換、使用端經 getMapObject().setProjection 切換；投影切換可無相機移動，以 maplibre 的 projectiontransition 標記）；相機停止後仍等圖磚載入與繪製完成才轉為 idle，故此時 map.isMoving() 已為 false 而值仍可為 moving；靜止時收到滾輪事件即轉為 moving（搶在 movestart 之前，maplibre 滾輪縮放自首個 wheel 事件到 movestart 約有 40~80ms）。容器尺寸改變由 maplibre 內建 trackResize 單一來源處理，一次尺寸改變只發一組 movestart/resize/moveend；state 為 Vue 響應式屬性（微任務更新），moving → idle 若於同一 JS 任務內完成（如 resize 後同步重繪即達 idle）則被 Vue 合併，屬性不曾顯示 moving（此時地圖已靜止，維持 idle 即為真），使用端請等待 idle，不要等待 moving 出現。</li>
+<li>'moving'：移動中。初次載入完成（首次 idle）前亦為此值；其後自 maplibre 的 movestart 起至 idle 止，涵蓋 panTo/centerTo、easeTo、flyTo、jumpTo、zoomTo、縮放按鈕、滾輪縮放、拖曳、羅盤、容器尺寸改變(resize)與投影切換（opt.projection 變更、自動投影於層級8的切換、使用端經 getMapObject().setProjection 切換；投影切換可無相機移動，以 maplibre 的 projectiontransition 標記）；相機停止後仍等圖磚載入與繪製完成才轉為 idle，故此時 map.isMoving() 已為 false 而值仍可為 moving；靜止時收到滾輪事件即轉為 moving（搶在 movestart 之前，maplibre 滾輪縮放自首個 wheel 事件到 movestart 約有 40~80ms）；相機已停、仍在等 idle 時收到滾輪事件則維持 moving，該滾輪之 movestart 前之 idle 不採計，不會先轉 idle 再轉 moving（滾輪恰在前一次移動之最後數十毫秒內、isMoving() 仍為 true 時到達者除外）。容器尺寸改變由 maplibre 內建 trackResize 單一來源處理，一次尺寸改變只發一組 movestart/resize/moveend；state 為 Vue 響應式屬性（微任務更新），moving → idle 若於同一 JS 任務內完成（如 resize 後同步重繪即達 idle）則被 Vue 合併，屬性不曾顯示 moving（此時地圖已靜止，維持 idle 即為真），使用端請等待 idle，不要等待 moving 出現。</li>
 <li>'idle'：靜止。maplibre 的 idle 事件（相機不在移動，且目前請求之圖磚皆已載入、繪製完成）。此時 map.isMoving() 為 false 且 map.loaded() 為 true，畫面與中心、層級不再改變。</li>
-<li>逾時後備：相機停止 3000ms 後仍未收到 idle（圖磚逾時未載完、繪製被暫停等）仍落定為 idle；靜止時滾輪事件後 600ms 內地圖未開始移動（如層級已達上下限）亦落定為 idle；逾時當下地圖仍在移動（長動畫、持續手勢）則續等。</li>
+<li>逾時後備：相機停止 3000ms 後仍未收到 idle（圖磚逾時未載完、繪製被暫停等）仍落定為 idle；滾輪事件後 600ms 內地圖未開始移動（如層級已達上下限；其間再到之滾輪相隔逾約 400ms 者才重新起算，較密之連續滾動於停止後隨 idle 落定）亦落定為 idle，但滾輪到達時仍在等 idle 而其後也還沒收到者，照原本之等待繼續；逾時當下地圖仍在移動（長動畫、持續手勢）則續等。</li>
 <li>只新增屬性，不改變既有外觀、行為與動畫；與 loading 屬性並存（loading 為 true 時才有該屬性，載入完成後移除）。</li>
 </ul>
 <p>公開方法 previewOverlayOpacity(name, val)（連續調整疊加層透明度，如拖曳滑桿；詳見 README）：以名稱定位疊加層，只改地圖上該圖層之繪製屬性，不回寫 opt、不改元件內部 baseMaps、不重繪面板，可逐幀呼叫，回傳 true 表已套用、false 表未套用（不拋錯）；放開時以 setOverlayOpacity(idx, val) 或更新 opt.panelBaseMaps.baseMaps[i].opacity 提交。</p>
@@ -779,7 +779,7 @@
         <td>Array</td>
         <td><code>[]</code></td>
         <td>No</td>
-        <td>輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]</td>
+        <td>輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]。點可帶自訂欄位(含巢狀物件)，由插槽point-popup、point-tooltip與opt.pointSetsClick以point取得；point為元件內部之副本且整體唯讀(含巢狀欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料，下次點擊或移入即得新值</td>
     </tr><tr>
         <td><code>opt.pointSets[i].points[j].latLng</code></td>
         <td>Array</td>
@@ -863,7 +863,7 @@
         <td>function</td>
         <td><code>function(){}</code></td>
         <td>No</td>
-        <td>輸入全域點集合的click呼叫函數，引數為{ point, pointSet, pointSets }，預設function(){}</td>
+        <td>輸入全域點集合的click呼叫函數，引數為{ point, pointSet, pointSets }，預設function(){}。point整體唯讀(含巢狀自訂欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料</td>
     </tr><tr>
         <td><code>opt.polylineSets</code></td>
         <td>Array</td>
@@ -1264,9 +1264,9 @@
 </ul>
 <p>根節點 state 屬性（唯讀，圖台移動狀態，比照 w-component-vue WDrawer 之 state 語彙，供使用端與 e2e 偵測圖台是否已靜止，讀法如 this.$refs.wm.$el.getAttribute('state')，e2e 以 Playwright 等候根節點 [state=&quot;idle&quot;] 即可，詳見 README）：</p>
 <ul>
-<li>'moving'：移動中。初次載入完成（首次 idle）前亦為此值；其後自 maplibre 的 movestart 起至 idle 止，涵蓋 panTo/centerTo、easeTo、flyTo、jumpTo、zoomTo、縮放按鈕、滾輪縮放、拖曳、羅盤、容器尺寸改變(resize)與投影切換（opt.projection 變更、自動投影於層級8的切換、使用端經 getMapObject().setProjection 切換；投影切換可無相機移動，以 maplibre 的 projectiontransition 標記）；相機停止後仍等圖磚載入與繪製完成才轉為 idle，故此時 map.isMoving() 已為 false 而值仍可為 moving；靜止時收到滾輪事件即轉為 moving（搶在 movestart 之前，maplibre 滾輪縮放自首個 wheel 事件到 movestart 約有 40~80ms）。容器尺寸改變由 maplibre 內建 trackResize 單一來源處理，一次尺寸改變只發一組 movestart/resize/moveend；state 為 Vue 響應式屬性（微任務更新），moving → idle 若於同一 JS 任務內完成（如 resize 後同步重繪即達 idle）則被 Vue 合併，屬性不曾顯示 moving（此時地圖已靜止，維持 idle 即為真），使用端請等待 idle，不要等待 moving 出現。</li>
+<li>'moving'：移動中。初次載入完成（首次 idle）前亦為此值；其後自 maplibre 的 movestart 起至 idle 止，涵蓋 panTo/centerTo、easeTo、flyTo、jumpTo、zoomTo、縮放按鈕、滾輪縮放、拖曳、羅盤、容器尺寸改變(resize)與投影切換（opt.projection 變更、自動投影於層級8的切換、使用端經 getMapObject().setProjection 切換；投影切換可無相機移動，以 maplibre 的 projectiontransition 標記）；相機停止後仍等圖磚載入與繪製完成才轉為 idle，故此時 map.isMoving() 已為 false 而值仍可為 moving；靜止時收到滾輪事件即轉為 moving（搶在 movestart 之前，maplibre 滾輪縮放自首個 wheel 事件到 movestart 約有 40~80ms）；相機已停、仍在等 idle 時收到滾輪事件則維持 moving，該滾輪之 movestart 前之 idle 不採計，不會先轉 idle 再轉 moving（滾輪恰在前一次移動之最後數十毫秒內、isMoving() 仍為 true 時到達者除外）。容器尺寸改變由 maplibre 內建 trackResize 單一來源處理，一次尺寸改變只發一組 movestart/resize/moveend；state 為 Vue 響應式屬性（微任務更新），moving → idle 若於同一 JS 任務內完成（如 resize 後同步重繪即達 idle）則被 Vue 合併，屬性不曾顯示 moving（此時地圖已靜止，維持 idle 即為真），使用端請等待 idle，不要等待 moving 出現。</li>
 <li>'idle'：靜止。maplibre 的 idle 事件（相機不在移動，且目前請求之圖磚皆已載入、繪製完成）。此時 map.isMoving() 為 false 且 map.loaded() 為 true，畫面與中心、層級不再改變。</li>
-<li>逾時後備：相機停止 3000ms 後仍未收到 idle（圖磚逾時未載完、繪製被暫停等）仍落定為 idle；靜止時滾輪事件後 600ms 內地圖未開始移動（如層級已達上下限）亦落定為 idle；逾時當下地圖仍在移動（長動畫、持續手勢）則續等。</li>
+<li>逾時後備：相機停止 3000ms 後仍未收到 idle（圖磚逾時未載完、繪製被暫停等）仍落定為 idle；滾輪事件後 600ms 內地圖未開始移動（如層級已達上下限；其間再到之滾輪相隔逾約 400ms 者才重新起算，較密之連續滾動於停止後隨 idle 落定）亦落定為 idle，但滾輪到達時仍在等 idle 而其後也還沒收到者，照原本之等待繼續；逾時當下地圖仍在移動（長動畫、持續手勢）則續等。</li>
 <li>只新增屬性，不改變既有外觀、行為與動畫；與 loading 屬性並存（loading 為 true 時才有該屬性，載入完成後移除）。</li>
 </ul>
 <p>公開方法 previewOverlayOpacity(name, val)（連續調整疊加層透明度，如拖曳滑桿；詳見 README）：以名稱定位疊加層，只改地圖上該圖層之繪製屬性，不回寫 opt、不改元件內部 baseMaps、不重繪面板，可逐幀呼叫，回傳 true 表已套用、false 表未套用（不拋錯）；放開時以 setOverlayOpacity(idx, val) 或更新 opt.panelBaseMaps.baseMaps[i].opacity 提交。</p>
@@ -1975,7 +1975,7 @@
         <td>Array</td>
         <td><code>[]</code></td>
         <td>No</td>
-        <td>輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]</td>
+        <td>輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]。點可帶自訂欄位(含巢狀物件)，由插槽point-popup、point-tooltip與opt.pointSetsClick以point取得；point為元件內部之副本且整體唯讀(含巢狀欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料，下次點擊或移入即得新值</td>
     </tr><tr>
         <td><code>opt.pointSets[i].points[j].latLng</code></td>
         <td>Array</td>
@@ -2059,7 +2059,7 @@
         <td>function</td>
         <td><code>function(){}</code></td>
         <td>No</td>
-        <td>輸入全域點集合的click呼叫函數，引數為{ point, pointSet, pointSets }，預設function(){}</td>
+        <td>輸入全域點集合的click呼叫函數，引數為{ point, pointSet, pointSets }，預設function(){}。point整體唯讀(含巢狀自訂欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料</td>
     </tr><tr>
         <td><code>opt.polylineSets</code></td>
         <td>Array</td>
@@ -2546,7 +2546,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line978">line 978</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line985">line 985</a>
     </li></ul></dd>
     
 
@@ -2634,7 +2634,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1997">line 1997</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2001">line 2001</a>
     </li></ul></dd>
     
 
@@ -2819,7 +2819,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1111">line 1111</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1118">line 1118</a>
     </li></ul></dd>
     
 
@@ -3003,7 +3003,7 @@
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 25 2026 02:34:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 26 2026 01:32:36 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
