@@ -14,23 +14,38 @@ import isstr from 'wsemi/src/isstr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import { optReader, SPEC_NONNEG, SPEC_POSITIVE, CLUSTER_LEVEL_NUM_MAX } from './numOpts.mjs'
+import { optReader, SPEC_NONNEG, SPEC_POSITIVE, CLUSTER_LEVEL_NUM_MAX, TIMER_MAX } from './numOpts.mjs'
+import { ATTRIBUTION_KINDS } from './attributionItems.mjs'
 
 
 const PANEL_SIZE_KEYS = ['width', 'maxWidth', 'height', 'maxHeight']
+
+//底部資訊列之預設文字
+const ATTRIBUTION_TEXT = { title: '圖資來源', close: '關閉', baseMap: '底圖', overlay: '套圖', terrain: '地形', other: '其他' }
+
+
+//取使用端面板設定中 keys 以外之各鍵; 不讀取 keys 所列者(其存取器可能拋錯, 由呼叫端另以讀取器讀)
+function getRest(user, keys) {
+    return isobj(user) ? Object.fromEntries(Object.keys(user).filter((k) => !keys.includes(k)).map((k) => [k, user[k]])) : {}
+}
 
 
 //合併面板設定: 數值鍵另以讀取器讀(無效或未給者沿用 def 之值, def 無該鍵者結果亦無), 其餘鍵原樣覆蓋 def;
 //不以展開運算子整份合併, 因展開會觸發存取器, 讀取拋錯之數值鍵即使整個面板失敗
 function mergePanel(def, user, numKeys) {
-    let rest = isobj(user) ? Object.fromEntries(Object.keys(user).filter((k) => !numKeys.includes(k)).map((k) => [k, user[k]])) : {}
-    let p = { ...def, ...rest }
+    let p = { ...def, ...getRest(user, numKeys) }
     let rd = optReader(user)
     numKeys.forEach((k) => {
         let v = rd.num(k, null, SPEC_NONNEG, 'a non-negative number') //無效或未給者不覆蓋, 沿用 p 內展開自 def 之值
         if (v !== null) p[k] = v
     })
     return p
+}
+
+
+//讀取 def 所列之各文字鍵(顏色、標題等): 須為有內容之字串, 未給、讀取拋錯與其餘(null、數字、空白字串等)一律用 def 之值
+function readTexts(rd, def) {
+    return Object.fromEntries(Object.keys(def).map((k) => [k, rd(k, def[k], (v) => isestr(v) && v.trim() !== '', 'a non-empty string')]))
 }
 
 
@@ -158,8 +173,15 @@ export function computePanelItems(opt) {
 /** 計算縮放按鈕面板配置 */
 export function computePanelZoom(opt) {
     let def = { show: true, position: 'bottomleft' }
-    let p = get(opt, 'panelZoom', null); if (!isobj(p)) p = {}
-    return cloneDeep({ ...def, ...p })
+    let defColors = {
+        backgroundColor: 'rgba(255,255,255,0.95)',
+        backgroundColorHover: 'rgba(230,230,230,1)',
+        iconColor: '#000',
+        iconColorHover: '#000',
+        lineColor: '#ccc',
+    }
+    let p = get(opt, 'panelZoom', null)
+    return cloneDeep({ ...def, ...getRest(p, Object.keys(defColors)), ...readTexts(optReader(p), defColors) })
 }
 
 
@@ -168,6 +190,36 @@ export function computePanelScale(opt) {
     let def = { show: true, position: 'bottomright' }
     let p = get(opt, 'panelScale', null); if (!isobj(p)) p = {}
     return cloneDeep({ ...def, ...p })
+}
+
+
+/**
+ * 計算來源標示之顯示設定
+ * @param {Object} opt
+ * @returns {{ type, inlineKinds, showMs, height, maxWidth, maxHeight, backgroundColor, lineColor, textColor, textColorSecondary, iconColorActive, text }}
+ */
+export function computePanelAttribution(opt) {
+    let rd = optReader(optReader(opt).read('panelAttribution'))
+    //種類全數無效者視為未給; 明給空陣列者為全不直接列出
+    let kinds = rd.read('inlineKinds')
+    let inlineKinds = isarr(kinds) ? ATTRIBUTION_KINDS.filter((k) => kinds.includes(k)) : []
+    if (inlineKinds.length === 0 && !(isarr(kinds) && kinds.length === 0)) inlineKinds = [...ATTRIBUTION_KINDS]
+    return {
+        type: rd.enum('type', 'strip', ['strip', 'bar']),
+        inlineKinds,
+        showMs: rd.num('showMs', 5000, { gt: 0, max: TIMER_MAX }, `a number greater than 0 and at most ${TIMER_MAX}`),
+        height: rd.num('height', 28, { min: 16 }, 'a number greater than or equal to 16'),
+        maxWidth: rd.num('maxWidth', 300, SPEC_POSITIVE, 'a number greater than 0'),
+        maxHeight: rd.num('maxHeight', 240, SPEC_POSITIVE, 'a number greater than 0'),
+        ...readTexts(rd, {
+            backgroundColor: 'rgba(17,22,30,0.82)',
+            lineColor: 'rgba(255,255,255,0.12)',
+            textColor: 'rgba(255,255,255,0.88)',
+            textColorSecondary: 'rgba(255,255,255,0.55)',
+            iconColorActive: '#ff5c93',
+        }),
+        text: readTexts(optReader(rd.read('text')), ATTRIBUTION_TEXT),
+    }
 }
 
 

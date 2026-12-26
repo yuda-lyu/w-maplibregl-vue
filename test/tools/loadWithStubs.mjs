@@ -3,7 +3,8 @@
 // 用途: 元件之方法與 computed、或只缺瀏覽器環境之模組(如建立 maplibre Popup 者), 其原始碼原樣執行, 只換掉外部相依。
 // 作法: 讀原始檔(每次呼叫重讀, 故改寫中之原始碼亦生效), 改寫匯入之 specifier 後寫到 test/_tmp/<案名>/ 再匯入。
 //   - stubs: { specifier: 原始碼字串 }, 命中者改指向該樁; 值為 null 代表移除該匯入敘述(僅限無繫結之副作用匯入, 如 css)
-//   - 相對 specifier 改為原始檔所在夾之 file URL; 套件名之 specifier 由暫存夾向上解析到本套件之 node_modules
+//   - 子元件(.vue)未給樁者一律以空元件代之(Node 不能匯入 .vue)
+//   - 其餘相對 specifier 改為原始檔所在夾之 file URL; 套件名之 specifier 由暫存夾向上解析到本套件之 node_modules
 import fs from 'fs'
 import path from 'path'
 import { fileURLToPath, pathToFileURL } from 'url'
@@ -34,6 +35,7 @@ export async function loadWithStubs(rel, stubs, nameTmp) {
         if (Object.prototype.hasOwnProperty.call(stubs, spec)) {
             return stubs[spec] === null ? '' : `${head}'${stubUrl[spec]}'${tail}`
         }
+        if (spec.endsWith('.vue')) return `${head}'data:text/javascript,export default {}'${tail}` //未給樁之子元件以空元件代之
         if (spec.startsWith('.')) return `${head}'${pathToFileURL(path.join(path.dirname(fileSrc), spec)).href}'${tail}`
         return all
     })

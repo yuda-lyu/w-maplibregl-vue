@@ -103,7 +103,7 @@ describe('e2e-runtime', function() {
     beforeEach(async function() {
         //launchE2eBrowser 經 w-playwright 啟動(守門參數, 規則帳本 R20); 只用已備妥之瀏覽器(上方第一個 before 之 ensureE2eBrowser 已取得, autoInstall: false)
         browser = await launchE2eBrowser({ headless: true })
-        let ctx = await browser.newContext({ viewport: { width: 1000, height: 760 } })
+        let ctx = await browser.newContext({ viewport: { width: 1000, height: 1100 } }) //以視窗座標取樣, 高度須含範例頁選單多換一行之餘裕(同 e2e-hover、e2e-zoomrange、e2e-movestate)
         await routeBaseMapLocal(ctx) //底圖與地形請求由本機替身供應, 其餘外部請求一律中止(test/tools/e2eBaseMapLocal.mjs; 須早於 routeCdnLocal)
         await routeCdnLocal(ctx) //首頁之外部 script 以本機同版副本回應, 進場不依賴外部 CDN(test/tools/e2eCdnLocal.mjs)
         page = await ctx.newPage()
@@ -126,7 +126,11 @@ describe('e2e-runtime', function() {
     //以 latLng 為中心之 canvas 取樣區(w×h px)
     let clipAt = (lat, lng, w, h) => {
         let p = latLngToCanvasXY(lat, lng, cbb.width, cbb.height)
-        return { x: cbb.x + p.x - w / 2, y: cbb.y + p.y - h / 2, width: w, height: h }
+        let clip = { x: cbb.x + p.x - w / 2, y: cbb.y + p.y - h / 2, width: w, height: h }
+        //前置斷言: 取樣區須完整位於視窗內; 只露出一部分者截圖照樣成功而取樣變小, 全部出界者只得到裁切錯誤
+        let vh = page.viewportSize().height
+        assert.ok(clip.y >= 0 && clip.y + h <= vh, `取樣區落在視窗外:範例頁版面改變(取樣區 y=${Math.round(clip.y)}~${Math.round(clip.y + h)}, 視窗高 ${vh}, canvas 頂 y=${Math.round(cbb.y)})`)
+        return clip
     }
     //擷取指定區域截圖(連續兩張相同視為 settle)
     let captureRegionStable = async (clip) => {

@@ -6,6 +6,7 @@
  *   - 只收免金鑰、免權杖且條款允許之服務; 需權杖之服務由使用端自行申請, 於 opt.panelBaseMaps.baseMaps 給網址
  *   - 恰一筆底圖 visible 為 true; 網址一律以 https:// 開頭(以 file:// 開啟之頁面亦可用)
  *   - 服務層級有上限之 raster 必帶 maxzoom; raster 必帶 attribution(來源標示, 以 HTML 顯示於地圖右下角), style 與 vector 沿用服務 TileJSON 自帶者
+ *   - 服務條款不許收合來源標示, 或要求明顯可見而未載可否收合者, 必帶 attributionCollapsible: false(規則帳本 R24)
  */
 let defBaseMaps = [
     {
@@ -57,6 +58,7 @@ let defBaseMaps = [
         visible: false,
         maxzoom: 19, //服務只提供至 19 級(20 級起回 400 且無 CORS 標頭), 圖台可放大至 22 級, 超出改以 19 級放大顯示
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors',
+        attributionCollapsible: false, //圖磚使用政策不許收合
     },
     {
         name: 'OpenTopoMap',
@@ -66,6 +68,7 @@ let defBaseMaps = [
         visible: false,
         maxzoom: 17, //服務只提供至 17 級(18 級起回固定佔位圖且無 CORS 標頭), 超出改以 17 級放大顯示
         attribution: 'Kartendaten: &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>-Mitwirkende, SRTM | Kartendarstellung: &copy; <a href="https://opentopomap.org" target="_blank">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank">CC-BY-SA</a>)',
+        attributionCollapsible: false, //服務要求明顯可見(deutlich sichtbar)
     },
 
     // //使用google.cn圖資, maplibre-gl嚴格限制cors無法使用

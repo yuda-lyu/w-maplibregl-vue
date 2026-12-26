@@ -17,6 +17,10 @@ const TAG = 'w-maplibregl-vue'
 export const CLUSTER_LEVEL_NUM_MAX = 16
 
 
+//計時器之上限(毫秒): 瀏覽器以 32 位元有號整數計時, 超過者會立即觸發
+export const TIMER_MAX = 2147483647
+
+
 //各類範圍(isenum 之 spec); 透明度兩類: 文件載明夾限者(底圖、影像)不用 SPEC_RATIO 而另行夾限
 export const SPEC_POSITIVE = Object.freeze({ use: 'positive' })
 export const SPEC_NONNEG = Object.freeze({ use: 'nonnegative' })

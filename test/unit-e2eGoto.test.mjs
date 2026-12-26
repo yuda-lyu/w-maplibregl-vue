@@ -40,7 +40,7 @@ const GOTO_APP_SITES = {
 }
 
 //以共用 mountHost 進場並掛載元件實例之 e2e 檔(gotoApp 與 waitBaseMapReady 由 tools/e2eMount.mjs 呼叫)
-const MOUNT_HOST_SITES = ['e2e-attribution.test.mjs', 'e2e-basemapstyle.test.mjs', 'e2e-ready.test.mjs']
+const MOUNT_HOST_SITES = ['e2e-attribution.test.mjs', 'e2e-attributionbar.test.mjs', 'e2e-basemapstyle.test.mjs', 'e2e-ready.test.mjs']
 
 //自掛 route('**/*') 中止全部外部請求者(不套 routeBaseMapLocal); 測試頁自給底圖而不經首頁者
 const ABORT_ALL_SITES = ['e2e-diffpath.test.mjs', 'e2e-numopts.test.mjs']

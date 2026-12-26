@@ -160,7 +160,7 @@ describe('unit-defBaseMaps', function() {
             if (strs.some(isBadServiceUrl)) bad.push(`${f}: 內建服務之網址不得以 // 或 http:// 開頭`)
         }
         assert.deepStrictEqual(bad, [])
-        assert.deepStrictEqual(sites.sort(), ['AppPBMBaseMaps.vue: OpenStreetMap', 'AppPBMBaseMaps.vue: OpenTopoMap', 'AppPBMColorFillExtrusion.vue: OpenStreetMap'], '站點全集(新增範例頁者同步更新)')
+        assert.deepStrictEqual(sites.sort(), ['AppPBMAttribution.vue: OpenStreetMap', 'AppPBMBaseMaps.vue: OpenStreetMap', 'AppPBMBaseMaps.vue: OpenTopoMap', 'AppPBMColorFillExtrusion.vue: OpenStreetMap'], '站點全集(新增範例頁者同步更新)')
     })
 
     it('DB4c B7 掃描本身有鑑別力: 變數、函數引數、模板字串內之協定相對與 http 網址皆命中; https、說明文字與他家服務不命中', function() {

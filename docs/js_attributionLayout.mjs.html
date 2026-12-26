@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>js/attributionLayout.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Modules</h3><ul><li><a href="module-CmpAttributionBar.html">CmpAttributionBar</a></li><li><a href="module-CmpPopupResizable.html">CmpPopupResizable</a></li><li><a href="module-WMaplibreglVue.html">WMaplibreglVue</a><ul class='methods'><li data-type='method'><a href="module-WMaplibreglVue.html#getCornerStyle">getCornerStyle</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#getRootEl">getRootEl</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#setOverlayOpacity">setOverlayOpacity</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#CONTOUR_AGG_SRC">CONTOUR_AGG_SRC</a></li><li><a href="global.html#GEOJSON_AGG_PTS_SRC">GEOJSON_AGG_PTS_SRC</a></li><li><a href="global.html#KEY_HOVER_MANAGER">KEY_HOVER_MANAGER</a></li><li><a href="global.html#KEY_ICON_FP">KEY_ICON_FP</a></li><li><a href="global.html#KEY_SETS_STORE">KEY_SETS_STORE</a></li><li><a href="global.html#MOVE_IDLE_WAIT_MS">MOVE_IDLE_WAIT_MS</a></li><li><a href="global.html#MOVE_STATE_MOVING">MOVE_STATE_MOVING</a></li><li><a href="global.html#MOVE_WHEEL_WAIT_MS">MOVE_WHEEL_WAIT_MS</a></li><li><a href="global.html#PAD">PAD</a></li><li><a href="global.html#POLYGON_AGG_SRC">POLYGON_AGG_SRC</a></li><li><a href="global.html#POLYLINE_AGG_SRC">POLYLINE_AGG_SRC</a></li><li><a href="global.html#addBaseMapStyles">addBaseMapStyles</a></li><li><a href="global.html#applyBaseMaps">applyBaseMaps</a></li><li><a href="global.html#applyProjection">applyProjection</a></li><li><a href="global.html#applyTerrain">applyTerrain</a></li><li><a href="global.html#applyZoomRange">applyZoomRange</a></li><li><a href="global.html#buildClassicWorkerUrl">buildClassicWorkerUrl</a></li><li><a href="global.html#buildContourLegend">buildContourLegend</a></li><li><a href="global.html#buildItemsList">buildItemsList</a></li><li><a href="global.html#buildPanelStyle">buildPanelStyle</a></li><li><a href="global.html#buildPolygonGeometry">buildPolygonGeometry</a></li><li><a href="global.html#calcFloatRange">calcFloatRange</a></li><li><a href="global.html#calcPanToCenter">calcPanToCenter</a></li><li><a href="global.html#calcPolygonCenter">calcPolygonCenter</a></li><li><a href="global.html#calcPolylineCenter">calcPolylineCenter</a></li><li><a href="global.html#calcTextRoom">calcTextRoom</a></li><li><a href="global.html#clampUnit">clampUnit</a></li><li><a href="global.html#cleanAttribution">cleanAttribution</a></li><li><a href="global.html#clearTrackedByPrefix">clearTrackedByPrefix</a></li><li><a href="global.html#computeBasicOpt">computeBasicOpt</a></li><li><a href="global.html#computeClusterOpts">computeClusterOpts</a></li><li><a href="global.html#computePanelAttribution">computePanelAttribution</a></li><li><a href="global.html#computePanelBaseMaps">computePanelBaseMaps</a></li><li><a href="global.html#computePanelCompass3d">computePanelCompass3d</a></li><li><a href="global.html#computePanelCompassRose">computePanelCompassRose</a></li><li><a href="global.html#computePanelItems">computePanelItems</a></li><li><a href="global.html#computePanelLabels">computePanelLabels</a></li><li><a href="global.html#computePanelLegends">computePanelLegends</a></li><li><a href="global.html#computePanelScale">computePanelScale</a></li><li><a href="global.html#computePanelZoom">computePanelZoom</a></li><li><a href="global.html#computeScaleBar">computeScaleBar</a></li><li><a href="global.html#computeZoomRange">computeZoomRange</a></li><li><a href="global.html#countVisible">countVisible</a></li><li><a href="global.html#createBaseMapFinder">createBaseMapFinder</a></li><li><a href="global.html#createBaseMapStyleLoader">createBaseMapStyleLoader</a></li><li><a href="global.html#createDirectionalPopup">createDirectionalPopup</a></li><li><a href="global.html#createMap">createMap</a></li><li><a href="global.html#createMoveState">createMoveState</a></li><li><a href="global.html#createReadyState">createReadyState</a></li><li><a href="global.html#defBaseMaps">defBaseMaps</a></li><li><a href="global.html#defTerrainMap">defTerrainMap</a></li><li><a href="global.html#ensureWorkerUrl">ensureWorkerUrl</a></li><li><a href="global.html#fastRingGroupToPolygons">fastRingGroupToPolygons</a></li><li><a href="global.html#findPointById">findPointById</a></li><li><a href="global.html#freezeCoordField">freezeCoordField</a></li><li><a href="global.html#getBaseMapOpacity">getBaseMapOpacity</a></li><li><a href="global.html#getBaseMapStyle">getBaseMapStyle</a></li><li><a href="global.html#getContourColor">getContourColor</a></li><li><a href="global.html#getMapObject">getMapObject</a></li><li><a href="global.html#getOptBaseMaps">getOptBaseMaps</a></li><li><a href="global.html#getSafeHref">getSafeHref</a></li><li><a href="global.html#haltBaseMapSprite">haltBaseMapSprite</a></li><li><a href="global.html#isBaseMapSpriteHalted">isBaseMapSpriteHalted</a></li><li><a href="global.html#isBaseMapsPaintOnlyDiff">isBaseMapsPaintOnlyDiff</a></li><li><a href="global.html#isBaseMapsStructuralDiff">isBaseMapsStructuralDiff</a></li><li><a href="global.html#isOptBaseMapsChanged">isOptBaseMapsChanged</a></li><li><a href="global.html#listAttributionItems">listAttributionItems</a></li><li><a href="global.html#maplibreVersion">maplibreVersion</a></li><li><a href="global.html#needBaseMapStyle">needBaseMapStyle</a></li><li><a href="global.html#needClassicWorker">needClassicWorker</a></li><li><a href="global.html#niceDistance">niceDistance</a></li><li><a href="global.html#offDelegatedListenersByLayer">offDelegatedListenersByLayer</a></li><li><a href="global.html#offLayerHover">offLayerHover</a></li><li><a href="global.html#optReader">optReader</a></li><li><a href="global.html#pointInRing">pointInRing</a></li><li><a href="global.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li><a href="global.html#ptOnSeg">ptOnSeg</a></li><li><a href="global.html#readContourNums">readContourNums</a></li><li><a href="global.html#readImageBounds">readImageBounds</a></li><li><a href="global.html#readImageOpacity">readImageOpacity</a></li><li><a href="global.html#readImageSetNums">readImageSetNums</a></li><li><a href="global.html#readLegendNumDig">readLegendNumDig</a></li><li><a href="global.html#readOverlayOpacity">readOverlayOpacity</a></li><li><a href="global.html#readPointLineWidth">readPointLineWidth</a></li><li><a href="global.html#readPopupGap">readPopupGap</a></li><li><a href="global.html#readPopupSizes">readPopupSizes</a></li><li><a href="global.html#readSetIndex">readSetIndex</a></li><li><a href="global.html#readSetNums">readSetNums</a></li><li><a href="global.html#recheckSinglePopupDir">recheckSinglePopupDir</a></li><li><a href="global.html#renderImageSets">renderImageSets</a></li><li><a href="global.html#renderPointSets">renderPointSets</a></li><li><a href="global.html#resolveFeatureById">resolveFeatureById</a></li><li><a href="global.html#ringBBox">ringBBox</a></li><li><a href="global.html#ringsHaveCrossing">ringsHaveCrossing</a></li><li><a href="global.html#setBaseMapSprite">setBaseMapSprite</a></li><li><a href="global.html#setOverlayOpacity">setOverlayOpacity</a></li><li><a href="global.html#stopBaseMapSprite">stopBaseMapSprite</a></li><li><a href="global.html#switchBaseMap">switchBaseMap</a></li><li><a href="global.html#toggleOverlayVisible">toggleOverlayVisible</a></li><li><a href="global.html#tryBuildPolygonGeometryFast">tryBuildPolygonGeometryFast</a></li><li><a href="global.html#updateBaseMapPaint">updateBaseMapPaint</a></li><li><a href="global.html#updateBaseMapsIncremental">updateBaseMapsIncremental</a></li><li><a href="global.html#updateTerrainExaggeration">updateTerrainExaggeration</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">js/attributionLayout.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * attributionLayout.mjs
+ * 底部資訊列(opt.panelAttribution.type 為 'bar')之版面計算(規則帳本 R24), 皆為純函式; 尺寸單位為 px, 座標以圖台左上角為原點
+ */
+
+
+export const PAD = 10 //資訊列左右內距, 亦為浮動框與圖台邊緣、資訊列、其他面板之間距
+export const GAP = 12 //資訊列各項之間距
+const SCALE_WIDTH = 132 //比例尺所占之最大寬(色條上限 80 + 間距 6 + 文字); 以上限計, 移動地圖而文字長短改變時, 來源文字才不會時有時無
+const SEP_WIDTH = 1 //標誌前之分隔線寬
+const BTN_WIDTH = 16 //圖資來源鈕寬
+export const NOTE_ZONE = 80 //浮動文字所占之高度(約四行), 供判斷會碰到哪些面板
+const FLOAT_WIDTH_MIN = 180 //浮動框避開全部面板後至少須有之寬; 不足者只避開縮放按鈕, 疊在其餘面板之上
+
+
+/**
+ * 計算資訊列內可放來源文字之寬: 圖台寬扣除左右內距、比例尺、標誌、圖資來源鈕與各項間距
+ * @param {Number} rootWidth - 圖台寬
+ * @param {Boolean} hasScale - 是否顯示比例尺
+ * @param {Array} logoWidths - 各標誌之寬
+ * @returns {Number} 放不下時可為負值
+ */
+export function calcTextRoom(rootWidth, hasScale, logoWidths) {
+    let lefts = [...(hasScale ? [SCALE_WIDTH] : []), ...logoWidths]
+    let left = lefts.reduce((s, w) => s + w, 0)
+    if (lefts.length > 0) left += (lefts.length - 1) * (GAP * 2 + SEP_WIDTH) + GAP //各項之間為 間距+分隔線+間距, 最後一項與文字之間為一個間距
+    return rootWidth - PAD * 2 - left - GAP - BTN_WIDTH
+}
+
+
+/**
+ * 計算浮動框(放不下之來源文字、圖資來源面板)可用之左右範圍。先避開其高度範圍內之全部面板; 剩餘寬不足以閱讀者(窄圖台又有寬圖例)改為只避開縮放按鈕,
+ * 疊在其餘面板之上: 否則會被擠成數十 px 寬而無法閱讀
+ * @param {Object} root - 圖台尺寸 { width, height }
+ * @param {Array} panels - 四角各面板 { left, right, top, bottom, side, zoom }, side 為所在之側 'left'、'right', zoom 為是否縮放按鈕
+ * @param {Object} cfg - { barHeight, height, width }: 資訊列高、浮動框之高度(未給者以約四行文字計)、浮動框所需之寬
+ * @returns {{ left: Number, right: Number, width: Number }} left、right 為距圖台左緣與右緣之距離
+ */
+export function calcFloatRange(root, panels, { barHeight, height = NOTE_ZONE, width }) {
+    let bottom = root.height - barHeight - PAD
+    let hits = panels.filter((v) => v.bottom > bottom - height &amp;&amp; v.top &lt; bottom)
+    let calc = (vs) => {
+        let left = Math.max(PAD, ...vs.filter((v) => v.side === 'left').map((v) => v.right + PAD))
+        let right = Math.max(PAD, ...vs.filter((v) => v.side === 'right').map((v) => root.width - v.left + PAD))
+        return { left, right, width: Math.max(root.width - left - right, 0) }
+    }
+    let r = calc(hits)
+    return r.width >= Math.min(width, FLOAT_WIDTH_MIN) ? r : calc(hits.filter((v) => v.zoom))
+}
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 01:09:41 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

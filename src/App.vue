@@ -90,9 +90,19 @@
 
             <AppPBMOpacity v-if="showSubCmp==='baseMap.opacity'"></AppPBMOpacity>
 
+            <AppPBMAttribution v-if="showSubCmp==='baseMap.logo,attributionInline,attributionCollapsible'"></AppPBMAttribution>
+
             <AppPSCShow v-if="showSubCmp==='panelScale.show'"></AppPSCShow>
 
             <AppPSCPosition v-if="showSubCmp==='panelScale.position'"></AppPSCPosition>
+
+            <AppPATType v-if="showSubCmp==='panelAttribution.type'"></AppPATType>
+
+            <AppPATInlineKinds v-if="showSubCmp==='panelAttribution.inlineKinds'"></AppPATInlineKinds>
+
+            <AppPATShowMs v-if="showSubCmp==='panelAttribution.showMs'"></AppPATShowMs>
+
+            <AppPATColor v-if="showSubCmp==='panelAttribution.color,height,text'"></AppPATColor>
 
             <AppPCRShow v-if="showSubCmp==='panelCompassRose.show'"></AppPCRShow>
 
@@ -125,6 +135,8 @@
             <AppPZMShow v-if="showSubCmp==='panelZoom.show'"></AppPZMShow>
 
             <AppPZMPosition v-if="showSubCmp==='panelZoom.position'"></AppPZMPosition>
+
+            <AppPZMColor v-if="showSubCmp==='panelZoom.backgroundColor,iconColor,lineColor'"></AppPZMColor>
 
             <AppPNTPointSets v-if="showSubCmp==='pointSets'"></AppPNTPointSets>
 
@@ -318,8 +330,13 @@ import AppPBMMaxHeight from './AppPBMMaxHeight.vue'
 import AppPBMColorFillExtrusion from './AppPBMColorFillExtrusion.vue'
 import AppPBMMaxzoom from './AppPBMMaxzoom.vue'
 import AppPBMOpacity from './AppPBMOpacity.vue'
+import AppPBMAttribution from './AppPBMAttribution.vue'
 import AppPSCShow from './AppPSCShow.vue'
 import AppPSCPosition from './AppPSCPosition.vue'
+import AppPATType from './AppPATType.vue'
+import AppPATInlineKinds from './AppPATInlineKinds.vue'
+import AppPATShowMs from './AppPATShowMs.vue'
+import AppPATColor from './AppPATColor.vue'
 import AppPCRShow from './AppPCRShow.vue'
 import AppPCRPosition from './AppPCRPosition.vue'
 import AppPCRSize from './AppPCRSize.vue'
@@ -336,6 +353,7 @@ import AppPLBZoom from './AppPLBZoom.vue'
 import AppPLBUseItems from './AppPLBUseItems.vue'
 import AppPZMShow from './AppPZMShow.vue'
 import AppPZMPosition from './AppPZMPosition.vue'
+import AppPZMColor from './AppPZMColor.vue'
 import AppPNTPointSets from './AppPNTPointSets.vue'
 import AppPNTPointSetPointByArray from './AppPNTPointSetPointByArray.vue'
 import AppPNTPointSetChangeData from './AppPNTPointSetChangeData.vue'
@@ -442,8 +460,13 @@ export default {
         AppPBMColorFillExtrusion,
         AppPBMMaxzoom,
         AppPBMOpacity,
+        AppPBMAttribution,
         AppPSCShow,
         AppPSCPosition,
+        AppPATType,
+        AppPATInlineKinds,
+        AppPATShowMs,
+        AppPATColor,
         AppPCRShow,
         AppPCRPosition,
         AppPCRSize,
@@ -460,6 +483,7 @@ export default {
         AppPLBUseItems,
         AppPZMShow,
         AppPZMPosition,
+        AppPZMColor,
         AppPNTPointSets,
         AppPNTPointSetPointByArray,
         AppPNTPointSetChangeData,
@@ -569,10 +593,17 @@ export default {
                     'baseMap.colorFillExtrusion',
                     'baseMap.maxzoom',
                     'baseMap.opacity',
+                    'baseMap.logo,attributionInline,attributionCollapsible',
                 ],
                 panelScale: [
                     'panelScale.show',
                     'panelScale.position',
+                ],
+                panelAttribution: [
+                    'panelAttribution.type',
+                    'panelAttribution.inlineKinds',
+                    'panelAttribution.showMs',
+                    'panelAttribution.color,height,text',
                 ],
                 panelCompassRose: [
                     'panelCompassRose.show',
@@ -597,6 +628,7 @@ export default {
                 panelZoom: [
                     'panelZoom.show',
                     'panelZoom.position',
+                    'panelZoom.backgroundColor,iconColor,lineColor',
                 ],
                 panelItems: [
                     'panelItems.show',

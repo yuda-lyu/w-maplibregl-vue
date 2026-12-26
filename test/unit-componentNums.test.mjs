@@ -251,7 +251,7 @@ describe('unit-componentNums', function() {
                 getZoomWarnKey: () => '',
                 changeItemsDebounce: () => {},
             }
-            for (let k of ['processPanelBaseMaps', 'processPanelCompassRose', 'processPanelCompass3d', 'processPanelLabels', 'processPanelItems', 'processPanelZoom', 'processPanelScale', 'processPanelLegends']) {
+            for (let k of ['processPanelBaseMaps', 'processPanelCompassRose', 'processPanelCompass3d', 'processPanelLabels', 'processPanelItems', 'processPanelZoom', 'processPanelScale', 'processPanelAttribution', 'processPanelLegends']) {
                 vm[k] = () => {}
             }
             return vm

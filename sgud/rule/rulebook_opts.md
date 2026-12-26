@@ -27,6 +27,10 @@
 | `pointSets[i].points[j].lineWidth` | 大於 0 才覆蓋 | 繼承點集合(0 亦繼承,沿用既有) |
 | `contourSets[i].fillOpacity`、`fillOpacityHover` | 0~1(超出不夾) | 0.2／0.5 |
 | `contourSets[i].legendNumDig` | 整數 0~100 | `null`(不取位) |
+| `panelAttribution.showMs` | > 0 且 ≤ 2147483647(`TIMER_MAX`) | 5000 |
+| `panelAttribution.height` | ≥ 16 | 28 |
+| `panelAttribution.maxWidth`、`maxHeight` | > 0 | 300、240 |
+| `baseMaps[i].logo.width`、`logo.height` | > 0,**必要值** | 該標誌不列 |
 | 影像四至(`lngMin`、`lngMax`、`latMin`、`latMax`) | **必要值**,有效數字 | 略過該影像並 `console.warn` 固定詞彙(不含傳入值) |
 | `setOverlayOpacity`／`previewOverlayOpacity` 之 `val` | 0~1(不夾) | 回 `false`、不改任何資料 |
 | 圖徵 id 之索引尾段(`polylineSet-<n>`) | 非負整數 | 視為找不到 |

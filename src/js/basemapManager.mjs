@@ -93,6 +93,18 @@ function baseMapKeys(baseMaps) {
 }
 
 
+/**
+ * 建立由來源 id 找回底圖條目之函數(鍵只算一次, 供逐一查找多個來源者用)
+ * @param {Array} baseMaps - 底圖配置陣列
+ * @returns {Function} (srcId) => 底圖條目(原物件), 非底圖之來源或已不在清單者為 null; style 型之各來源(id 帶 `-<來源名>` 尾碼)皆得其條目
+ */
+export function createBaseMapFinder(baseMaps) {
+    let prefix = 'basemap-src-'
+    let mp = new Map(baseMapKeys(baseMaps).map((key, k) => [key, baseMaps[k]]))
+    return (srcId) => srcId.startsWith(prefix) ? mp.get(srcId.slice(prefix.length).split('-')[0]) || null : null
+}
+
+
 // 取得某 baseMap 條目實際對應的所有 layer id: style 型別展開為一組 layer(id 帶 `-<序號>-<原id>` 尾碼),
 // 其餘型別為單一 layer。key 經 baseMapKey 淨化後不含 '-', 故 `${id}-` 前綴過濾不會誤命中其他條目
 function baseMapLayerIds(map, baseMaps, idx) {
@@ -556,8 +568,8 @@ export function isBaseMapsPaintOnlyDiff(prev, next) {
 }
 
 
-// 不需重建即可就地處理的欄位: paint(colorFillExtrusion/opacity)、顯隱(visible)與名稱(name, 純面板顯示; 圖層 id 由 baseMapKey 衍生且不含 name)
-const BASEMAP_PAINT_STATE = ['colorFillExtrusion', 'opacity', 'visible', 'name']
+// 不需重建即可就地處理的欄位: paint(colorFillExtrusion/opacity)、顯隱(visible)與只供面板及底部資訊列顯示者(名稱 name、標誌 logo、來源標示之列法; 圖層 id 由 baseMapKey 衍生且不含此類欄位)
+const BASEMAP_PAINT_STATE = ['colorFillExtrusion', 'opacity', 'visible', 'name', 'logo', 'attributionInline', 'attributionCollapsible']
 
 
 /**
@@ -584,7 +596,7 @@ export function isBaseMapsStructuralDiff(prev, next) {
 
 /**
  * 「僅順序/可見性/paint/名稱變更」時的增量套用: 就地更新 paint 與 visibility,
- * 並用 moveLayer 將疊加層依新陣列序重排至「資料圖層之下、底圖之上」。
+ * 並用 moveLayer 將疊加層依新陣列序重排至「資料圖層之下、底圖之上」; 次序已相符者不搬移, 使用端自行加於疊加層之上的圖層不受影響。
  * 完全不 remove/add source(不重抓圖磚), 不擾動資料圖層 z-order(無閃爍)。
  * @param {Object} map
  * @param {Array} baseMaps - 本次 baseMaps(新順序)
@@ -605,10 +617,15 @@ export function updateBaseMapsIncremental(map, baseMaps) {
         let hit = style.layers.find((l) => l && isestr(l.id) && (l.id === 'terrain-hillshade' || dataPrefixes.some((p) => l.id.indexOf(p) === 0)))
         if (hit) beforeId = hit.id
     }
+    let ids = [] //疊加層由下而上之應有次序; style 型別為整組, 維持組內相對順序
+    let idsBase = []
     each(baseMaps, (bm, k) => {
-        if (isestr(bm.colorShade)) return //僅疊加層需重排, 底圖不動
-        each(baseMapLayerIds(map, baseMaps, k), (id) => {
-            map.moveLayer(id, beforeId) //style 型別依原序逐一搬移整組, 維持組內相對順序
-        })
+        (isestr(bm.colorShade) ? idsBase : ids).push(...baseMapLayerIds(map, baseMaps, k)) //僅疊加層需重排, 底圖不動
+    })
+    let order = get(style, 'layers', []).map((l) => get(l, 'id'))
+    let ats = [...idsBase.map((id) => order.indexOf(id)).sort((a, b) => a - b).slice(-1), ...ids.map((id) => order.indexOf(id)), ...(beforeId ? [order.indexOf(beforeId)] : [])]
+    if (ats.every((v, i) => v > (i === 0 ? -1 : ats[i - 1]))) return //底圖、各疊加層、資料圖層之次序已相符
+    each(ids, (id) => {
+        map.moveLayer(id, beforeId)
     })
 }

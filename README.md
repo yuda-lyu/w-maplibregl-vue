@@ -26,7 +26,7 @@ A vue2 wrapper for maplibre-gl.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WMaplibreglVue | [opt], [opt.center], [opt.zoom], [opt.minZoom], [opt.maxZoom], [opt.panelBackgroundColor], [opt.projection], [opt.displayPopupOnlyone], [opt.displayOrderByType], [opt.popupPosition], [opt.tooltipPosition], [opt.panelsOrder], [opt.popupResize], [opt.popupResize.resizable], [opt.popupResize.resizeModes], [opt.popupResize.minWidth], [opt.popupResize.minHeight], [opt.popupResize.width], [opt.popupResize.height], [opt.clusterPoints], [opt.clusterPointsRadius], [opt.clusterPointsMaxZoom], [opt.clusterPointsLevelNum], [opt.clusterPointsLevelValues], [opt.clusterPointsLevelRadius], [opt.clusterPointsLevelFillColors], [opt.clusterPointsLevelLineColors], [opt.clusterPointsLevelLineWidths], [opt.clusterPointsLevelTextSizes], [opt.clusterPointsLevelTextColors], [opt.panelBaseMaps.show], [opt.panelBaseMaps.baseMaps], [opt.panelBaseMaps.baseMaps[i].name], [opt.panelBaseMaps.baseMaps[i].url], [opt.panelBaseMaps.baseMaps[i].type], [opt.panelBaseMaps.baseMaps[i].colorShade], [opt.panelBaseMaps.baseMaps[i].visible], [opt.panelBaseMaps.baseMaps[i].opacity], [opt.panelBaseMaps.baseMaps[i].layerType], [opt.panelBaseMaps.baseMaps[i].layer], [opt.panelBaseMaps.baseMaps[i].layers], [opt.panelBaseMaps.baseMaps[i].maxzoom], [opt.panelBaseMaps.baseMaps[i].minzoom], [opt.panelBaseMaps.baseMaps[i].attribution], [opt.panelBaseMaps.baseMaps[i].colorFillExtrusion], [opt.panelBaseMaps.position], [opt.panelBaseMaps.width], [opt.panelBaseMaps.maxWidth], [opt.panelBaseMaps.height], [opt.panelBaseMaps.maxHeight], [opt.panelBaseMaps.stopWheel], [opt.panelBaseMaps.terrainMap], [opt.panelBaseMaps.terrainMap.terrainSource.url], [opt.panelBaseMaps.terrainMap.terrainSource.encoding], [opt.panelBaseMaps.terrainMap.terrainSource.tileSize], [opt.panelBaseMaps.terrainMap.terrainSource.maxzoom], [opt.panelBaseMaps.terrainMap.terrainSource.attribution], [opt.panelBaseMaps.terrainMap.exaggeration], [opt.panelBaseMaps.terrainMap.hillshadeSource], [opt.panelBaseMaps.terrainMap.hillshadeExaggeration], [opt.panelLabels.show], [opt.panelLabels.position], [opt.panelLabels.title], [opt.panelLabels.lng], [opt.panelLabels.lat], [opt.panelLabels.zoom], [opt.panelLabels.useItems], [opt.panelLabels.width], [opt.panelLabels.maxWidth], [opt.panelLabels.height], [opt.panelLabels.maxHeight], [opt.panelCompassRose.show], [opt.panelCompassRose.position], [opt.panelCompassRose.size], [opt.panelCompassRose.withPanel], [opt.panelCompassRose.iconSrcLight], [opt.panelCompassRose.iconSrcDark], [opt.panelCompassRose.iconSrc], [opt.panelCompass3d.show], [opt.panelCompass3d.position], [opt.panelCompass3d.size], [opt.panelZoom.show], [opt.panelZoom.position], [opt.panelScale.show], [opt.panelScale.position], [opt.panelItems.show], [opt.panelItems.position], [opt.panelItems.width], [opt.panelItems.maxWidth], [opt.panelItems.height], [opt.panelItems.maxHeight], [opt.panelItems.stopWheel], [opt.panelLegends.show], [opt.panelLegends.position], [opt.panelLegends.width], [opt.panelLegends.maxWidth], [opt.panelLegends.height], [opt.panelLegends.maxHeight], [opt.pointSets], [opt.pointSets[i].title], [opt.pointSets[i].msg], [opt.pointSets[i].key], [opt.pointSets[i].order], [opt.pointSets[i].visible], [opt.pointSets[i].type], [opt.pointSets[i].lineColor], [opt.pointSets[i].lineWidth], [opt.pointSets[i].fillColor], [opt.pointSets[i].size], [opt.pointSets[i].iconSrc], [opt.pointSets[i].iconSize], [opt.pointSets[i].iconAnchor], [opt.pointSets[i].popupAnchor], [opt.pointSets[i].tooltipAnchor], [opt.pointSets[i].points], [opt.pointSets[i].points[j].latLng], [opt.pointSets[i].points[j].title], [opt.pointSets[i].points[j].msg], [opt.pointSets[i].points[j].type], [opt.pointSets[i].points[j].lineColor], [opt.pointSets[i].points[j].lineWidth], [opt.pointSets[i].points[j].fillColor], [opt.pointSets[i].points[j].size], [opt.pointSets[i].points[j].iconSrc], [opt.pointSets[i].points[j].iconSize], [opt.pointSets[i].points[j].iconAnchor], [opt.pointSets[i].points[j].popupAnchor], [opt.pointSets[i].points[j].tooltipAnchor], [opt.pointSetsClick], [opt.polylineSets], [opt.polylineSets[i].title], [opt.polylineSets[i].msg], [opt.polylineSets[i].order], [opt.polylineSets[i].visible], [opt.polylineSets[i].lineColor], [opt.polylineSets[i].lineWidth], [opt.polylineSets[i].latLngs], [opt.polylineSetsClick], [opt.polygonSets], [opt.polygonSets[i].title], [opt.polygonSets[i].msg], [opt.polygonSets[i].order], [opt.polygonSets[i].visible], [opt.polygonSets[i].lineColor], [opt.polygonSets[i].lineWidth], [opt.polygonSets[i].fillColor], [opt.polygonSets[i].latLngs], [opt.polygonSetsClick], [opt.geojsonSets], [opt.geojsonSets[i].title], [opt.geojsonSets[i].msg], [opt.geojsonSets[i].order], [opt.geojsonSets[i].visible], [opt.geojsonSets[i].lineColor], [opt.geojsonSets[i].lineWidth], [opt.geojsonSets[i].fillColor], [opt.geojsonSets[i].geojson], [opt.geojsonSetsClick], [opt.contourSets], [opt.contourSets[i].title], [opt.contourSets[i].msg], [opt.contourSets[i].legendMsg], [opt.contourSets[i].order], [opt.contourSets[i].visible], [opt.contourSets[i].points], [opt.contourSets[i].thresholds], [opt.contourSets[i].gradient], [opt.contourSets[i].getColor], [opt.contourSets[i].lineColor], [opt.contourSets[i].lineWidth], [opt.contourSets[i].fillOpacity], [opt.contourSets[i].lineColorHover], [opt.contourSets[i].lineWidthHover], [opt.contourSets[i].fillOpacityHover], [opt.contourSets[i].changeStyleWhenHover], [opt.contourSets[i].legendNumDig], [opt.contourSets[i].legendTextFormater], [opt.contourSets[i].legendTextExtra], [opt.contourSets[i].polygonClipOuter], [opt.contourSets[i].polygonsClipInner], [opt.contourSets[i].polygonsContainInner], [opt.contourSetsClick], [opt.imageSets], [opt.imageSets[i].title], [opt.imageSets[i].msg], [opt.imageSets[i].key], [opt.imageSets[i].order], [opt.imageSets[i].visible], [opt.imageSets[i].image], [opt.imageSets[i].opacity] | WMaplibreglVue2 - 使用 MapLibre GL JS 重構的地圖組件（Vue 2） 事件:loading、attrib-height |
+| WMaplibreglVue | [opt], [opt.center], [opt.zoom], [opt.minZoom], [opt.maxZoom], [opt.panelBackgroundColor], [opt.projection], [opt.displayPopupOnlyone], [opt.displayOrderByType], [opt.popupPosition], [opt.tooltipPosition], [opt.panelsOrder], [opt.popupResize], [opt.popupResize.resizable], [opt.popupResize.resizeModes], [opt.popupResize.minWidth], [opt.popupResize.minHeight], [opt.popupResize.width], [opt.popupResize.height], [opt.clusterPoints], [opt.clusterPointsRadius], [opt.clusterPointsMaxZoom], [opt.clusterPointsLevelNum], [opt.clusterPointsLevelValues], [opt.clusterPointsLevelRadius], [opt.clusterPointsLevelFillColors], [opt.clusterPointsLevelLineColors], [opt.clusterPointsLevelLineWidths], [opt.clusterPointsLevelTextSizes], [opt.clusterPointsLevelTextColors], [opt.panelBaseMaps.show], [opt.panelBaseMaps.baseMaps], [opt.panelBaseMaps.baseMaps[i].name], [opt.panelBaseMaps.baseMaps[i].url], [opt.panelBaseMaps.baseMaps[i].type], [opt.panelBaseMaps.baseMaps[i].colorShade], [opt.panelBaseMaps.baseMaps[i].visible], [opt.panelBaseMaps.baseMaps[i].opacity], [opt.panelBaseMaps.baseMaps[i].layerType], [opt.panelBaseMaps.baseMaps[i].layer], [opt.panelBaseMaps.baseMaps[i].layers], [opt.panelBaseMaps.baseMaps[i].maxzoom], [opt.panelBaseMaps.baseMaps[i].minzoom], [opt.panelBaseMaps.baseMaps[i].attribution], [opt.panelBaseMaps.baseMaps[i].attributionInline], [opt.panelBaseMaps.baseMaps[i].attributionCollapsible], [opt.panelBaseMaps.baseMaps[i].logo], [opt.panelBaseMaps.baseMaps[i].logo.src], [opt.panelBaseMaps.baseMaps[i].logo.width], [opt.panelBaseMaps.baseMaps[i].logo.height], [opt.panelBaseMaps.baseMaps[i].logo.href], [opt.panelBaseMaps.baseMaps[i].logo.title], [opt.panelBaseMaps.baseMaps[i].colorFillExtrusion], [opt.panelBaseMaps.position], [opt.panelBaseMaps.width], [opt.panelBaseMaps.maxWidth], [opt.panelBaseMaps.height], [opt.panelBaseMaps.maxHeight], [opt.panelBaseMaps.stopWheel], [opt.panelBaseMaps.terrainMap], [opt.panelBaseMaps.terrainMap.terrainSource.url], [opt.panelBaseMaps.terrainMap.terrainSource.encoding], [opt.panelBaseMaps.terrainMap.terrainSource.tileSize], [opt.panelBaseMaps.terrainMap.terrainSource.maxzoom], [opt.panelBaseMaps.terrainMap.terrainSource.attribution], [opt.panelBaseMaps.terrainMap.exaggeration], [opt.panelBaseMaps.terrainMap.hillshadeSource], [opt.panelBaseMaps.terrainMap.hillshadeExaggeration], [opt.panelLabels.show], [opt.panelLabels.position], [opt.panelLabels.title], [opt.panelLabels.lng], [opt.panelLabels.lat], [opt.panelLabels.zoom], [opt.panelLabels.useItems], [opt.panelLabels.width], [opt.panelLabels.maxWidth], [opt.panelLabels.height], [opt.panelLabels.maxHeight], [opt.panelCompassRose.show], [opt.panelCompassRose.position], [opt.panelCompassRose.size], [opt.panelCompassRose.withPanel], [opt.panelCompassRose.iconSrcLight], [opt.panelCompassRose.iconSrcDark], [opt.panelCompassRose.iconSrc], [opt.panelCompass3d.show], [opt.panelCompass3d.position], [opt.panelCompass3d.size], [opt.panelZoom.show], [opt.panelZoom.position], [opt.panelZoom.backgroundColor], [opt.panelZoom.backgroundColorHover], [opt.panelZoom.iconColor], [opt.panelZoom.iconColorHover], [opt.panelZoom.lineColor], [opt.panelScale.show], [opt.panelScale.position], [opt.panelAttribution.type], [opt.panelAttribution.inlineKinds], [opt.panelAttribution.showMs], [opt.panelAttribution.height], [opt.panelAttribution.maxWidth], [opt.panelAttribution.maxHeight], [opt.panelAttribution.backgroundColor], [opt.panelAttribution.lineColor], [opt.panelAttribution.textColor], [opt.panelAttribution.textColorSecondary], [opt.panelAttribution.iconColorActive], [opt.panelAttribution.text], [opt.panelItems.show], [opt.panelItems.position], [opt.panelItems.width], [opt.panelItems.maxWidth], [opt.panelItems.height], [opt.panelItems.maxHeight], [opt.panelItems.stopWheel], [opt.panelLegends.show], [opt.panelLegends.position], [opt.panelLegends.width], [opt.panelLegends.maxWidth], [opt.panelLegends.height], [opt.panelLegends.maxHeight], [opt.pointSets], [opt.pointSets[i].title], [opt.pointSets[i].msg], [opt.pointSets[i].key], [opt.pointSets[i].order], [opt.pointSets[i].visible], [opt.pointSets[i].type], [opt.pointSets[i].lineColor], [opt.pointSets[i].lineWidth], [opt.pointSets[i].fillColor], [opt.pointSets[i].size], [opt.pointSets[i].iconSrc], [opt.pointSets[i].iconSize], [opt.pointSets[i].iconAnchor], [opt.pointSets[i].popupAnchor], [opt.pointSets[i].tooltipAnchor], [opt.pointSets[i].points], [opt.pointSets[i].points[j].latLng], [opt.pointSets[i].points[j].title], [opt.pointSets[i].points[j].msg], [opt.pointSets[i].points[j].type], [opt.pointSets[i].points[j].lineColor], [opt.pointSets[i].points[j].lineWidth], [opt.pointSets[i].points[j].fillColor], [opt.pointSets[i].points[j].size], [opt.pointSets[i].points[j].iconSrc], [opt.pointSets[i].points[j].iconSize], [opt.pointSets[i].points[j].iconAnchor], [opt.pointSets[i].points[j].popupAnchor], [opt.pointSets[i].points[j].tooltipAnchor], [opt.pointSetsClick], [opt.polylineSets], [opt.polylineSets[i].title], [opt.polylineSets[i].msg], [opt.polylineSets[i].order], [opt.polylineSets[i].visible], [opt.polylineSets[i].lineColor], [opt.polylineSets[i].lineWidth], [opt.polylineSets[i].latLngs], [opt.polylineSetsClick], [opt.polygonSets], [opt.polygonSets[i].title], [opt.polygonSets[i].msg], [opt.polygonSets[i].order], [opt.polygonSets[i].visible], [opt.polygonSets[i].lineColor], [opt.polygonSets[i].lineWidth], [opt.polygonSets[i].fillColor], [opt.polygonSets[i].latLngs], [opt.polygonSetsClick], [opt.geojsonSets], [opt.geojsonSets[i].title], [opt.geojsonSets[i].msg], [opt.geojsonSets[i].order], [opt.geojsonSets[i].visible], [opt.geojsonSets[i].lineColor], [opt.geojsonSets[i].lineWidth], [opt.geojsonSets[i].fillColor], [opt.geojsonSets[i].geojson], [opt.geojsonSetsClick], [opt.contourSets], [opt.contourSets[i].title], [opt.contourSets[i].msg], [opt.contourSets[i].legendMsg], [opt.contourSets[i].order], [opt.contourSets[i].visible], [opt.contourSets[i].points], [opt.contourSets[i].thresholds], [opt.contourSets[i].gradient], [opt.contourSets[i].getColor], [opt.contourSets[i].lineColor], [opt.contourSets[i].lineWidth], [opt.contourSets[i].fillOpacity], [opt.contourSets[i].lineColorHover], [opt.contourSets[i].lineWidthHover], [opt.contourSets[i].fillOpacityHover], [opt.contourSets[i].changeStyleWhenHover], [opt.contourSets[i].legendNumDig], [opt.contourSets[i].legendTextFormater], [opt.contourSets[i].legendTextExtra], [opt.contourSets[i].polygonClipOuter], [opt.contourSets[i].polygonsClipInner], [opt.contourSets[i].polygonsContainInner], [opt.contourSetsClick], [opt.imageSets], [opt.imageSets[i].title], [opt.imageSets[i].msg], [opt.imageSets[i].key], [opt.imageSets[i].order], [opt.imageSets[i].visible], [opt.imageSets[i].image], [opt.imageSets[i].opacity] | WMaplibreglVue2 - 使用 MapLibre GL JS 重構的地圖組件（Vue 2） 事件:loading、attrib-height |
 
 <!-- wpt:api:end -->
 
@@ -104,7 +104,7 @@ onLoading(loading) {
 
 ## 來源標示行之高度(`attrib-height` 事件)
 
-圖台右下角的來源標示行(底圖與地形的資料來源)實際高度改變時,元件送出 `attrib-height` 事件,值為高度(單位 px):折行時為多行的高,該行不出現時為 `0`,初始即不出現者不送。元件自己的面板已自動讓出該行;疊在圖台上的自有面板可依此事件讓位,不必查詢元件內部的 DOM。例如把自有面板停在左下角的縮放鈕上方:
+圖台右下角的來源標示行(底圖與地形的資料來源;改用[底部資訊列](#底部資訊列optpanelattribution)時為該列)實際高度改變時,元件送出 `attrib-height` 事件,值為高度(單位 px):折行時為多行的高,該行不出現時為 `0`,初始即不出現者不送。元件自己的面板已自動讓出該行;疊在圖台上的自有面板可依此事件讓位,不必查詢元件內部的 DOM。例如把自有面板停在左下角的縮放鈕上方:
 
 ```vue
 <template>
@@ -131,6 +131,60 @@ export default {
 ```
 
 處理函數內可直接改變其他元素的位置與尺寸,不會引起瀏覽器的 `ResizeObserver loop` 錯誤。短時間內連續改變時只送最後的高度;元件銷毀後不再送出。處理函數若使該行的高度又改變(例如改變圖台的寬度而使文字折行),會在下一次重繪後再送出改變後的高度,每次重繪最多送一次。
+
+## 底部資訊列(`opt.panelAttribution`)
+
+來源標示有兩種顯示方式,以 `opt.panelAttribution.type` 選擇:
+
+| `type` | 顯示方式 |
+| --- | --- |
+| `'strip'`(預設) | 右下角的來源標示行,全部常駐;比例尺為獨立面板 |
+| `'bar'` | 圖台底部的一列:由左而右為比例尺、底圖服務的標誌、來源文字與「圖資來源」鈕;點該鈕開啟面板,逐層列出來源 |
+
+```js
+opt: {
+    panelAttribution: {
+        type: 'bar',
+        inlineKinds: ['baseMap'], // 只有底圖的來源直接列出, 其餘列於面板; 不給則全部直接列出
+    },
+    panelBaseMaps: {
+        baseMaps: [
+            {
+                name: '底圖甲',
+                url: 'https://tile.example.com/{z}/{x}/{y}.png',
+                colorShade: 'light',
+                visible: true,
+                attribution: '&copy; <a href="https://example.com/copyright">Example</a>',
+                logo: { src: 'https://example.com/logo.png', width: 65, height: 20, href: 'https://example.com', title: 'Example' }, // 服務要求標誌者
+            },
+            {
+                name: '底圖乙',
+                url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                colorShade: 'light',
+                visible: false,
+                maxzoom: 19,
+                attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+                attributionCollapsible: false, // 服務條款不許收合者
+            },
+        ],
+    },
+}
+```
+
+- **放得下就列於列內,放不下時浮於列上**。浮動的文字顯示 `showMs`(預設 5000 毫秒,自文字真正出現在畫面上起算)後,或使用者一操作地圖,就收進「圖資來源」面板。換底圖等使來源文字改變時,重新顯示一次。
+- **`attributionCollapsible: false` 的來源一直看得到**:一律直接列出,放不下時一直浮於列上並折行。內建清單的 `OpenStreetMap` 與 `OpenTopoMap` 已設定。自給底圖清單者請依服務條款自行給定。
+- **面板列出所有未隱藏的圖層**,與底圖面板的勾選一致,包含目前縮放層級下不繪製者、服務或樣式檔自帶的來源、啟用中的地形,以及以 maplibre 方法自行加入的來源。下載失敗的樣式檔不列。
+- **來源文字只保留**文字、連結(`http:`、`https:`、`mailto:`)與 `b`、`strong`、`i`、`em`、`span`、`br`、`sup`、`sub`;這些標籤的屬性與其他標籤一律去除,連結都開新分頁。此規則只用於資訊列,`'strip'` 仍由 maplibre 處理。
+- 顏色、高度、面板尺寸與文字皆可設定,欄位見 [docs](https://yuda-lyu.github.io/w-maplibregl-vue/module-WMaplibreglVue.html)。縮放按鈕的顏色由 `opt.panelZoom` 的 `backgroundColor`、`backgroundColorHover`、`iconColor`、`iconColorHover`、`lineColor` 設定,可與資訊列配成同一色系。
+
+使用限制:
+
+- `showMs` 小於 5000 者,可能不符 OpenStreetMap 基金會的來源標示指引。
+- `opt.panelScale.position` 於 `'bar'` 無作用,比例尺固定在列的左側。
+- 底部兩角的面板只讓出資訊列本身的高度,不隨浮動文字移動。浮動文字與「圖資來源」面板會避開縮放按鈕;圖台很窄而角落另有寬面板(如圖例)時,為了仍可閱讀,會疊在該面板之上。一直浮著的來源文字高過圖台時,於框內捲動。
+- 圖台窄到放不下比例尺與標誌時,由右側裁去,「圖資來源」鈕留在列內。
+- 右下角的來源標示行於 `'bar'` 時只是隱藏,仍由 maplibre 產生;來源文字含圖片者,該圖片仍會被下載。
+- 來源要求的顯示方式依各服務條款為準,本元件不代為判斷。
 
 ## 連續調整疊加層透明度(`previewOverlayOpacity`)
 
@@ -331,6 +385,13 @@ Changes relative to 1.0.143:
 | feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
 
 ## Changes
+
+Versions later than 1.0.147 add an info bar at the bottom of the map, which can replace the source line at the bottom right (see [above](#底部資訊列optpanelattribution)). It is off by default: without `opt.panelAttribution` the map looks and behaves as before.
+
+- `opt.panelAttribution.type: 'bar'` shows the scale, the logos of the base map services, the source text and a button in one row. The button opens a panel that lists the source of every layer that is not hidden. Colors, sizes and texts can be set.
+- `baseMaps[i]` accepts `logo`, `attributionInline` and `attributionCollapsible`. They only take effect with the info bar. Changing them at run time does not reload the tiles. The built-in entries `OpenStreetMap` and `OpenTopoMap` have `attributionCollapsible: false`, because their sources must stay visible.
+- `opt.panelZoom` accepts `backgroundColor`, `backgroundColorHover`, `iconColor`, `iconColorHover` and `lineColor`.
+- With the info bar, the event `attrib-height` reports the height of the bar.
 
 Versions later than 1.0.146 add the event `attrib-height`, which reports the height of the source line at the bottom right whenever it changes (see [above](#來源標示行之高度attrib-height-事件)). The new meaning of an empty `baseMaps` array and the earlier end of `loading` are listed under [Breaking changes](#breaking-changes).
 
