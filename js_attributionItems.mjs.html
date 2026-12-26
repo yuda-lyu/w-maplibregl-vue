@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>js/attributionItems.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Modules</h3><ul><li><a href="module-CmpAttributionBar.html">CmpAttributionBar</a></li><li><a href="module-CmpPopupResizable.html">CmpPopupResizable</a></li><li><a href="module-WMaplibreglVue.html">WMaplibreglVue</a><ul class='methods'><li data-type='method'><a href="module-WMaplibreglVue.html#getCornerStyle">getCornerStyle</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#getRootEl">getRootEl</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#setOverlayOpacity">setOverlayOpacity</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#CONTOUR_AGG_SRC">CONTOUR_AGG_SRC</a></li><li><a href="global.html#GEOJSON_AGG_PTS_SRC">GEOJSON_AGG_PTS_SRC</a></li><li><a href="global.html#KEY_HOVER_MANAGER">KEY_HOVER_MANAGER</a></li><li><a href="global.html#KEY_ICON_FP">KEY_ICON_FP</a></li><li><a href="global.html#KEY_SETS_STORE">KEY_SETS_STORE</a></li><li><a href="global.html#MOVE_IDLE_WAIT_MS">MOVE_IDLE_WAIT_MS</a></li><li><a href="global.html#MOVE_STATE_MOVING">MOVE_STATE_MOVING</a></li><li><a href="global.html#MOVE_WHEEL_WAIT_MS">MOVE_WHEEL_WAIT_MS</a></li><li><a href="global.html#PAD">PAD</a></li><li><a href="global.html#POLYGON_AGG_SRC">POLYGON_AGG_SRC</a></li><li><a href="global.html#POLYLINE_AGG_SRC">POLYLINE_AGG_SRC</a></li><li><a href="global.html#addBaseMapStyles">addBaseMapStyles</a></li><li><a href="global.html#applyBaseMaps">applyBaseMaps</a></li><li><a href="global.html#applyProjection">applyProjection</a></li><li><a href="global.html#applyTerrain">applyTerrain</a></li><li><a href="global.html#applyZoomRange">applyZoomRange</a></li><li><a href="global.html#buildClassicWorkerUrl">buildClassicWorkerUrl</a></li><li><a href="global.html#buildContourLegend">buildContourLegend</a></li><li><a href="global.html#buildItemsList">buildItemsList</a></li><li><a href="global.html#buildPanelStyle">buildPanelStyle</a></li><li><a href="global.html#buildPolygonGeometry">buildPolygonGeometry</a></li><li><a href="global.html#calcFloatRange">calcFloatRange</a></li><li><a href="global.html#calcPanToCenter">calcPanToCenter</a></li><li><a href="global.html#calcPolygonCenter">calcPolygonCenter</a></li><li><a href="global.html#calcPolylineCenter">calcPolylineCenter</a></li><li><a href="global.html#calcTextRoom">calcTextRoom</a></li><li><a href="global.html#clampUnit">clampUnit</a></li><li><a href="global.html#cleanAttribution">cleanAttribution</a></li><li><a href="global.html#clearTrackedByPrefix">clearTrackedByPrefix</a></li><li><a href="global.html#computeBasicOpt">computeBasicOpt</a></li><li><a href="global.html#computeClusterOpts">computeClusterOpts</a></li><li><a href="global.html#computePanelAttribution">computePanelAttribution</a></li><li><a href="global.html#computePanelBaseMaps">computePanelBaseMaps</a></li><li><a href="global.html#computePanelCompass3d">computePanelCompass3d</a></li><li><a href="global.html#computePanelCompassRose">computePanelCompassRose</a></li><li><a href="global.html#computePanelItems">computePanelItems</a></li><li><a href="global.html#computePanelLabels">computePanelLabels</a></li><li><a href="global.html#computePanelLegends">computePanelLegends</a></li><li><a href="global.html#computePanelScale">computePanelScale</a></li><li><a href="global.html#computePanelZoom">computePanelZoom</a></li><li><a href="global.html#computeScaleBar">computeScaleBar</a></li><li><a href="global.html#computeZoomRange">computeZoomRange</a></li><li><a href="global.html#countVisible">countVisible</a></li><li><a href="global.html#createBaseMapFinder">createBaseMapFinder</a></li><li><a href="global.html#createBaseMapStyleLoader">createBaseMapStyleLoader</a></li><li><a href="global.html#createDirectionalPopup">createDirectionalPopup</a></li><li><a href="global.html#createMap">createMap</a></li><li><a href="global.html#createMoveState">createMoveState</a></li><li><a href="global.html#createReadyState">createReadyState</a></li><li><a href="global.html#defBaseMaps">defBaseMaps</a></li><li><a href="global.html#defTerrainMap">defTerrainMap</a></li><li><a href="global.html#ensureWorkerUrl">ensureWorkerUrl</a></li><li><a href="global.html#fastRingGroupToPolygons">fastRingGroupToPolygons</a></li><li><a href="global.html#findPointById">findPointById</a></li><li><a href="global.html#freezeCoordField">freezeCoordField</a></li><li><a href="global.html#getBaseMapOpacity">getBaseMapOpacity</a></li><li><a href="global.html#getBaseMapStyle">getBaseMapStyle</a></li><li><a href="global.html#getContourColor">getContourColor</a></li><li><a href="global.html#getMapObject">getMapObject</a></li><li><a href="global.html#getOptBaseMaps">getOptBaseMaps</a></li><li><a href="global.html#getSafeHref">getSafeHref</a></li><li><a href="global.html#haltBaseMapSprite">haltBaseMapSprite</a></li><li><a href="global.html#isBaseMapSpriteHalted">isBaseMapSpriteHalted</a></li><li><a href="global.html#isBaseMapsPaintOnlyDiff">isBaseMapsPaintOnlyDiff</a></li><li><a href="global.html#isBaseMapsStructuralDiff">isBaseMapsStructuralDiff</a></li><li><a href="global.html#isOptBaseMapsChanged">isOptBaseMapsChanged</a></li><li><a href="global.html#listAttributionItems">listAttributionItems</a></li><li><a href="global.html#maplibreVersion">maplibreVersion</a></li><li><a href="global.html#needBaseMapStyle">needBaseMapStyle</a></li><li><a href="global.html#needClassicWorker">needClassicWorker</a></li><li><a href="global.html#niceDistance">niceDistance</a></li><li><a href="global.html#offDelegatedListenersByLayer">offDelegatedListenersByLayer</a></li><li><a href="global.html#offLayerHover">offLayerHover</a></li><li><a href="global.html#optReader">optReader</a></li><li><a href="global.html#pointInRing">pointInRing</a></li><li><a href="global.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li><a href="global.html#ptOnSeg">ptOnSeg</a></li><li><a href="global.html#readContourNums">readContourNums</a></li><li><a href="global.html#readImageBounds">readImageBounds</a></li><li><a href="global.html#readImageOpacity">readImageOpacity</a></li><li><a href="global.html#readImageSetNums">readImageSetNums</a></li><li><a href="global.html#readLegendNumDig">readLegendNumDig</a></li><li><a href="global.html#readOverlayOpacity">readOverlayOpacity</a></li><li><a href="global.html#readPointLineWidth">readPointLineWidth</a></li><li><a href="global.html#readPopupGap">readPopupGap</a></li><li><a href="global.html#readPopupSizes">readPopupSizes</a></li><li><a href="global.html#readSetIndex">readSetIndex</a></li><li><a href="global.html#readSetNums">readSetNums</a></li><li><a href="global.html#recheckSinglePopupDir">recheckSinglePopupDir</a></li><li><a href="global.html#renderImageSets">renderImageSets</a></li><li><a href="global.html#renderPointSets">renderPointSets</a></li><li><a href="global.html#resolveFeatureById">resolveFeatureById</a></li><li><a href="global.html#ringBBox">ringBBox</a></li><li><a href="global.html#ringsHaveCrossing">ringsHaveCrossing</a></li><li><a href="global.html#setBaseMapSprite">setBaseMapSprite</a></li><li><a href="global.html#setOverlayOpacity">setOverlayOpacity</a></li><li><a href="global.html#stopBaseMapSprite">stopBaseMapSprite</a></li><li><a href="global.html#switchBaseMap">switchBaseMap</a></li><li><a href="global.html#toggleOverlayVisible">toggleOverlayVisible</a></li><li><a href="global.html#tryBuildPolygonGeometryFast">tryBuildPolygonGeometryFast</a></li><li><a href="global.html#updateBaseMapPaint">updateBaseMapPaint</a></li><li><a href="global.html#updateBaseMapsIncremental">updateBaseMapsIncremental</a></li><li><a href="global.html#updateTerrainExaggeration">updateTerrainExaggeration</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">js/attributionItems.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * attributionItems.mjs
+ * 目前顯示中各圖層之來源標示與標誌清單, 供底部資訊列(opt.panelAttribution.type 為 'bar')逐層列出(規則帳本 R24)
+ */
+import each from 'lodash-es/each.js'
+import isestr from 'wsemi/src/isestr.mjs'
+import isobj from 'wsemi/src/isobj.mjs'
+import isbol from 'wsemi/src/isbol.mjs'
+import { createBaseMapFinder } from './basemapManager.mjs'
+import { getSafeHref } from './cleanAttribution.mjs'
+import { optReader, SPEC_POSITIVE } from './numOpts.mjs'
+
+
+//清單之先後: 底圖、疊加層(上層者在前)、地形、使用端自行加入之來源
+export const ATTRIBUTION_KINDS = ['baseMap', 'overlay', 'terrain', 'other']
+
+
+//底圖條目之標誌; 無圖檔或尺寸無效者為 null
+function getLogo(bm) {
+    let rd = optReader(bm.logo)
+    let src = rd.read('src')
+    let width = rd.num('width', null, SPEC_POSITIVE, 'a number greater than 0')
+    let height = rd.num('height', null, SPEC_POSITIVE, 'a number greater than 0')
+    let title = rd.read('title')
+    if (!isestr(src) || src.trim() === '' || width === null || height === null) return null
+    return { src, width, height, href: getSafeHref(rd.read('href')), title: isestr(title) ? title : '' }
+}
+
+
+//顯示中各圖層之來源 id, 由上層而下層。只看圖層是否隱藏(與底圖面板之勾選一致), 故目前縮放層級下不繪製者仍在內
+function listShownSources(map) {
+    let ids = new Set()
+    each([...map.getLayersOrder()].reverse(), (id) => {
+        let source = (map.getLayer(id) || {}).source
+        if (isestr(source) &amp;&amp; map.getLayoutProperty(id, 'visibility') !== 'none') ids.add(source)
+    })
+    return ids
+}
+
+
+/**
+ * 取得顯示中各來源之標示與底圖服務之標誌。以地圖現有之圖層為準(只用 maplibre 之公開方法), 故服務自帶之標示(TileJSON)、樣式檔內之來源、使用端自行加入之來源皆在內,
+ * 已換掉之底圖與樣式檔尚未載入者則不在內; 圖層隱藏者不列, 沒有標示者不列, 同一底圖條目有多個來源者併為一筆
+ * @param {Object} map - MapLibre 地圖實例
+ * @param {Array} baseMaps - 底圖配置陣列
+ * @param {Array} inlineKinds - 直接列於資訊列之種類; 底圖條目另給 attributionInline 者以其為準, 不可收合者一律直接列
+ * @returns {{ items: Array, logos: Array }} items 各筆為 { kind, name, htmls, inline, collapsible }, htmls 為未清除之標示文字(相同者只列一次); logos 各筆為 { src, width, height, href, title }, 同一圖檔只列一次
+ */
+export function listAttributionItems(map, baseMaps, inlineKinds) {
+    let find = createBaseMapFinder(baseMaps)
+    let srcTerrain = (map.getTerrain() || {}).source
+    let srcIds = listShownSources(map)
+    if (isestr(srcTerrain)) srcIds.add(srcTerrain)
+
+    let items = []
+    let logos = []
+    each([...srcIds], (srcId) => {
+        let bm = find(srcId)
+        let kind = 'other'
+        if (bm) kind = isestr(bm.colorShade) ? 'baseMap' : 'overlay'
+        else if ([srcTerrain, 'terrain-src', 'terrain-hillshade-src'].includes(srcId)) kind = 'terrain' //後二者為本套件之地形與陰影(basemapManager.mjs 之 applyTerrain)
+
+        let logo = bm &amp;&amp; isobj(bm.logo) ? getLogo(bm) : null
+        if (logo &amp;&amp; !logos.some((v) => v.src === logo.src)) logos.push(logo)
+
+        //底圖明給標示者取設定值: 來源重建後, 地圖須待下一次重繪才有其標示, 期間清單不得缺該筆
+        let html = bm &amp;&amp; bm.type !== 'style' &amp;&amp; isestr(bm.attribution) ? bm.attribution : (map.getSource(srcId) || {}).attribution
+        if (!isestr(html)) return
+        //同一底圖條目、地形者各併為一筆; 使用端自行加入之來源無名稱可分辨, 標示相同者併為一筆
+        let item = items.find((v) => bm ? v.bm === bm : (v.kind === kind &amp;&amp; (kind === 'terrain' || v.htmls.includes(html))))
+        if (!item) {
+            item = { bm: bm || {}, kind, htmls: [] }
+            items.push(item)
+        }
+        if (!item.htmls.includes(html)) item.htmls.push(html)
+    })
+
+    return {
+        items: ATTRIBUTION_KINDS.flatMap((kind) => items.filter((v) => v.kind === kind)).map(({ bm, kind, htmls }) => {
+            let collapsible = bm.attributionCollapsible !== false
+            return {
+                kind,
+                name: isestr(bm.name) ? bm.name : '',
+                htmls,
+                inline: !collapsible || (isbol(bm.attributionInline) ? bm.attributionInline : inlineKinds.includes(kind)),
+                collapsible,
+            }
+        }),
+        logos,
+    }
+}
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 01:09:42 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>
