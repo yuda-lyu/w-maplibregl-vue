@@ -32,7 +32,8 @@
 //   - E2E-F14 使用端以 getMapObject().addSprite 自行加入之圖示仍在載入時, 預設底圖之樣式檔才到達、其後又改選底圖: 使用端之圖示照常出現
 //   - E2E-F15 B 之圖示檔已下載完而瀏覽器解碼中時切回 A(中止不及): 解碼完成後仍為 A 之圖示
 //   - E2E-F16 連續切換兩份後於圖示載入途中銷毀: 兩份之請求皆中止
-//   F8 至 F16 以真 HTTP 伺服器(tools/styleServer.mjs; 127.0.0.1, 埠由系統指派)供應頁面(test/fixtures/styleCache.html)與樣式檔, 不掛任何 route: 掛了 route 之情境瀏覽器停用 HTTP 快取, 測不到快取之作用
+//   - E2E-F17 圖示檔下載途中清空底圖清單、關閉最後一份可見之 style 型底圖: 該請求中止且主控台無錯誤, 使用端自行加入之圖示不受影響; 尚有其他可見者不中止; 再顯示時重新載入(R22)
+//   F8 至 F17 以真 HTTP 伺服器(tools/styleServer.mjs; 127.0.0.1, 埠由系統指派)供應頁面(test/fixtures/styleCache.html)與樣式檔, 不掛任何 route: 掛了 route 之情境瀏覽器停用 HTTP 快取, 測不到快取之作用
 //   F5、F6 之 CSP(connect-src 'self')同時擋下本測試頁之 data: 底圖圖磚(底圖僅見灰底), 故兩案只斷言 worker、點位與面板
 //
 // F2 至 F6 之 http 與 sandbox 以 context.route 於瀏覽器內供應(來源為虛擬之 127.0.0.1:8195, 不開 port、不連外); file:// 為真實檔案路徑。
@@ -582,6 +583,54 @@ describe('e2e-fileprotocol', function() {
             server.release()
             await page.waitForTimeout(300)
             assert.deepStrictEqual([warns, errs.filter((s) => !/404/.test(s))], [[], []])
+        })
+
+        it('E2E-F17 圖示檔下載途中已無可見之 style 型底圖(清空清單、關閉最後一份): 該請求中止且主控台無錯誤, 使用端之圖示不受影響; 尚有其他可見者不中止; 再顯示時重新載入', async function() {
+            //主控台之錯誤與警告; 引擎於任一圖示載入結束(含中止)時, 對等候中而沒有的圖示各警告一次(could not be loaded), 切換底圖而中止者亦同, 不計
+            let notes = []
+            page.on('console', (m) => {
+                if (['error', 'warning'].includes(m.type()) && !/404|GPU stall|GL Driver|^Image "mark" could not be loaded/.test(m.text())) notes.push(m.text())
+            })
+            for (let k of ['a', 'u']) server.hold.add(`/icon-${k}.png`)
+            putIcon('u', 'no-store')
+            await openIcons({ a: {}, b: {} }, { cache: 'no-store', overlay: 'b' })
+            await waitFor(() => hitsOf('a')[1] === 1, () => '前提: A 之圖示檔應已請求而未回應')
+            await page.evaluate((url) => window.__vm.$refs.m.getMapObject().addSprite('u', url), `${server.origin}/icon-u`)
+            await waitFor(() => hitsOf('u')[1] === 1, () => '前提: 使用端之圖示檔應已請求而未回應')
+
+            //清空清單
+            await page.evaluate(() => {
+                window.__vm.opt.panelBaseMaps.baseMaps = []
+            })
+            await waitColor(page, [240, 240, 240], '無底圖', center)
+            await waitFor(() => server.cuts.length > 0, () => 'A 之圖示檔應已中止')
+            assert.deepStrictEqual(server.cuts, ['/icon-a.png'])
+
+            //放行其餘者並給回清單
+            server.hold.clear()
+            server.release()
+            await page.evaluate(() => {
+                window.__vm.opt.panelBaseMaps.baseMaps = window.__baseMaps
+            })
+            await waitColor(page, ICON.a, '再顯示後之圖示', center)
+            assert.deepStrictEqual(await page.evaluate(() => window.__vm.$refs.m.getMapObject().listImages().sort()), ['mark', 'only-a', 'u:mark', 'u:only-u'])
+            assert.deepStrictEqual([hitsOf('a')[1], hitsOf('u')[1], server.cuts], [2, 1, ['/icon-a.png']])
+
+            //B(疊加層)之圖示檔下載途中: 關閉 A 而 B 仍可見者不中止, 再關閉 B 才中止
+            server.hold.add('/icon-b.png')
+            await click('base b')
+            await waitFor(() => hitsOf('b')[1] === 1, () => '前提: B 之圖示檔應已請求而未回應')
+            await page.evaluate(() => {
+                window.__vm.opt.panelBaseMaps.baseMaps[0].visible = false
+            })
+            await page.waitForFunction(() => window.__vm.$refs.m.panelBaseMaps.baseMaps[0].visible === false)
+            await page.waitForTimeout(500)
+            assert.deepStrictEqual(server.cuts, ['/icon-a.png'], '尚有可見者不中止')
+            await click('base b')
+            await waitFor(() => server.cuts.length === 2, () => `B 之圖示檔應已中止, 實際 ${server.cuts}`)
+            assert.deepStrictEqual(server.cuts, ['/icon-a.png', '/icon-b.png'])
+            await page.waitForTimeout(300)
+            assert.deepStrictEqual([warns, notes, errs.filter((s) => !/404/.test(s))], [[], [], []])
         })
     })
 

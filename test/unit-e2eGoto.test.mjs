@@ -40,7 +40,7 @@ const GOTO_APP_SITES = {
 }
 
 //以共用 mountHost 進場並掛載元件實例之 e2e 檔(gotoApp 與 waitBaseMapReady 由 tools/e2eMount.mjs 呼叫)
-const MOUNT_HOST_SITES = ['e2e-attribution.test.mjs', 'e2e-basemapstyle.test.mjs']
+const MOUNT_HOST_SITES = ['e2e-attribution.test.mjs', 'e2e-basemapstyle.test.mjs', 'e2e-ready.test.mjs']
 
 //自掛 route('**/*') 中止全部外部請求者(不套 routeBaseMapLocal); 測試頁自給底圖而不經首頁者
 const ABORT_ALL_SITES = ['e2e-diffpath.test.mjs', 'e2e-numopts.test.mjs']
@@ -76,7 +76,7 @@ describe('unit-e2eGoto', function() {
         assert.deepStrictEqual(hits, [], 'G1: 程式碼中不得以 networkidle 為載入條件(首頁預設範例載入遠端底圖, 取決於外網)')
     })
 
-    it('G2 首頁進場: 9 檔以共用 gotoApp(page)(其中 2 檔經 mountHost)進場且不另寫 page.goto(baseUrl; 全部 e2e 之 page.goto(baseUrl 載入條件只可為 domcontentloaded', function() {
+    it('G2 首頁進場: 10 檔以共用 gotoApp(page)(其中 3 檔經 mountHost)進場且不另寫 page.goto(baseUrl; 全部 e2e 之 page.goto(baseUrl 載入條件只可為 domcontentloaded', function() {
         for (let [f, n] of Object.entries(GOTO_APP_SITES)) {
             let code = stripComments(rd(f))
             assert.ok(/import \{[^}]*\bgotoApp\b[^}]*\} from '\.\/tools\/e2e-setup\.mjs'/.test(code), `G2: ${f} 須自 e2e-setup 匯入 gotoApp`)

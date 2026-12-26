@@ -4,7 +4,8 @@
 //   - 模板: 換成空節點(不需 DOM)
 //   - 建圖: 換成假地圖(相機方法與事件之先後同 maplibre: setZoom、jumpTo 同步發 zoomend、moveend; panTo、zoomIn 為動畫, 由 endPan 結束, 被中斷時同步補發事件)
 //   - 繪圖: 換成記錄器, 收到之資料記於 map.drawn; 點之事件與取資料函數記於 map.pointEvents, 由 clickPoint、enterPoint 觸發
-//   - 防抖: 換成手動沖刷(各型別延遲不同, 以計時器等待會慢且不穩定)
+//   - 防抖: 換成手動沖刷(各型別延遲不同, 以計時器等待會慢且不穩定); 尚未執行者之數由 countPending 取得
+//   - 下載: 全域 fetch 換成本機替身, 一律回空樣式, 網址記於 fetched(未給底圖清單者用內建清單, 其預設底圖須下載樣式檔, 不換即真的連外)
 import { createRequire } from 'module'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import { loadWithStubs, removeTmp } from './loadWithStubs.mjs'
@@ -18,6 +19,7 @@ function createFakeMap(opt) {
     let o = opt || {}
     let st = { zoom: o.zoom ?? 6, center: [...(o.center || [23.5, 121.1])], min: o.minZoom ?? 0, max: o.maxZoom ?? 22, pan: null, calls: [] }
     let clamp = (z) => Math.min(Math.max(z, st.min), st.max)
+    st.zoom = clamp(st.zoom) //同 maplibre: 建圖時即夾入範圍
     let fire = (t, e) => [...(hs[t] || [])].forEach((f) => f(e || {}))
     let stop = () => {
         if (!st.pan) return
@@ -100,18 +102,18 @@ function createFakeMap(opt) {
  * 載入元件並回傳掛載工具
  *
  * @param {String} nameTmp 輸入暫存夾名稱字串(同測試檔名)
- * @returns {Promise} 回傳Promise，resolve回傳物件，含Vue、TYPES、errors、mount、setOpt、settle、clickPoint、enterPoint、read、cleanup
+ * @returns {Promise} 回傳Promise，resolve回傳物件，含Vue、TYPES、errors、fetched、maps、winListeners、countPending、mount、setOpt、settle、clickPoint、enterPoint、read、cleanup
  */
 export async function loadMountOpt(nameTmp) {
-    let box = globalThis[`__mountOpt_${nameTmp}`] = { dbc: new Map(), createFakeMap }
+    let box = globalThis[`__mountOpt_${nameTmp}`] = { dbc: new Map(), maps: [], createFakeMap }
     let g = `globalThis['__mountOpt_${nameTmp}']`
     let C = (await loadWithStubs('src/components/WMaplibreglVue.vue', {
         './CmpPopupResizable.vue': 'export default {}',
         'maplibre-gl/dist/maplibre-gl.css': null,
-        'wsemi/src/debounce.mjs': `export default () => { let run = (f) => { ${g}.dbc.set(run, f) }; return run }`,
-        '../js/mapCore.mjs': `export const createMap = (el, opt) => ${g}.createFakeMap(opt); export const applyProjection = () => {}; export const applyZoomRange = (m, b) => m.applyRange(b)`,
+        'wsemi/src/debounce.mjs': `export default () => { let run = (f) => { ${g}.dbc.set(run, f) }; run.cancel = () => { ${g}.dbc.delete(run) }; return run }`,
+        '../js/mapCore.mjs': `export const createMap = (el, opt) => { let m = ${g}.createFakeMap(opt); ${g}.maps.push(m); return m }; export const applyProjection = () => {}; export const applyZoomRange = (m, b) => m.applyRange(b)`,
         '../js/basemapManager.mjs': ['applyBaseMaps', 'addBaseMapStyles', 'applyTerrain', 'updateTerrainExaggeration', 'switchBaseMap', 'toggleOverlayVisible', 'setOverlayOpacity', 'previewOverlayOpacity', 'getBaseMapOpacity', 'updateBaseMapPaint', 'isBaseMapsPaintOnlyDiff', 'isBaseMapsStructuralDiff', 'updateBaseMapsIncremental'].map((k) => `export const ${k} = () => {}`).join('\n'),
-        '../js/layerRenderers.mjs': RENDERS.map((k, i) => `export const ${k} = (m, sets, ...a) => { m.drawn.${TYPES[i]} = sets${k === 'renderPointSets' ? '; m.pointEvents = a[2]' : ''} }`).join('\n'),
+        '../js/layerRenderers.mjs': RENDERS.map((k, i) => `export const ${k} = (m, sets, ...a) => { if (!m) return; m.drawn.${TYPES[i]} = sets${k === 'renderPointSets' ? '; m.pointEvents = a[2]' : ''} }`).join('\n'),
     }, nameTmp)).default
 
     //記錄設定處理之次數
@@ -129,8 +131,14 @@ export async function loadMountOpt(nameTmp) {
     let errorHandler = Vue.config.errorHandler
     Vue.config.errorHandler = (err) => errors.push(err.message)
 
-    let g0 = { window: globalThis.window, ResizeObserver: globalThis.ResizeObserver }
-    globalThis.window = { addEventListener() {}, removeEventListener() {}, devicePixelRatio: 1 }
+    let fetched = []
+    let g0 = { window: globalThis.window, ResizeObserver: globalThis.ResizeObserver, fetch: globalThis.fetch }
+    globalThis.fetch = async (url) => {
+        fetched.push(String(url))
+        return { ok: true, json: async () => ({ version: 8, sources: {}, layers: [] }) }
+    }
+    let winListeners = new Set() //視窗上尚未移除之監聽
+    globalThis.window = { addEventListener: (k, f) => winListeners.add(f), removeEventListener: (k, f) => winListeners.delete(f), devicePixelRatio: 1 }
     globalThis.ResizeObserver = class {
         observe() {}
 
@@ -148,9 +156,10 @@ export async function loadMountOpt(nameTmp) {
     }
 
     //opt 為 undefined 者即使用端尚未給 opt; 使用端之 opt 皆來自其 data, 故先使之可觀察
-    //load 為 false 者停在地圖載入之前
-    async function mount(opt, { load = true } = {}) {
+    //load 為 false 者停在地圖載入之前; on 為事件名稱對處理函數之物件, 於掛載前綁定(掛載當下即發之 loading 事件亦收得到)
+    async function mount(opt, { load = true, on = {} } = {}) {
         let vm = new Comp({ propsData: { opt: Vue.observable(opt) } })
+        Object.keys(on).forEach((k) => vm.$on(k, on[k]))
         vm.$mount()
         if (!load) {
             await settle()
@@ -192,5 +201,5 @@ export async function loadMountOpt(nameTmp) {
         }
     }
 
-    return { Vue, TYPES, errors, mount, setOpt, settle, clickPoint, enterPoint, read, cleanup }
+    return { Vue, TYPES, errors, fetched, maps: box.maps, winListeners, countPending: () => box.dbc.size, mount, setOpt, settle, clickPoint, enterPoint, read, cleanup }
 }

@@ -11,14 +11,17 @@
 //   S-add   補加只動該底圖自己之來源與圖層, 插在清單順序所定之位置
 //   S-asset 字型與圖示來源於 style 型底圖加入地圖時及由隱藏轉為可見時改為該份之設定, 相同者不動作; 字型於加入圖層前設定, 圖示於全部加入成功後才設定;
 //           內容無法套用者不碰圖示來源, 字型來源還原(原無者還原為沒有); 設定圖示來源前先中止本套件前一次起始而未完成之圖示載入(使用端自行起始者不碰), 不能中止時照常設定;
-//           中止不及而仍換上者, 完成時現行者已結束即以現行之來源重設(現行者未結束、樣式已換、使用端已改設來源者不重設); 元件銷毀時先中止, 其後不再重設
+//           中止不及而仍換上者, 完成時現行者已結束即以現行之來源重設(現行者未結束、樣式已換、使用端已改設來源者不重設); 元件銷毀時先中止, 其後不再重設;
+//           已無可見之 style 型底圖(隱藏、改選他型、清單清空)時亦中止, 其後再顯示該來源者重新載入
 //   S-tab   狀態與事件表(各格之處置)
+//   S-op    (R22 第 8 點)底圖之操作(面板與公開方法)以執行當下之 opt 清單為準: 清單已改而監看尚未執行者, 先以監看之處理路徑處理完再操作; 其後監看到來時不重做;
+//           寫回只寫到現行清單所由來之那一份; 每次操作只比對底圖清單, 不讀取資料圖層
 //
 // 時間以 node:test 之假時鐘推進(不真等); fetch 以替身扣住, 由測試決定何時回應。真瀏覽器之行為由 test/e2e-basemapstyle.test.mjs 驗證。
 import assert from 'assert/strict'
 import { mock } from 'node:test'
 import Vue from 'vue'
-import { createBaseMapStyleLoader, getBaseMapStyle, needBaseMapStyle, setBaseMapSprite, stopBaseMapSprite } from '../src/js/baseMapStyles.mjs'
+import { createBaseMapStyleLoader, getBaseMapStyle, needBaseMapStyle, setBaseMapSprite, stopBaseMapSprite, isBaseMapSpriteHalted } from '../src/js/baseMapStyles.mjs'
 import { applyBaseMaps, addBaseMapStyles } from '../src/js/basemapManager.mjs'
 import { loadWithStubs, removeTmp } from './tools/loadWithStubs.mjs'
 
@@ -610,7 +613,9 @@ describe('unit-baseMapStyles', function() {
                 let [l] = layers.splice(layers.findIndex((v) => v.id === id), 1)
                 layers.splice(beforeId === undefined ? layers.length : layers.findIndex((v) => v.id === beforeId), 0, l)
             },
+            sets: [], //就地改變顯隱與繪製屬性之紀錄
             setLayoutProperty: (id, k, v) => {
+                m.sets.push([id, k, v])
                 let l = m.getLayer(id)
                 l.layout = { ...l.layout, [k]: v }
             },
@@ -626,7 +631,7 @@ describe('unit-baseMapStyles', function() {
                 m.sprite = v
             },
             assets: [], //已設定之字型與圖示來源, 依先後
-            setPaintProperty: () => {},
+            setPaintProperty: (id, k, v) => m.sets.push([id, k, v]),
             setTerrain: () => {},
             getTerrain: () => null,
             on: (k, fn) => (hs[k] = [...(hs[k] || []), fn]),
@@ -651,6 +656,38 @@ describe('unit-baseMapStyles', function() {
         }
         return m
     }
+    //仿引擎之圖示載入(maplibre-gl 6.22.0 之 Style.setSprite、addSprite 與 _loadSprite; 真引擎由 e2e-fileprotocol E2E-F11、F13–F16 驗):
+    //各次獨立, 完成即換上並通知; 中止者不換而通知錯誤, 但解碼中(late)才中止者仍會換上並通知成功; 結束時一律清空欄位
+    let genSpriteMap = (m = {}) => {
+        Object.assign(m, { icons: null, loads: [], sprites: [], style: { _spriteRequest: null } })
+        let load = (url, completion) => {
+            let ctrl = new AbortController()
+            let style = m.style //其後換掉者, 引擎清空的仍是原樣式之欄位
+            style._spriteRequest = ctrl
+            m.loads.push({
+                url,
+                ctrl,
+                end: ({ late = false, fail = false } = {}) => {
+                    style._spriteRequest = null
+                    if (fail || (ctrl.signal.aborted && !late)) return completion(new Error('x'))
+                    m.icons = url
+                    completion(undefined)
+                },
+            })
+        }
+        m.style.setSprite = (url, options, completion) => {
+            m.sprites = [{ id: 'default', url }]
+            load(url, completion)
+        }
+        m.setSprite = (url) => m.style.setSprite(url, {}, () => {})
+        m.addSprite = (url) => {
+            m.sprites.push({ id: url, url })
+            load(url, () => {})
+        }
+        m.getSprite = () => m.sprites
+        return m
+    }
+    let abortedOf = (m) => m.loads.map((l) => l.ctrl.signal.aborted)
     //地圖上之底圖條目(由下而上, 同條目合併)與可見者; 以圖層 id 內之網址片段辨識
     let order = (map) => map.layers.map((l) => (/^basemap-layer-/.test(l.id) ? /(?:style_example_|tile_example_)([a-zA-Z]+\d*)/.exec(l.id)[1] : l.id)).filter((v, i, a) => v !== a[i - 1])
     let shown = (map) => [...new Set(map.layers.filter((l) => /^basemap-layer-/.test(l.id) && l.layout.visibility === 'visible').map((l) => /(?:style_example_|tile_example_)([a-zA-Z]+\d*)/.exec(l.id)[1]))]
@@ -780,39 +817,6 @@ describe('unit-baseMapStyles', function() {
             }
             assert.deepEqual([...warns, ...errors], [])
         })
-
-        //仿引擎之圖示載入(maplibre-gl 6.22.0 之 Style.setSprite、addSprite 與 _loadSprite; 真引擎由 e2e-fileprotocol E2E-F11、F13–F16 驗):
-        //各次獨立, 完成即換上並通知; 中止者不換而通知錯誤, 但解碼中(late)才中止者仍會換上並通知成功; 結束時一律清空欄位
-        let genSpriteMap = () => {
-            let m = { icons: null, loads: [], sprites: [], style: { _spriteRequest: null } }
-            let load = (url, completion) => {
-                let ctrl = new AbortController()
-                let style = m.style //其後換掉者, 引擎清空的仍是原樣式之欄位
-                style._spriteRequest = ctrl
-                m.loads.push({
-                    url,
-                    ctrl,
-                    end: ({ late = false, fail = false } = {}) => {
-                        style._spriteRequest = null
-                        if (fail || (ctrl.signal.aborted && !late)) return completion(new Error('x'))
-                        m.icons = url
-                        completion(undefined)
-                    },
-                })
-            }
-            m.style.setSprite = (url, options, completion) => {
-                m.sprites = [{ id: 'default', url }]
-                load(url, completion)
-            }
-            m.setSprite = (url) => m.style.setSprite(url, {}, () => {})
-            m.addSprite = (url) => {
-                m.sprites.push({ id: url, url })
-                load(url, () => {})
-            }
-            m.getSprite = () => m.sprites
-            return m
-        }
-        let abortedOf = (m) => m.loads.map((l) => l.ctrl.signal.aborted)
 
         it('SA5 設定圖示來源前只中止本檔前一次起始而未完成者, 使用端自行起始者不得中止; 引擎之方法或欄位不存在、形狀不符、讀取或中止時拋錯者照常設定, 不拋錯', function() {
             let m = genSpriteMap()
@@ -961,6 +965,55 @@ describe('unit-baseMapStyles', function() {
             }
             assert.throws(() => setBaseMapSprite(m, 'a'), /^Error: not done$/) //S-asset
         })
+
+        it('SA11 沒有可見之 style 型底圖時中止本檔起始而未完成者: 使用端起始者與已結束者不碰; 中止後之再顯示與較晚到達者之處置', function() {
+            let [on, off] = [[bmStyle('A', genUrl())], [bmStyle('A', genUrl(), { visible: false }), bmRaster('ra', { visible: true })]]
+            for (let list of [[], off, [bmStyle('無網址', '')]]) {
+                let m = genSpriteMap(genMap())
+                m.addSprite('own1')
+                setBaseMapSprite(m, 'a')
+                m.addSprite('own2')
+                addBaseMapStyles(m, on)
+                assert.deepEqual(abortedOf(m), [false, false, false], '有可見者不中止') //S-asset
+                addBaseMapStyles(m, list)
+                addBaseMapStyles(m, list)
+                assert.deepEqual(abortedOf(m), [false, true, false]) //S-asset
+                assert.equal(isBaseMapSpriteHalted(m, 'a'), true)
+                assert.equal(isBaseMapSpriteHalted(m, 'b'), false)
+            }
+            //已結束者
+            let m = genSpriteMap(genMap())
+            setBaseMapSprite(m, 'a')
+            m.loads[0].end()
+            addBaseMapStyles(m, [])
+            assert.deepEqual([abortedOf(m), isBaseMapSpriteHalted(m, 'a')], [[false], false]) //S-asset
+            //中止不及(解碼中)而仍換上: 圖示已在, 不須重新載入
+            m = genSpriteMap(genMap())
+            setBaseMapSprite(m, 'a')
+            addBaseMapStyles(m, [])
+            m.loads[0].end({ late: true })
+            assert.deepEqual([m.icons, isBaseMapSpriteHalted(m, 'a')], ['a', false]) //S-asset
+            //更早被取代者較晚換上: 其時沒有可見者, 不重設; 仍須於再顯示時重新載入
+            m = genSpriteMap(genMap())
+            setBaseMapSprite(m, 'b')
+            setBaseMapSprite(m, 'a')
+            addBaseMapStyles(m, [])
+            m.loads[1].end()
+            m.loads[0].end({ late: true })
+            assert.deepEqual([m.loads.length, isBaseMapSpriteHalted(m, 'a')], [2, true]) //S-asset
+            //未曾設定者、引擎沒有控制器欄位或不能中止者: 不拋錯, 照常載入完成, 不須重新載入
+            addBaseMapStyles(genSpriteMap(genMap()), [])
+            let abort = () => {
+                throw new Error('x')
+            }
+            for (let ctrl of [undefined, null, 1, { abort }]) {
+                m = genSpriteMap(genMap())
+                Object.defineProperty(m.style, '_spriteRequest', { get: () => ctrl, set: () => {} })
+                setBaseMapSprite(m, 'a')
+                addBaseMapStyles(m, [])
+                assert.equal(isBaseMapSpriteHalted(m, 'a'), false) //S-asset
+            }
+        })
     })
 
     //元件原始碼原樣執行(不掛載畫面), 只以假地圖取代建圖
@@ -996,9 +1049,9 @@ describe('unit-baseMapStyles', function() {
             Vue.config.errorHandler = undefined
             assert.deepEqual(errsVue, [], '元件執行中不得拋錯')
         })
-        //建立元件並載入地圖; 回傳父層持有之 opt 與元件
-        let open = async (panelBaseMaps) => {
-            map = genMap()
+        //建立元件並載入地圖(deco 為另加於假地圖之內容); 回傳父層持有之 opt 與元件
+        let open = async (panelBaseMaps, deco = (m) => m) => {
+            map = deco(genMap())
             globalThis.__fakeMap = map
             let opt = Vue.observable({ center: [23.5, 121], zoom: 6, ...(panelBaseMaps ? { panelBaseMaps: { terrainMap: {}, ...panelBaseMaps } } : {}) })
             let vm = new Vue({ ...C, render: () => null, mounted: () => {}, propsData: { opt } })
@@ -1407,6 +1460,247 @@ describe('unit-baseMapStyles', function() {
             }
             vm.$destroy()
             assert.deepEqual(seen, [true, true]) //S-asset
+        })
+
+        const OFFS = {
+            '切到 raster': [(vm) => vm.switchBaseMap(1), (vm) => vm.switchBaseMap(0)],
+            '由 opt 隱藏': [(vm, opt) => (opt.panelBaseMaps.baseMaps[0].visible = false), (vm, opt) => (opt.panelBaseMaps.baseMaps[0].visible = true)],
+            '清空清單': [(vm, opt) => (opt.panelBaseMaps.baseMaps = []), (vm, opt, list) => (opt.panelBaseMaps.baseMaps = list())],
+            '換成沒有 style 型者': [(vm, opt) => (opt.panelBaseMaps.baseMaps = [bmRaster('rb', { visible: true })]), (vm, opt, list) => (opt.panelBaseMaps.baseMaps = list())],
+        }
+        for (let [label, [off, on]] of Object.entries(OFFS)) {
+            it(`SC15 圖示檔下載途中${label}: 已無可見之 style 型底圖即中止, 使用端自行加入者不碰; 再顯示時重新載入, 已載入完成者不重新載入`, async function() {
+                let u = genUrl()
+                let list = () => [bmStyle('A', u), bmRaster('ra')]
+                let { vm, opt } = await open({ baseMaps: list() }, genSpriteMap)
+                await last().ok({ ...genStyle(), sprite: 'sa' })
+                map.addSprite('own')
+                assert.deepEqual([map.loads.map((l) => l.url), abortedOf(map)], [['sa', 'own'], [false, false]], '前提: 下載中')
+                off(vm, opt, list)
+                await flush()
+                assert.deepEqual(abortedOf(map), [true, false]) //S-asset
+                map.loads[0].end()
+                map.loads[1].end()
+                for (let i of [1, 2]) { //第 2 次之前已載入完成
+                    on(vm, opt, list)
+                    await flush()
+                    assert.deepEqual([map.loads.map((l) => l.url), shown(map)], [['sa', 'own', 'sa'], [tagOf(u)]], `第 ${i} 次再顯示`) //S-asset
+                    if (i === 1) map.loads[2].end()
+                    assert.equal(map.icons, 'sa')
+                    off(vm, opt, list)
+                    await flush()
+                }
+                assert.deepEqual(abortedOf(map), [true, false, false]) //S-asset
+                vm.$destroy()
+            })
+        }
+
+        it('SC16 尚有其他可見之 style 型底圖(疊加層)者不中止; 該疊加層亦關閉時才中止', async function() {
+            let [a, o] = [genUrl(), genUrl()]
+            let { vm } = await open({ baseMaps: [bmStyle('A', a), bmRaster('ra'), bmStyle('O', o, { colorShade: '', visible: false })] }, genSpriteMap)
+            await last().ok({ ...genStyle(), sprite: 'sa' })
+            map.loads[0].end()
+            vm.toggleOverlayVisible(2)
+            await last().ok({ ...genStyle(), sprite: 'so' })
+            vm.switchBaseMap(1)
+            await flush()
+            assert.deepEqual([map.loads.map((l) => l.url), abortedOf(map)[1]], [['sa', 'so'], false]) //S-asset
+            vm.toggleOverlayVisible(2)
+            assert.equal(abortedOf(map)[1], true) //S-asset
+            vm.$destroy()
+        })
+
+        describe('操作時 opt 之底圖清單已改而監看尚未執行', function() {
+            let ov = (name, ext) => bmRaster(name, { colorShade: '', visible: true, opacity: 0.8, ...ext })
+            let lists = () => [
+                [bmRaster('oa', { visible: true }), bmRaster('ob'), ov('oc'), ov('od', { visible: false })],
+                [null, bmRaster('na'), ov('nb'), bmRaster('nc', { visible: true }), 'x', ov('nd', { visible: false })], //略過非物件者後之索引為 na 0、nb 1、nc 2、nd 3
+            ]
+            let snap = (list) => JSON.parse(JSON.stringify(list))
+            let nameOf = (list) => list.filter((v) => v && v.name).map((v) => `${v.name}${v.visible ? '+' : '-'}${v.opacity ?? ''}`).join()
+            //監看到來前後對地圖之動作數
+            let nCall = () => map.calls.length + map.sets.length + map.assets.length
+            let opened = async (list) => {
+                let r = await open({ baseMaps: list })
+                map.calls = []
+                map.sets = []
+                return r
+            }
+
+            const OPS = {
+                switchBaseMap: [(vm) => vm.switchBaseMap(0), undefined, 'na+,nb+0.8,nc-,nd-0.8', ['na', 'nb']],
+                toggleOverlayVisible: [(vm) => vm.toggleOverlayVisible(3), undefined, 'na-,nb+0.8,nc+,nd+0.8', ['nc', 'nb', 'nd']],
+                setOverlayOpacity: [(vm) => vm.setOverlayOpacity(1, 0.35), true, 'na-,nb+0.35,nc+,nd-0.8', ['nc', 'nb']],
+                previewOverlayOpacity: [(vm) => vm.previewOverlayOpacity('nb', 0.35), true, 'na-,nb+0.8,nc+,nd-0.8', ['nc', 'nb']],
+                reloadBaseMapStyle: [(vm) => vm.reloadBaseMapStyle(0), undefined, 'na-,nb+0.8,nc+,nd-0.8', ['nc', 'nb']],
+            }
+            for (let [k, [run, want, names, onMap]] of Object.entries(OPS)) {
+                it(`SP1 ${k}: 同一輪換清單後操作, 作用於新清單而舊清單不變; 監看到來時不再動地圖`, async function() {
+                    let [a, b] = lists()
+                    let { vm, opt } = await opened(a)
+                    let a0 = snap(a)
+                    opt.panelBaseMaps.baseMaps = b
+                    assert.equal(run(vm), want)
+                    assert.deepEqual([nameOf(b), nameOf(vm.panelBaseMaps.baseMaps)], [names, names]) //S-op
+                    assert.deepEqual([snap(a), shown(map)], [a0, onMap]) //S-op: 舊清單不被改寫
+                    let paint = map.sets.filter((v) => v[1] === 'raster-opacity').map((v) => v[2])
+                    assert.deepEqual(paint, /Opacity/.test(k) ? [0.35] : []) //S-op
+                    assert.equal(map.calls.filter((c) => c[0] === 'addSource').length, 4, '前提: 新清單已套用')
+                    let n = nCall()
+                    await flush()
+                    assert.deepEqual([nCall() - n, nameOf(b), shown(map)], [0, names, onMap]) //S-op: 不重做
+                    vm.$destroy()
+                })
+            }
+
+            it('SP2 換成內容相同之另一份清單後操作: 寫回新的一份, 監看到來時不還原也不再動地圖', async function() {
+                let { vm, opt } = await opened(lists()[0])
+                let a = opt.panelBaseMaps.baseMaps
+                let [a0, b] = [snap(a), snap(a)]
+                opt.panelBaseMaps.baseMaps = b
+                vm.switchBaseMap(1)
+                vm.setOverlayOpacity(2, 0.4)
+                let n = nCall()
+                await flush()
+                assert.deepEqual([nameOf(b), snap(a), shown(map)], ['oa-,ob+,oc+0.4,od-0.8', a0, ['ob', 'oc']]) //S-op
+                assert.deepEqual([nCall() - n, map.calls], [0, []]) //S-op: 不重建
+                vm.$destroy()
+            })
+
+            it('SP3 就地改動清單(改欄位、刪除、調換順序)後操作: 依改後之內容與索引', async function() {
+                let { vm, opt } = await opened(lists()[0])
+                let list = opt.panelBaseMaps.baseMaps
+                vm.$set(list[3], 'visible', true)
+                vm.toggleOverlayVisible(3)
+                assert.equal(nameOf(list), 'oa+,ob-,oc+0.8,od-0.8') //S-op: 先改為可見, 再切換為隱藏
+                list.splice(1, 1)
+                vm.setOverlayOpacity(1, 0.3)
+                assert.equal(nameOf(list), 'oa+,oc+0.3,od-0.8') //S-op
+                list.reverse()
+                vm.toggleOverlayVisible(0)
+                assert.equal(nameOf(list), 'od+0.8,oc+0.3,oa+') //S-op
+                let n = nCall()
+                await flush()
+                assert.deepEqual([nCall() - n, nameOf(vm.panelBaseMaps.baseMaps), shown(map)], [0, nameOf(list), ['oa', 'od', 'oc']]) //S-op
+                vm.$destroy()
+            })
+
+            it('SP4 處理後索引超出範圍、型別不合、清單改為空或不再給: 依各方法既有之無效處置, 不拋錯; 不再給者沿用現行清單而不寫回', async function() {
+                let { vm, opt } = await opened(lists()[0])
+                opt.panelBaseMaps.baseMaps = [bmRaster('na', { visible: true }), bmStyle('樣式', genUrl(), { colorShade: '', visible: false })]
+                let list = opt.panelBaseMaps.baseMaps
+                let l0 = snap(list)
+                assert.deepEqual([vm.setOverlayOpacity(3, 0.3), vm.setOverlayOpacity(1, 0.3), vm.toggleOverlayVisible(3)], [false, false, undefined])
+                assert.deepEqual([snap(list), nameOf(vm.panelBaseMaps.baseMaps)], [l0, 'na+,樣式-']) //S-op
+                vm.switchBaseMap(3)
+                assert.equal(nameOf(list), 'na-,樣式-') //查無者全部底圖隱藏
+                opt.panelBaseMaps.baseMaps = []
+                assert.deepEqual([vm.setOverlayOpacity(0, 0.3), vm.toggleOverlayVisible(0), vm.switchBaseMap(0), vm.previewOverlayOpacity('na', 0.3)], [false, undefined, undefined, false])
+                assert.deepEqual([vm.panelBaseMaps.baseMaps, shown(map)], [[], []])
+                let b = [bmRaster('ba', { visible: true }), ov('bb')]
+                opt.panelBaseMaps.baseMaps = b
+                await flush()
+                let b0 = snap(b)
+                opt.panelBaseMaps = { terrainMap: {} }
+                vm.toggleOverlayVisible(1)
+                assert.deepEqual([nameOf(vm.panelBaseMaps.baseMaps), snap(b), opt.panelBaseMaps], ['ba+,bb-0.8', b0, { terrainMap: {} }]) //S-op
+                let n = nCall()
+                await flush()
+                assert.deepEqual([nCall() - n, nameOf(vm.panelBaseMaps.baseMaps), shown(map)], [0, 'ba+,bb-0.8', ['ba']])
+                vm.$destroy()
+            })
+
+            it('SP5 拖曳滑桿(預覽, 放開時提交)期間換清單: 圖層回到新清單之值, 其後之預覽與提交作用於新清單, 舊清單不變', async function() {
+                for (let same of [true, false]) { //與提交同一輪, 或於兩次預覽之間
+                    let [a, b] = [[bmRaster('oa', { visible: true }), ov('ob')], [ov('nx'), bmRaster('oa', { visible: true }), ov('ob', { opacity: 0.6 })]]
+                    let { vm, opt } = await opened(a)
+                    let a0 = snap(a)
+                    let optsOf = () => map.sets.splice(0).map((v) => [/tile_example_(\w\w)/.exec(v[0])[1], v[2]])
+                    assert.equal(vm.previewOverlayOpacity('ob', 0.5), true)
+                    assert.deepEqual([optsOf(), snap(a)], [[['ob', 0.5]], a0], '前提: 只預覽')
+                    opt.panelBaseMaps.baseMaps = b
+                    if (!same) {
+                        await flush()
+                        assert.equal(map.layers.find((l) => /ob/.test(l.id)).paint['raster-opacity'], 0.6) //J-prev: 回到已提交值
+                        assert.equal(vm.previewOverlayOpacity('ob', 0.4), true)
+                        assert.deepEqual([optsOf(), nameOf(b)], [[['ob', 0.4]], 'nx+0.8,oa+,ob+0.6'])
+                    }
+                    assert.equal(vm.setOverlayOpacity(2, 0.3), true)
+                    assert.deepEqual([optsOf(), nameOf(b), snap(a)], [[['ob', 0.3]], 'nx+0.8,oa+,ob+0.3', a0], `同一輪 ${same}`) //S-op
+                    let n = nCall()
+                    await flush()
+                    assert.equal(nCall() - n, 0) //S-op
+                    vm.$destroy()
+                }
+            })
+
+            it('SP6 使用端清單之取得只認 panelBaseMaps 之自有鍵 baseMaps 且為陣列: 繼承者不採用也不寫回, 空陣列不寫回', async function() {
+                let own = Object.create({ baseMaps: [bmRaster('px', { visible: true }), bmRaster('py')] })
+                own.terrainMap = {}
+                map = genMap()
+                globalThis.__fakeMap = map
+                let opt = { center: [23.5, 121], zoom: 6, panelBaseMaps: own }
+                let vm = new Vue({ ...C, render: () => null, mounted: () => {}, propsData: { opt } })
+                vm.initMap()
+                map.fire('load')
+                let p0 = snap(own.baseMaps)
+                assert.ok(!nameOf(vm.panelBaseMaps.baseMaps).includes('px'), '前提: 內部為內建清單')
+                vm.switchBaseMap(1)
+                vm.toggleOverlayVisible(0)
+                assert.deepEqual([snap(own.baseMaps), Object.keys(own)], [p0, ['terrainMap']]) //S-op
+                vm.$destroy()
+            })
+
+            it('SP7 沒有待處理者: 操作不重跑清單之處理; 不論有無待處理皆不讀取資料圖層; 條目未給 visible 者不補寫該欄位', async function() {
+                let list = [bmRaster('oa', { visible: true }), bmRaster('ob'), ov('oc', { visible: undefined }), ov('od')]
+                delete list[2].visible
+                let { vm, opt } = await opened(list)
+                let nRead = 0
+                vm.$set(opt, 'pointSets', [Object.defineProperty({ points: [] }, 'title', { enumerable: true, configurable: true, get: () => `${nRead++}` })])
+                await flush()
+                let n = 0
+                let fun = vm.processPanelBaseMaps
+                vm.processPanelBaseMaps = () => {
+                    n++
+                    fun()
+                }
+                let ops = () => {
+                    vm.switchBaseMap(1)
+                    vm.setOverlayOpacity(3, 0.3)
+                    vm.previewOverlayOpacity('od', 0.4)
+                    vm.toggleOverlayVisible(3)
+                    vm.reloadBaseMapStyle(1)
+                }
+                nRead = 0
+                ops()
+                assert.deepEqual([n, nRead], [0, 0]) //S-op
+                assert.ok(!('visible' in list[2]))
+                let k = nCall()
+                await flush()
+                assert.equal(nCall() - k, 0) //S-op
+                n = 0
+                nRead = 0
+                opt.panelBaseMaps.baseMaps = lists()[0]
+                ops()
+                assert.deepEqual([n, nRead], [1, 0]) //S-op: 只處理一次
+                vm.$destroy()
+            })
+
+            it('SP8 操作途中(地圖同步發出之事件)使用端又換清單: 顯隱寫回操作所用之那一份, 新清單由其後之監看套用', async function() {
+                let [a, b] = [[bmRaster('oa', { visible: true }), bmRaster('ob')], [bmRaster('na', { visible: true }), bmRaster('nb')]]
+                let { vm, opt } = await opened(a)
+                let fun = map.setLayoutProperty
+                map.setLayoutProperty = (...args) => {
+                    fun(...args)
+                    opt.panelBaseMaps.baseMaps = b
+                }
+                vm.switchBaseMap(1)
+                map.setLayoutProperty = fun
+                assert.deepEqual([nameOf(a), nameOf(b)], ['oa-,ob+', 'na+,nb-']) //S-op
+                await flush()
+                assert.deepEqual([nameOf(b), shown(map)], ['na+,nb-', ['na']]) //S-op
+                vm.$destroy()
+            })
         })
     })
 })

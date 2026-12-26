@@ -67,7 +67,7 @@
                 <div
                     class="clsPanel"
                     :style="{ order: getPanelOrder('panelBaseMaps', corner), background: panelBackgroundColor }"
-                    v-if="panelBaseMaps.show && panelBaseMaps.position===corner"
+                    v-if="panelBaseMaps.show && panelBaseMaps.baseMaps.length>0 && panelBaseMaps.position===corner"
                 >
 
                     <div
@@ -405,9 +405,10 @@ import defTerrainMap from '../js/defTerrainMap.mjs'
 import uiRes from '../uiRes.mjs'
 import { createMap, applyProjection as _applyProjection, applyZoomRange } from '../js/mapCore.mjs'
 import { createMoveState, MOVE_STATE_MOVING } from '../js/moveState.mjs'
+import { createReadyState } from '../js/readyState.mjs'
 import { createBaseMapStyleLoader, stopBaseMapSprite } from '../js/baseMapStyles.mjs'
 import { applyBaseMaps, addBaseMapStyles, applyTerrain, updateTerrainExaggeration, switchBaseMap as _switchBaseMap, toggleOverlayVisible as _toggleOverlayVisible, setOverlayOpacity as _setOverlayOpacity, previewOverlayOpacity as _previewOverlayOpacity, getBaseMapOpacity, updateBaseMapPaint, isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff, updateBaseMapsIncremental } from '../js/basemapManager.mjs'
-import { computeBasicOpt, computePanelBaseMaps, computePanelCompassRose, computePanelCompass3d, computePanelLabels, computePanelItems, computePanelZoom, computePanelScale, computePanelLegends, computeClusterOpts } from '../js/configProcessor.mjs'
+import { computeBasicOpt, isOptBaseMapsChanged, computePanelBaseMaps, computePanelCompassRose, computePanelCompass3d, computePanelLabels, computePanelItems, computePanelZoom, computePanelScale, computePanelLegends, computeClusterOpts } from '../js/configProcessor.mjs'
 import { computeScaleBar } from '../js/scaleBar.mjs'
 import { clearTrackedByPrefix, buildItemsList, countVisible } from '../js/layerVisibility.mjs'
 import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage } from '../js/popupManager.mjs'
@@ -458,6 +459,12 @@ function freezeCoordField(v) {
     return v //數值/字串/函數等原生值不處理
 }
 
+//移除元件之地圖; 引擎移除時只中止其欄位現有之圖示檔下載, 連續切換後欄位已清空, 故先行中止
+function removeMap(vo) {
+    stopBaseMapSprite(vo.map)
+    vo.map.remove()
+    vo.map = null
+}
 
 /**
  * WMaplibreglVue2 - 使用 MapLibre GL JS 重構的地圖組件（Vue 2）
@@ -472,7 +479,7 @@ function freezeCoordField(v) {
  *   - 'moving'：移動中。初次載入完成（首次 idle）前亦為此值；其後自 maplibre 的 movestart 起至 idle 止，涵蓋 panTo/centerTo、easeTo、flyTo、jumpTo、zoomTo、縮放按鈕、滾輪縮放、拖曳、羅盤、容器尺寸改變(resize)與投影切換（opt.projection 變更、自動投影於層級8的切換、使用端經 getMapObject().setProjection 切換；投影切換可無相機移動，以 maplibre 的 projectiontransition 標記）；相機停止後仍等圖磚載入與繪製完成才轉為 idle，故此時 map.isMoving() 已為 false 而值仍可為 moving；靜止時收到滾輪事件即轉為 moving（搶在 movestart 之前，maplibre 滾輪縮放自首個 wheel 事件到 movestart 約有 40~80ms）；相機已停、仍在等 idle 時收到滾輪事件則維持 moving，該滾輪之 movestart 前之 idle 不採計，不會先轉 idle 再轉 moving（滾輪恰在前一次移動之最後數十毫秒內、isMoving() 仍為 true 時到達者除外）。容器尺寸改變由 maplibre 內建 trackResize 單一來源處理，一次尺寸改變只發一組 movestart/resize/moveend；state 為 Vue 響應式屬性（微任務更新），moving → idle 若於同一 JS 任務內完成（如 resize 後同步重繪即達 idle）則被 Vue 合併，屬性不曾顯示 moving（此時地圖已靜止，維持 idle 即為真），使用端請等待 idle，不要等待 moving 出現。
  *   - 'idle'：靜止。maplibre 的 idle 事件（相機不在移動，且目前請求之圖磚皆已載入、繪製完成）。此時 map.isMoving() 為 false 且 map.loaded() 為 true，畫面與中心、層級不再改變。
  *   - 逾時後備：相機停止 3000ms 後仍未收到 idle（圖磚逾時未載完、繪製被暫停等）仍落定為 idle；滾輪事件後 600ms 內地圖未開始移動（如層級已達上下限；其間再到之滾輪相隔逾約 400ms 者才重新起算，較密之連續滾動於停止後隨 idle 落定）亦落定為 idle，但滾輪到達時仍在等 idle 而其後也還沒收到者，照原本之等待繼續；逾時當下地圖仍在移動（長動畫、持續手勢）則續等。
- *   - 只新增屬性，不改變既有外觀、行為與動畫；與 loading 屬性並存（loading 為 true 時才有該屬性，載入完成後移除）。
+ *   - 只新增屬性，不改變既有外觀、行為與動畫；與 loading 屬性並存（loading 為 true 時才有該屬性，載入結束後移除，結束時點見下方 loading 事件）；state 於地圖 load 之後轉為 idle 當下 loading 已移除，反向不成立（持續移動者 loading 先結束而 state 仍為 moving）。
  *
  * 公開方法 previewOverlayOpacity(name, val)（連續調整疊加層透明度，如拖曳滑桿；詳見 README）：以名稱定位疊加層，只改地圖上該圖層之繪製屬性，不回寫 opt、不改元件內部 baseMaps、不重繪面板，可逐幀呼叫，回傳 true 表已套用、false 表未套用（不拋錯）；放開時以 setOverlayOpacity(idx, val) 或更新 opt.panelBaseMaps.baseMaps[i].opacity 提交。
  *
@@ -512,7 +519,7 @@ function freezeCoordField(v) {
  * @vue-prop {Array} [opt.clusterPointsLevelTextSizes=[12,12,12]] 輸入點叢集各級的計數文字大小陣列，單位px，預設[12,12,12]
  * @vue-prop {Array} [opt.clusterPointsLevelTextColors=['#fff','#fff','#fff']] 輸入點叢集各級的計數文字顏色陣列，預設['#fff','#fff','#fff']
  * @vue-prop {Boolean} [opt.panelBaseMaps.show=true] 輸入是否顯示底圖選擇區布林值，預設true
- * @vue-prop {Array} [opt.panelBaseMaps.baseMaps=詳見程式碼] 輸入底圖選擇清單陣列，各元素為底圖設定物件(欄位見下)，預設值詳見程式碼的defBaseMaps(免金鑰之公開服務，預設顯示OpenFreeMap(淺灰)；需權杖之服務由使用端自行申請並給網址)
+ * @vue-prop {Array} [opt.panelBaseMaps.baseMaps=詳見程式碼] 輸入底圖選擇清單陣列，各元素為底圖設定物件(欄位見下)，預設值詳見程式碼的defBaseMaps(免金鑰之公開服務，預設顯示OpenFreeMap(淺灰)；需權杖之服務由使用端自行申請並給網址)。給陣列即照用：空陣列為無底圖，只有地圖底色，不顯示底圖面板，不請求任何底圖資源，執行期可給空陣列移除底圖，再給非空陣列恢復；未給或非陣列視為未給，首次用預設清單，其後沿用現行清單(現行為空清單者維持無底圖)；非物件之元素略過，面板與公開方法之索引以略過後之清單為準；面板操作與公開方法皆以執行當下之清單為準，同一輪內先改清單再呼叫者亦然。空陣列不影響地形，完全不對外連線須另給terrainMap為{}
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].name=詳見程式碼] 輸入第i個底圖的名稱字串，供面板清單顯示
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].url=詳見程式碼] 輸入第i個底圖的連結字串，依type而異：raster為圖磚網址樣板，支援{s}(子網域a/b/c)、{z}/{x}/{y}、//(自動補https)，maplibre原生之{quadkey}、{bbox-epsg-3857}等佔位符原樣支援；wms為服務端點(自動附加GetMap參數)；vector為TileJSON網址(支援//自動補https，不支援圖磚樣板與{s})；style為MapLibre style JSON網址。url非有效字串之條目會被略過(console.warn)且不影響其他條目
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].type=raster] 輸入第i個底圖的來源類型字串，省略代表raster圖磚，可為'wms'、'vector'、'style'(url指向完整MapLibre style JSON，於該底圖首次顯示時才下載，整組sources/layers注入現有地圖，glyphs/sprite為全圖台單例，由最後變為可見者決定；下載失敗、單次下載滿30秒未完成或內容無法套用時console.warn一則，並於3、10、30秒後各自動重新下載一次，其後再次點選該底圖或變更底圖清單之結構〔增刪條目或改網址等欄位〕時重新下載)，預設raster
@@ -671,6 +678,8 @@ function freezeCoordField(v) {
  * @vue-prop {Boolean} [opt.imageSets[i].visible=false] 輸入是否顯示第i個影像集合布林值，預設false
  * @vue-prop {Object} [opt.imageSets[i].image={}] 輸入第i個影像集合的影像來源物件，含url(影像連結字串)與lngMin/lngMax/latMin/latMax(四至經緯度，有效數字或數字字串，皆為必要值：任一缺漏或無效即略過該影像並console.warn，不影響其他影像)，預設{}。四至以實際數值判定東西南北(較大緯度即為北邊)，不依欄位命名方向，故latMin填北緯之像素列慣例亦可正確貼合不致上下顛倒
  * @vue-prop {Number} [opt.imageSets[i].opacity=1] 輸入第i個影像集合的透明度數字，範圍0~1，超出範圍將夾限，非有效數字(含NaN、±Infinity)視為未給，預設1
+ * @vue-event {Boolean} loading - 載入階段開始時送出true、結束時送出false，各一次，根節點之loading屬性同步出現與移除，面板於結束後才顯示。地圖load之後，maplibre首次idle事件、state轉為idle、滿3秒(仍在移動亦然)，任一先到即結束，故結束時圖磚未必已載完，要等圖磚載完者請用maplibre之idle事件。事件送出時根節點屬性與面板尚未重繪，要讀畫面者請等下一次更新($nextTick)；處理函數內可銷毀元件
+ * @vue-event {Number} attrib-height - 右下角來源標示行之實際高度改變時送出，值為高度(px)，折行時為多行之高，該行不出現時為0(初始即不出現者不送)，供疊在圖台上之自有面板讓位；處理函數內可直接改變其他元素之位置與尺寸，使該行之高度又改變者，於下一次重繪後再送出改變後之高度，每次重繪最多送一次
  */
 export default {
     components: {
@@ -792,20 +801,23 @@ export default {
             activePointTooltip: {},
             activePointSetTooltip: {},
 
-            baseMapsDataTemp: [],
+            baseMapsDataTemp: null, //上次套用之底圖清單, null 為尚未套用過
             prevClusterKey: '',
         }
     },
     mounted() {
         let vo = this
         vo.initMap()
+        if (vo.destroyed) return //建圖過程中已銷毀(R16)
         window.addEventListener('resize', vo.onWindowResize)
         each(dataWatchs, (name, k) => {
             vo.wats.push(vo.$watch(`opt.${k}`, () => {
                 vo.dataTick++; vo[name]()
             }, { deep: true }))
+            if (vo.destroyed) return false //深層監看建立時即讀取 opt, 使用端之存取器於此執行
             vo[name]()
         })
+        if (vo.destroyed) return
         //Vue 觀察不到之設定變更(如未宣告而直接賦值之 opt.zoom)隨資料變更一併生效: 令設定之監看於同一輪再執行一次。
         //須建於上列監看之後: 同一輪內依建立順序執行, 多個資料鍵同時觸發(如 $set 新鍵、opt 整個換新)時只重跑一次
         vo.wats.push(vo.$watch('dataTick', () => {
@@ -813,23 +825,29 @@ export default {
         }))
     },
     beforeDestroy() {
+        this.destroyed = true //非響應式: 供同步執行使用端程式之處, 於其後判斷元件是否已被銷毀(R16)
         window.removeEventListener('resize', this.onWindowResize)
         each(this.wats, (w) => {
             w()
         })
+        each(this.$data, (v, k) => {
+            if (k.indexOf('dbc') === 0) v.cancel() //去抖動而尚未執行者
+        })
         if (this.moveState) {
             this.moveState.dispose(); this.moveState = null
+        }
+        if (this.readyState) {
+            this.readyState.dispose(); this.readyState = null
         }
         if (this.attribObserver) {
             this.attribObserver.disconnect(); this.attribObserver = null
         }
+        clearTimeout(this.attribTimer)
+        if (this.attribFrame) cancelAnimationFrame(this.attribFrame)
         if (this.styleLoader) {
             this.styleLoader.dispose(); this.styleLoader = null
         }
-        if (this.map) {
-            stopBaseMapSprite(this.map) //引擎銷毀時只中止其欄位現有者, 連續切換後欄位已清空
-            this.map.remove(); this.map = null
-        }
+        if (this.map && !this.applying) removeMap(this)
     },
     created() {
         let vo = this
@@ -894,22 +912,32 @@ export default {
 
         // ===== 初始化 =====
 
+        //使用端之程式於下列各處同步執行, 其內可能銷毀元件, 故其後須以 destroyed 判斷, 已銷毀者即停止(R16):
+        //loading 事件之處理函數、opt 之存取器、寫回 opt 時使用端之 sync 監看、地圖事件之監聽、等值線之 getColor 等函數
         initMap() {
             let vo = this
             vo.loading = true
             vo.$emit('loading', true)
+            if (vo.destroyed) return
             let map = createMap(vo.$refs.panel, vo.opt)
             Object.defineProperty(map, '__v_skip', { value: true, enumerable: false, configurable: true, writable: true }) //同 Vue 2.7 之 markRaw(屬性描述亦同, 使用端仍可再呼叫 markRaw): 不使 Vue 走訪並觀察地圖內部(拖曳每幀新增之物件亦然)
             vo.map = map
+            if (vo.destroyed) return removeMap(vo) //建圖時讀取 opt(使用端之存取器)之途中已銷毀
             //畫布解析度所依之 devicePixelRatio: map 每次 resize 皆以當下值重算畫布, 於 resize 事件記下(非響應式實例屬性), 供 onWindowResize 判斷 devicePixelRatio 是否已變(R16-6)
             vo.dprApplied = window.devicePixelRatio
             vo.map.on('resize', () => {
                 vo.dprApplied = window.devicePixelRatio
             })
             vo.watchAttribution()
+            //載入階段之結束(根節點 loading 屬性與 loading 事件, R16): 自 load 起算, 見 readyState.mjs
+            vo.readyState = createReadyState(vo.map, () => {
+                vo.loading = false
+                vo.$emit('loading', false)
+            })
             //圖台移動狀態追蹤(根節點 state 屬性, R16): 須早於下方 load/projectiontransition 處理器註冊(追蹤器的 load 計時、投影遷移標記先於元件自身處理)
             vo.moveState = createMoveState(vo.map, (s) => {
                 vo.state = s
+                vo.readyState.changeState(s)
             })
             vo.state = vo.moveState.getState() //初值以追蹤器為準(moving)
             //style 型底圖之樣式檔下載(首次要顯示時才下載, R22); 某一份取得後即加入地圖, 不等其他底圖; 回傳內容無法套用之網址, 由下載器重新下載
@@ -922,29 +950,37 @@ export default {
             //與地圖一致者(含未給 opt.zoom 而預設 6 落在範圍內)不回寫, 不替使用端新增鍵; 不一致卻不回寫, 日後第一次無關之 opt 變更會以過期值 setZoom 而中斷使用者手勢
             let b0 = computeBasicOpt(vo.opt)
             if (Math.abs(b0.zoom - vo.currentZoom) > 1e-9) vo.opt.zoom = vo.currentZoom
+            if (vo.destroyed) return
             vo.zoomWarnKey = vo.getZoomWarnKey(b0) //minZoom 被忽略之警告已由 createMap 於建圖時發出一次
 
-            vo.map.on('load', () => {
-                vo.mapLoaded = true
-                vo.applyProjection()
-                vo.applyBaseMaps()
-                vo.applyTerrain()
-                vo.ensureDataProcessed()
-                vo.applyAllDataLayers()
-                vo.map.once('idle', () => {
-                    vo.loading = false
-                    vo.$emit('loading', false)
-                })
+            //同一次地圖操作接連發出數個事件, 前一個之處理即可能使元件銷毀, 而地圖仍會呼叫其餘事件之監聽
+            let on = (name, fun) => vo.map.on(name, (e) => {
+                if (!vo.destroyed) fun(e)
             })
-            vo.map.on('mousemove', (e) => {
+            on('load', () => {
+                vo.mapLoaded = true
+                vo.readyState.start() //須先於下列處理: 其中拋錯時載入階段仍會結束
+                vo.applying = true //非響應式: 某一步途中(如地圖之 dataloading 事件)銷毀者, 該步仍會對地圖加來源與圖層, 故地圖待其結束後才移除
+                try {
+                    each(['applyProjection', 'applyBaseMaps', 'applyTerrain', 'ensureDataProcessed', 'applyAllDataLayers'], (name) => {
+                        vo[name]()
+                        return !vo.destroyed
+                    })
+                }
+                finally {
+                    vo.applying = false
+                    if (vo.destroyed) removeMap(vo)
+                }
+            })
+            on('mousemove', (e) => {
                 vo.showLoc = { lat: dig(e.lngLat.lat, 7), lng: dig(e.lngLat.lng, 7) }
             })
-            vo.map.on('zoomend', () => {
+            on('zoomend', () => {
                 let z = vo.map.getZoom(); vo.currentZoom = z; if (!vo.holdWriteBack) vo.opt.zoom = z
                 if (vo.projection === '') vo.applyProjection()
                 vo.syncZoomFromMap() //切換投影時 maplibre 帶約束遷移 transform 且不發事件, 層級可能被改
             })
-            vo.map.on('moveend', () => {
+            on('moveend', () => {
                 let c = vo.map.getCenter(); let nc = [c.lat, c.lng]
                 if (vo.holdWriteBack) return //範圍變更連帶之移動不回寫(尚未處理之 opt.center 不可被舊值蓋掉)
                 vo.panTarget = null //平移動畫(或被中斷之動畫)已結束
@@ -954,17 +990,17 @@ export default {
             })
             //切換投影(含使用端經 getMapObject().setProjection、load 後自動投影、changeOpt 之 opt.projection): maplibre 帶約束遷移 transform 且不發 zoomend/moveend,
             //層級與中心可能被約束改動 → 事件於遷移後同步發出, 在此重讀(R12-6)
-            vo.map.on('projectiontransition', () => {
+            on('projectiontransition', () => {
                 vo.syncZoomFromMap()
                 vo.syncCenterFromMap()
             })
-            vo.map.on('move', () => {
+            on('move', () => {
                 vo.recheckPopupDirections()
             })
-            vo.map.on('pitch', () => {
+            on('pitch', () => {
                 vo.currentPitch = vo.map.getPitch()
             })
-            vo.map.on('rotate', () => {
+            on('rotate', () => {
                 vo.currentBearing = vo.map.getBearing()
             })
         },
@@ -975,8 +1011,22 @@ export default {
         watchAttribution() {
             let vo = this
             let el = vo.map.getContainer().querySelector('.maplibregl-ctrl-bottom-right')
+            let sent = 0 //attrib-height 事件上次送出之高度
+            //事件延到本輪尺寸通知結束後才送出(微任務仍在其內): 處理函數改變其他受觀察元素之尺寸時, 瀏覽器才不會報 ResizeObserver loop 錯誤
+            let check = () => {
+                clearTimeout(vo.attribTimer)
+                vo.attribTimer = setTimeout(() => {
+                    let h = el.offsetHeight
+                    if (h === sent) return
+                    sent = h
+                    vo.$emit('attrib-height', h)
+                    //處理函數使高度回到上次尺寸通知時之值者, 瀏覽器不再通知, 故送出後再讀一次; 於下一次重繪後才檢查, 每次都改變高度者每次重繪最多送一次
+                    if (!vo.destroyed && el.offsetHeight !== h) vo.attribFrame = requestAnimationFrame(check)
+                }, 0)
+            }
             vo.attribObserver = new ResizeObserver(() => {
                 vo.attribHeight = el.offsetHeight
+                check()
             })
             vo.attribObserver.observe(el)
         },
@@ -1058,12 +1108,13 @@ export default {
         //凡底圖之可見性、順序、名稱或清單改變後皆須呼叫; restart 為須立即重新嘗試之先前失敗者(true 為全部, 或只給其網址), 見 baseMapStyles.mjs 與 R22
         showBaseMapStyles(restart) {
             let vo = this
-            if (!vo.map || !vo.mapLoaded) return //載入完成時之 applyBaseMaps 會處理
+            if (!vo.map || !vo.mapLoaded || vo.destroyed) return //載入完成時之 applyBaseMaps 會處理; 加底圖途中銷毀者不再下載
             vo.styleLoader.sync(get(vo, 'panelBaseMaps.baseMaps', []), restart)
         },
 
         //使用者點選底圖: 其樣式檔先前失敗者立即重新嘗試(已選取之 radio 再次點選只發 click 不發 change)
         reloadBaseMapStyle(idx) {
+            this.flushOptBaseMaps()
             this.showBaseMapStyles(get(this.panelBaseMaps.baseMaps, [idx, 'url']))
         },
 
@@ -1071,24 +1122,31 @@ export default {
             applyTerrain(this.map, this.terrainMap, this.trackedLayerIds)
         },
 
+        //面板操作與以底圖索引或名稱定位之公開方法, 執行前皆須呼叫(R22): 使用端之底圖清單已改而監看尚未執行者(同一輪內先改 opt 再操作),
+        //先以監看之同一處理路徑處理完, 操作即以現行清單為準, 其後監看到來時已無差異而不重做。只比對底圖清單, 不讀取資料圖層
+        flushOptBaseMaps() {
+            let vo = this
+            if (isOptBaseMapsChanged(vo.opt, vo.optBaseMaps, vo.baseMapsDataTemp)) vo.processPanelBaseMaps()
+        },
+
         // 將執行期底圖的顯隱/透明度寫回 opt。
         // opt 有給 baseMaps 時，computePanelBaseMaps 一律以原始 opt 的 baseMaps 為準；
         // 而元件自身於 moveend/zoomend 會改動 opt.center/opt.zoom，經 deep watcher 觸發重推，
         // 若未寫回，重推就會以原始 opt 的 visible/opacity 覆寫，使使用者的底圖選取被還原。
+        // 寫回之對象為現行清單所由來之那一份(optBaseMaps), 不重新讀 opt: 使用端其間又換成之新清單不得被寫入
         syncBaseMapsToOpt() {
             let vo = this
-            let optBaseMaps = get(vo, 'opt.panelBaseMaps.baseMaps', null)
-            if (!isearr(optBaseMaps)) return //opt 未給 baseMaps 時 computePanelBaseMaps 本就沿用執行期狀態，無須寫回
             each(get(vo, 'panelBaseMaps.baseMaps', []), (bm, k) => {
-                let obm = get(optBaseMaps, k, null); if (!isobj(obm)) return
-                vo.$set(obm, 'visible', bm.visible)
+                let obm = get(vo.optBaseMaps, k, null); if (!obm) return //opt 未給 baseMaps 時 computePanelBaseMaps 本就沿用執行期狀態，無須寫回
+                if (obm.visible !== bm.visible) vo.$set(obm, 'visible', bm.visible)
                 if (Number.isFinite(bm.opacity)) vo.$set(obm, 'opacity', bm.opacity)
             })
         },
 
         switchBaseMap(idx) {
+            this.flushOptBaseMaps()
             _switchBaseMap(this.map, this.panelBaseMaps.baseMaps, idx)
-            this.reloadBaseMapStyle(idx)
+            this.showBaseMapStyles(get(this.panelBaseMaps.baseMaps, [idx, 'url']))
             // 同步 baseMapsDataTemp，避免 processPanelBaseMaps 將此 visible 變動誤判為 baseMapsChanged
             // 而觸發 applyBaseMaps()，導致底圖圖層被重新堆疊在資料圖層上方
             this.baseMapsDataTemp = cloneDeep(this.panelBaseMaps.baseMaps)
@@ -1096,6 +1154,7 @@ export default {
             this.$forceUpdate()
         },
         toggleOverlayVisible(idx) {
+            this.flushOptBaseMaps()
             _toggleOverlayVisible(this.map, this.panelBaseMaps.baseMaps, idx)
             this.showBaseMapStyles()
             // 同步 baseMapsDataTemp，避免 processPanelBaseMaps 將此 visible 變動誤判為 baseMapsChanged
@@ -1116,6 +1175,7 @@ export default {
          * @returns {Boolean} true 表已寫入, false 表未寫入
          */
         setOverlayOpacity(idx, val) {
+            this.flushOptBaseMaps()
             if (!_setOverlayOpacity(this.map, this.panelBaseMaps.baseMaps, idx, val)) return false
             this.baseMapsDataTemp = cloneDeep(this.panelBaseMaps.baseMaps)
             this.syncBaseMapsToOpt()
@@ -1251,6 +1311,7 @@ export default {
             vo.terrainMapTemp = cloneDeep(result.terrainMap)
             vo.terrainMap = result.terrainMap
             vo.panelBaseMaps = result.panelBaseMaps
+            vo.optBaseMaps = result.optBaseMaps //現行清單所由來之使用端各條目, 供寫回; 非響應式實例屬性
             if (result.baseMapsChanged) {
                 let prevBaseMaps = vo.baseMapsDataTemp //更新前的上次套用值, 供 paint-only 判斷
                 let nextBaseMaps = result.panelBaseMaps.baseMaps
@@ -1839,6 +1900,7 @@ export default {
         },
 
         changeItemsDebounce() {
+            if (this.destroyed) return //資料處理途中被銷毀(使用端之存取器、等值線之函數)者不再排入
             this.dbcChangeItems(() => {
                 this.changeItems()
             })
@@ -2000,6 +2062,7 @@ export default {
          */
         previewOverlayOpacity(name, val) {
             if (!this.map || !this.mapLoaded) return false //地圖尚未載入(圖層尚未加入)
+            this.flushOptBaseMaps()
             return _previewOverlayOpacity(this.map, get(this, 'panelBaseMaps.baseMaps', []), name, val)
         },
 

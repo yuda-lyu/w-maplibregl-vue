@@ -15,9 +15,9 @@
 | 同上(較舊各版) | `rulebook_upgrade_hist.md` | 〈破壞性變更紀錄:maplibre-gl 5.24.0 → 6.x〉、〈6.14.0 → 6.16.0〉、〈6.16.0 → 6.18.0〉(2026-12-05 自 `rulebook_upgrade.md` 逐字搬移) | 追查較舊版本引入之行為時查 |
 | 測試配置與 e2e | `rulebook_test.md` | R5(含〈e2e 外部 script 本機副本〉、〈e2e 進場載入條件〉)、〈e2e 映射(本套件之落地與偏離)〉 | 新增或改測試檔、跑測試、改 e2e 進場(首頁載入條件、`gotoApp`)、查 e2e 映射與偏離時查 |
 | e2e 埠與啟動瀏覽器 | `rulebook_e2e.md` | R19、R20(2026-11-19 wml550b 自 `rulebook_test.md` 逐字搬移) | 改 e2e 啟動輔助(`e2e-setup.mjs` 之 `startServer`、`e2ePorts.mjs`)、基準埠或埠位移、啟動瀏覽器(經 w-playwright,R20)時查 |
-| 底圖、地形與疊加層 | `rulebook_basemap.md` | R6、R7、R8、R9、R10、R14、R18、R22 | 改 `basemapManager.mjs`、`defBaseMaps.mjs`、`defTerrainMap.mjs`、底圖/地形/疊加層欄位或其執行期變更之差異判斷(含僅 `name`、僅地形倍率之就地路徑)、`previewOverlayOpacity`、來源標示(`attribution`、右下角該行與底部面板之讓位)時查 |
+| 底圖、地形與疊加層 | `rulebook_basemap.md` | R6、R7、R8、R9、R10、R14、R18、R22 | 改 `basemapManager.mjs`、`defBaseMaps.mjs`、`defTerrainMap.mjs`、底圖/地形/疊加層欄位或其執行期變更之差異判斷(含僅 `name`、僅地形倍率之就地路徑)、`previewOverlayOpacity`、來源標示(`attribution`、右下角該行與底部面板之讓位、`attrib-height` 事件)、`baseMaps` 之給法(空陣列、未給)時查 |
 | 位姿(縮放範圍與 `opt` 寫回)與 `opt` 之監看 | `rulebook_pose.md` | R11、R12(含〈R12 實作後站點表〉)、R13、R23、〈破壞性/行為變更紀錄:圖台縮放範圍預設放寬〉、〈重評條件〉 | 改 `opt.zoom`/`opt.center`/`opt.minZoom`/`opt.maxZoom`、`changeOpt` 位姿段、寫回(`holdWriteBack`、`panTarget`、`syncZoomFromMap` 等)、`configProcessor.computeBasicOpt`/`computeZoomRange`,或要新增任何元件改寫 `opt` 之欄位、評估是否調整 `opt` 雙向同步結構時查;改元件對 `opt` 之監看(`dataWatchs`、`created`、`mounted`)、`processSetsChange` 之快照、新增圖徵型別時查 R23 |
-| 比例尺與移動狀態 | `rulebook_display.md` | R15、R16 | 改 `scaleBar.mjs`、比例尺顯示、`moveState.mjs`、根節點 `state` 屬性時查 |
+| 比例尺與移動狀態 | `rulebook_display.md` | R15、R16 | 改 `scaleBar.mjs`、比例尺顯示、`moveState.mjs`、根節點 `state` 屬性、`readyState.mjs`、`loading` 屬性與事件時查 |
 | 數值設定之檢測 | `rulebook_opts.md` | R21 | 改或新增任何數值選項(`opt`、各 `*Set`、面板、公開方法引數)、`src/js/numOpts.mjs`、叢集級數時查 |
 
 分檔各於檔頭說明收錄範圍;新增規則時依上表類型放入對應分檔,並更新本索引(單一檔逾約 30 KB 再依類型拆分).

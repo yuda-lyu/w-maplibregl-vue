@@ -13,7 +13,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import { optReader, clampUnit, readOverlayOpacity, SPEC_NONNEG, SPEC_RATIO } from './numOpts.mjs'
-import { getBaseMapStyle, needBaseMapStyle, setBaseMapSprite } from './baseMapStyles.mjs'
+import { getBaseMapStyle, needBaseMapStyle, setBaseMapSprite, haltBaseMapSprite, isBaseMapSpriteHalted } from './baseMapStyles.mjs'
 
 
 // 圖磚層級欄位正規化: 數字或數字字串; 非有限數、負數、非數值回 null(視為未給)。
@@ -107,12 +107,12 @@ function baseMapLayerIds(map, baseMaps, idx) {
 }
 
 
-// 字型(glyphs)與圖示(sprite)之來源為全圖台單例: 改為該份樣式檔之設定; 與現值相同者不動作, 避免重載字型與圖示
+// 字型(glyphs)與圖示(sprite)之來源為全圖台單例: 改為該份樣式檔之設定; 與現值相同者不動作, 避免重載字型與圖示(圖示於下載途中被中止者除外, 須重新載入)
 // sprite 僅支援字串形式(常見), 陣列形式不處理
 function useStyleAssets(map, st) {
     if (isestr(st.glyphs) && map.getGlyphs() !== st.glyphs) map.setGlyphs(st.glyphs)
     let sprite = get((map.getSprite() || []).find((sp) => get(sp, 'id') === 'default'), 'url', null)
-    if (isestr(st.sprite) && sprite !== st.sprite) setBaseMapSprite(map, st.sprite)
+    if (isestr(st.sprite) && (sprite !== st.sprite || isBaseMapSpriteHalted(map, st.sprite))) setBaseMapSprite(map, st.sprite)
 }
 
 
@@ -173,7 +173,7 @@ function addStyleGroup(map, bm, key, beforeId) {
 
 
 /**
- * 將可見、樣式檔已下載而圖層尚未在地圖上之 style 型底圖加入地圖。
+ * 將可見、樣式檔已下載而圖層尚未在地圖上之 style 型底圖加入地圖; 沒有可見之 style 型底圖者, 中止仍在下載之圖示檔。
  * 只加入該底圖自己之來源與圖層, 插在清單順序所定之位置(同 applyBaseMaps: 底圖在下、疊加層在上, 各依陣列序), 其餘圖層不動、不重抓圖磚
  * @param {Object} map - MapLibre 地圖實例
  * @param {Array} baseMaps - 底圖配置陣列
@@ -181,6 +181,7 @@ function addStyleGroup(map, bm, key, beforeId) {
  */
 export function addBaseMapStyles(map, baseMaps) {
     if (!map || !isarr(baseMaps)) return []
+    if (!baseMaps.some(needBaseMapStyle)) haltBaseMapSprite(map)
     let bads = []
     let keys = baseMapKeys(baseMaps)
     let idxs = Object.keys(keys).map(Number)

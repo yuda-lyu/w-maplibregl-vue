@@ -47,27 +47,58 @@ export function buildPanelStyle(p) {
 
 
 /**
- * 計算底圖面板配置
+ * 取得使用端所給之底圖清單, 全套件只由此取得(R22): 只認 panelBaseMaps 之自有鍵 baseMaps 且為陣列者, 其內非物件之元素略過
+ * @param {Object} opt - Vue component 的 opt prop
+ * @returns {Array|null} 使用端之各條目(原物件, 非副本); 未給或非陣列者為 null
+ */
+function getOptBaseMaps(opt) {
+    let p = get(opt, 'panelBaseMaps', null)
+    let baseMaps = isobj(p) && Object.keys(p).includes('baseMaps') ? p.baseMaps : null
+    return isarr(baseMaps) ? baseMaps.filter(isobj) : null
+}
+
+
+//底圖清單之正規化(回傳副本): colorShade 未給時補文件預設 ''(疊加層), 使面板分類(radio/checkbox)、switchBaseMap 與渲染端 isestr 判斷一致
+function normBaseMaps(baseMaps) {
+    let r = cloneDeep(baseMaps)
+    each(r, (bm) => {
+        if (!isstr(bm.colorShade)) bm.colorShade = ''
+    })
+    return r
+}
+
+
+/**
+ * 使用端之底圖清單自上次處理後是否已改: 換成另一份(內容相同亦算)、增刪、調換順序、就地改內容。只比對底圖清單, 工作量與其筆數成正比
+ * @param {Object} opt - Vue component 的 opt prop
+ * @param {Array|null} optBaseMaps - 上次處理時之使用端清單(computePanelBaseMaps 所回傳者)
+ * @param {Array|null} baseMapsDataTemp - 上次套用之底圖資料快照
+ * @returns {Boolean}
+ */
+export function isOptBaseMapsChanged(opt, optBaseMaps, baseMapsDataTemp) {
+    let now = getOptBaseMaps(opt)
+    if (now === null || optBaseMaps === null) return now !== optBaseMaps
+    return now.some((bm, k) => bm !== optBaseMaps[k]) || !isEqual(normBaseMaps(now), baseMapsDataTemp)
+}
+
+
+/**
+ * 計算底圖面板配置。baseMaps 給陣列者照用(空陣列為明確之無底圖), 其內非物件之元素略過;
+ * 未給或非陣列者, 首次用預設底圖, 其後沿用目前清單(含空清單)(R22)
  * @param {Object} opt - Vue component 的 opt prop
  * @param {Array} currentBaseMaps - 目前 panelBaseMaps.baseMaps（用於保留已選底圖）
  * @param {Object} currentTerrainMapTemp - 上次 terrainMap 快照（用於 diff）
- * @param {Array} currentBaseMapsDataTemp - 上次底圖資料快照（用於 diff）
+ * @param {Array|null} currentBaseMapsDataTemp - 上次底圖資料快照（用於 diff），null 為尚未套用過（首次）
  * @param {Array} defBaseMapsData - 預設底圖配置
  * @param {Object} defTerrainMapData - 預設地形配置
- * @returns {{ panelBaseMaps, terrainMap, baseMapsChanged, terrainChanged, terrainExaggerationOnly }}
+ * @returns {{ panelBaseMaps, optBaseMaps, terrainMap, baseMapsChanged, terrainChanged, terrainExaggerationOnly }} optBaseMaps 為 panelBaseMaps.baseMaps 所由來之使用端各條目(索引一致), 供寫回; 使用端未給清單者為 null
  */
 export function computePanelBaseMaps(opt, currentBaseMaps, currentTerrainMapTemp, currentBaseMapsDataTemp, defBaseMapsData, defTerrainMapData) {
-    let def = { show: true, position: 'topleft', baseMaps: [], stopWheel: false }
+    let def = { show: true, position: 'topleft', baseMaps: null, stopWheel: false }
     let p = mergePanel(def, get(opt, 'panelBaseMaps', null), PANEL_SIZE_KEYS)
-    if (size(get(p, 'baseMaps', [])) === 0) {
-        p.baseMaps = size(currentBaseMaps) === 0 ? cloneDeep(defBaseMapsData) : cloneDeep(currentBaseMaps)
-    }
-    p = cloneDeep(p); p.style = buildPanelStyle(p)
-
-    //colorShade 未給時補文件預設 ''(疊加層): 使面板分類(radio/checkbox)、switchBaseMap 與渲染端 isestr 判斷一致
-    each(p.baseMaps, (bm) => {
-        if (isobj(bm) && !isstr(bm.colorShade)) bm.colorShade = ''
-    })
+    let optBaseMaps = getOptBaseMaps(opt)
+    p = cloneDeep({ ...p, baseMaps: null }); p.style = buildPanelStyle(p)
+    p.baseMaps = normBaseMaps(optBaseMaps || (isarr(currentBaseMapsDataTemp) ? currentBaseMaps : defBaseMapsData).filter(isobj))
 
     let tm = get(p, 'terrainMap', null)
     if (!isobj(tm)) tm = cloneDeep(defTerrainMapData)
@@ -77,7 +108,7 @@ export function computePanelBaseMaps(opt, currentBaseMaps, currentTerrainMapTemp
 
     let baseMapsChanged = !isEqual(currentBaseMapsDataTemp, p.baseMaps)
 
-    return { panelBaseMaps: p, terrainMap: tm, baseMapsChanged, terrainChanged, terrainExaggerationOnly }
+    return { panelBaseMaps: p, optBaseMaps, terrainMap: tm, baseMapsChanged, terrainChanged, terrainExaggerationOnly }
 }
 
 

@@ -28,7 +28,7 @@ let kpStyle = new Map()
 let failedUrls = new Set()
 
 
-//各地圖最近一次由本檔起始之圖示載入: 地圖 → { url: 圖示來源網址, ctrl: 該次之中止控制器 }
+//各地圖最近一次由本檔起始之圖示載入: 地圖 → { url: 圖示來源網址, ctrl: 該次之中止控制器, end: 是否已結束, halted: 是否已由 haltBaseMapSprite 中止而圖示未換上 }
 let kpSprite = new WeakMap()
 
 
@@ -79,12 +79,40 @@ export function stopBaseMapSprite(map) {
 
 
 /**
+ * 已無可見之 style 型底圖時呼叫: 中止本檔起始而未完成之圖示載入, 不為看不到之底圖續下載
+ * 不能中止者照常載入完成; 使用端自行以 addSprite 等起始者不碰
+ * @param {Object} map - MapLibre 地圖實例
+ */
+export function haltBaseMapSprite(map) {
+    let job = kpSprite.get(map)
+    if (!job || job.end) return
+    try {
+        job.ctrl.abort()
+        job.halted = true
+    }
+    catch (err) {} //沒有控制器, 或形狀不符
+}
+
+
+/**
+ * 該來源之圖示是否因 haltBaseMapSprite 中止而未換上: 引擎於設定當下即記下來源網址, 中止後仍回報為現行來源, 故再顯示時須以此判斷是否重新載入
+ * @param {Object} map - MapLibre 地圖實例
+ * @param {String} url - 圖示來源網址
+ * @returns {Boolean}
+ */
+export function isBaseMapSpriteHalted(map, url) {
+    let job = kpSprite.get(map)
+    return !!job && job.halted && job.url === url
+}
+
+
+/**
  * 設定地圖之圖示(sprite)來源, 並先中止本檔前一次起始而未完成者
  * 引擎之各次載入各自獨立進行, 先設定者較晚完成時會覆蓋後設定者之圖示, 而引擎沒有公開之中止方法, 故於設定後取其內部欄位記下該次之控制器:
  * 引擎於每一次載入結束(含中止)時一律清空該欄位, 即使其時欄位已是後一份者, 於下次設定時才讀即中止不到; 欄位亦可能是使用端自行起始者, 不得中止。
  * 圖示檔已下載完而瀏覽器解碼中者中止不及, 仍會換上: 完成時已被取代而現行者已結束者, 以現行之來源重設(現行者未結束者, 其完成時自會蓋回)。
  * 只在現行者已結束時重設, 故重設不會使在途而被取代者增加, 不致接連重設。
- * 不重設者另有: 樣式已非設定當時者(繪圖內容遺失時引擎移除 map.style 而留快照, 此時重設會清掉快照, 恢復後全部圖層消失), 使用端已自行改設來源者。
+ * 不重設者另有: 樣式已非設定當時者(繪圖內容遺失時引擎移除 map.style 而留快照, 此時重設會清掉快照, 恢復後全部圖層消失), 使用端已自行改設來源者, 現行者已由 haltBaseMapSprite 中止者(再顯示時才重新載入)。
  * 欄位或 map.style.setSprite 不存在、不能中止時照常設定; 引擎升版後是否仍可中止與通知完成由 test/e2e-fileprotocol.test.mjs E2E-F13 檢查
  * @param {Object} map - MapLibre 地圖實例
  * @param {String} url - 圖示來源網址
@@ -92,14 +120,15 @@ export function stopBaseMapSprite(map) {
 export function setBaseMapSprite(map, url) {
     stopBaseMapSprite(map)
     let style = map.style
-    let job = { url, ctrl: null, end: false }
+    let job = { url, ctrl: null, end: false, halted: false }
     kpSprite.set(map, job)
 
     //done, 完成時(同步或非同步)由引擎呼叫, 失敗與中止者給錯誤; 重繪由引擎於載入結束時自行觸發
     let done = (err) => {
         job.end = true
+        if (!err) job.halted = false //中止不及而仍換上
         let now = kpSprite.get(map)
-        if (err || !now || now === job || !now.end) return
+        if (err || !now || now === job || !now.end || now.halted) return
         if (map.style !== style || get(find(map.getSprite(), { id: 'default' }), 'url') !== now.url) return
         setBaseMapSprite(map, now.url)
     }

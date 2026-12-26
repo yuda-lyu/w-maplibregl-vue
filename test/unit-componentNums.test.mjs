@@ -156,7 +156,7 @@ describe('unit-componentNums', function() {
         let run = (opacity) => {
             let obm = { visible: false, opacity: 0.2 }
             let vm = {
-                opt: { panelBaseMaps: { baseMaps: [obm] } },
+                optBaseMaps: [obm],
                 panelBaseMaps: { baseMaps: [{ visible: true, opacity }] },
                 $set: (o, k, v) => {
                     o[k] = v
@@ -184,6 +184,7 @@ describe('unit-componentNums', function() {
                 map: { getLayer: () => ({}), setPaintProperty: (...a) => paints.push(a) },
                 panelBaseMaps: { baseMaps: [{ name: 'ov', type: 'raster', url: 'https://x/{z}/{x}/{y}.png', colorShade: '', visible: true, opacity: 0.7 }] },
                 opt: { panelBaseMaps: { baseMaps: [{ opacity: 0.7 }] } },
+                flushOptBaseMaps: () => {}, //沒有尚未處理之清單(有者見 unit-baseMapStyles SP1)
                 baseMapsDataTemp: null,
                 forced: 0,
                 paints,
@@ -194,6 +195,7 @@ describe('unit-componentNums', function() {
                     this.forced++
                 },
             }
+            vm.optBaseMaps = vm.opt.panelBaseMaps.baseMaps
             vm.syncBaseMapsToOpt = () => C.methods.syncBaseMapsToOpt.call(vm)
             return vm
         }
