@@ -139,7 +139,7 @@
                         >
 
                             <label style="cursor:pointer; display:flex; align-items:center; gap:4px; font-size:0.8rem;">
-                                <input type="checkbox" :checked="item.visible" @change="toggleItemVisible(ki)" />
+                                <input type="checkbox" :checked="item.visible" @change="toggleItemVisible(ki, $event, item)" />
                                 <span style="display:inline-flex; flex-direction:column; gap:1px;">
                                     <span>{{ item.name }}</span>
                                     <span v-if="item.msg" style="font-size:0.7rem; color:#888; font-weight:normal; white-space:pre-wrap;">{{ item.msg }}</span>
@@ -401,7 +401,6 @@ import map from 'lodash-es/map.js'
 import each from 'lodash-es/each.js'
 import omit from 'lodash-es/omit.js'
 import get from 'lodash-es/get.js'
-import set from 'lodash-es/set.js'
 import isEqual from 'lodash-es/isEqual.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import isfun from 'wsemi/src/isfun.mjs'
@@ -420,15 +419,17 @@ import uiRes from '../uiRes.mjs'
 import { createMap, applyProjection as _applyProjection, applyZoomRange } from '../js/mapCore.mjs'
 import { createMoveState, MOVE_STATE_MOVING } from '../js/moveState.mjs'
 import { createReadyState } from '../js/readyState.mjs'
-import { createBaseMapStyleLoader, stopBaseMapSprite } from '../js/baseMapStyles.mjs'
+import { createPoseEcho, isPoseNear } from '../js/poseEcho.mjs'
+import { createBaseMapStyleLoader, stopBaseMapSprite, resumeBaseMapSprite } from '../js/baseMapStyles.mjs'
 import { applyBaseMaps, addBaseMapStyles, applyTerrain, updateTerrainExaggeration, switchBaseMap as _switchBaseMap, toggleOverlayVisible as _toggleOverlayVisible, setOverlayOpacity as _setOverlayOpacity, previewOverlayOpacity as _previewOverlayOpacity, getBaseMapOpacity, updateBaseMapPaint, isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff, updateBaseMapsIncremental } from '../js/basemapManager.mjs'
 import { computeBasicOpt, isOptBaseMapsChanged, computePanelBaseMaps, computePanelCompassRose, computePanelCompass3d, computePanelLabels, computePanelItems, computePanelZoom, computePanelScale, computePanelAttribution, computePanelLegends, computeClusterOpts } from '../js/configProcessor.mjs'
 import { computeScaleBar } from '../js/scaleBar.mjs'
 import { clearTrackedByPrefix, buildItemsList, countVisible } from '../js/layerVisibility.mjs'
 import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage } from '../js/popupManager.mjs'
-import { renderPointSets as renderPointSetsImpl, renderPolylineSets as renderPolylineSetsImpl, renderPolygonSets as renderPolygonSetsImpl, renderGeojsonSets as renderGeojsonSetsImpl, renderImageSets as renderImageSetsImpl, renderContourSets as renderContourSetsImpl } from '../js/layerRenderers.mjs'
+import { renderPointSets as renderPointSetsImpl, renderPolylineSets as renderPolylineSetsImpl, renderPolygonSets as renderPolygonSetsImpl, renderGeojsonSets as renderGeojsonSetsImpl, renderImageSets as renderImageSetsImpl, renderContourSets as renderContourSetsImpl, hasPendingPointSets } from '../js/layerRenderers.mjs'
 import { getMapObject as _getMapObject, calcPanToCenter, findPointById, resolveFeatureById } from '../js/publicApi.mjs'
 import { copyOpt, touchOpt, readOptItem, writeOpt } from '../js/copyOpt.mjs'
+import { SETS_KEYS, readSetRows, isSetRowsChanged, findSetRow, findOptSet, findClickedRow } from '../js/optSets.mjs'
 import { optReader, readText, readPopupSizes, readSetBase, getSetFields, readSetNums, readPointSet, readPointType, readPointNum, readPointCircle, readPointDraw, keepPointDraws, getPointAnchor, readImageSetNums, readContourNums, readGradient, readLatLng } from '../js/numOpts.mjs'
 import CmpPopupResizable from './CmpPopupResizable.vue'
 import CmpAttributionBar from './CmpAttributionBar.vue'
@@ -500,6 +501,10 @@ function fillPoint(p, draw, st, vSet) {
 }
 
 
+//圖層面板各列產生時, 各型別清單之紀錄(R28): 列物件 → { 型別: readSetRows 之結果 }; 另存於此, 使交給 modifyItemsVisible 之列不含內部資料
+const itemRows = new WeakMap()
+
+
 //移除元件之地圖; 引擎移除時只中止其欄位現有之圖示檔下載, 連續切換後欄位已清空, 故先行中止
 function removeMap(vo) {
     stopBaseMapSprite(vo.map)
@@ -531,8 +536,8 @@ function removeMap(vo) {
  * 設定物件(各 *Sets 元素與各面板設定)只讀自有屬性且須為一般物件(物件字面值或 JSON 解析結果)，類別實例之欄位視為未給(*Sets元素之圖形資料與自訂欄位仍保留)，讀取時拋錯之欄位亦視為未給。
  *
  * @vue-prop {Object} opt 輸入資料設定物件
- * @vue-prop {Array} [opt.center=[23.5, 121.1]] 輸入地圖顯示中點陣列，陣列為WGS84[緯度,經度]，須恰為2個有效數字(數字或數字字串，如'23.5')且緯度在±90內，否則視為未給(用預設)，地圖移動後以數字寫回本欄位，預設[23.5, 121.1]
- * @vue-prop {Number} [opt.zoom=6] 輸入地圖顯示層級數字，可給數字或數字字串，非有效數字(含NaN、±Infinity、'0x10')視為未給(用預設6)，範圍由opt.minZoom與opt.maxZoom決定(元件不另夾值)，超出範圍者由地圖拉入範圍，使用者縮放、縮放按鈕或API縮放後會把地圖實際層級寫回本欄位(地球投影下實際下限隨緯度略低於minZoom，墨卡托投影下受容器高度限制而略高於minZoom，皆以實際層級為準；地球投影下僅改center時地圖亦會依緯度差調整層級並寫回本欄位)，欲於執行期變更或接收寫回須於opt預先宣告此鍵，預設6
+ * @vue-prop {Array} [opt.center=[23.5, 121.1]] 輸入地圖顯示中點陣列，陣列為WGS84[緯度,經度]，須恰為2個有效數字(數字或數字字串，如'23.5')且緯度在±90內，否則視為未給(用預設)，地圖移動後以數字寫回本欄位，使用端將寫回之值取位後再給者以所給者為準，預設[23.5, 121.1]
+ * @vue-prop {Number} [opt.zoom=6] 輸入地圖顯示層級數字，可給數字或數字字串，非有效數字(含NaN、±Infinity、'0x10')視為未給(用預設6)，範圍由opt.minZoom與opt.maxZoom決定(元件不另夾值)，超出範圍者由地圖拉入範圍，使用者縮放、縮放按鈕或API縮放後會把地圖實際層級寫回本欄位(地球投影下實際下限隨緯度略低於minZoom，墨卡托投影下受容器高度限制而略高於minZoom，皆以實際層級為準；地球投影下僅改center時地圖亦會依緯度差調整層級並寫回本欄位；使用端將寫回之值取位後再給者以所給者為準)，欲於執行期變更或接收寫回須於opt預先宣告此鍵，預設6
  * @vue-prop {Number} [opt.minZoom=0] 輸入地圖可縮小至之最小顯示層級數字，使用者縮放、縮放按鈕、opt.zoom與API皆受此限制，可給數字或數字字串，夾在0~24，非數值或非有限數視為未給，大於maxZoom時忽略minZoom並console.warn，可於執行期變更(須於opt預先宣告此鍵)，預設0
  * @vue-prop {Number} [opt.maxZoom=22] 輸入地圖可放大至之最大顯示層級數字，給法同minZoom(夾在0~24)，可於執行期變更(須於opt預先宣告此鍵)，預設22；此為地圖顯示層級上限，與圖磚層級不同(256px圖磚於地圖層級z約請求z+1級)，各底圖服務之層級上限請以baseMaps[i].maxzoom設定(超過時改以該級圖磚放大顯示)，勿以本欄位遷就單一圖資；欲還原舊版上限18可給18
  * @vue-prop {String} [opt.panelBackgroundColor='rgba(255,255,255,0.95)'] 輸入各顯示資訊區背景顏色字串，非字串視為未給，預設'rgba(255,255,255,0.95)'
@@ -787,8 +792,9 @@ export default {
             zoomRange: null, //地圖現行縮放範圍 { minZoom, maxZoom }(建圖後由地圖讀取, 與 opt 比對以判斷是否需執行期變更)
             zoomWarnKey: '', //minZoom 被忽略(大於 maxZoom)之警告去重鍵(輸入組合), ''=無需警告
             holdWriteBack: false, //範圍變更期間護欄: zoomend/moveend 不回寫 opt(R12)
+            holdCenter: false, //父層給了新中心而先結束進行中之移動期間: 其補發之 moveend 不把中途點寫回 opt.center(R12-10)
             panTarget: null, //元件發起、尚未結束之平移動畫目標([lat,lng]); 動畫中又要改 zoom 時連同落定, 否則 jumpTo/setZoom 之 stop() 會把動畫中途點寫回 opt.center(R12)
-            mapLoaded: false,
+            mapLoaded: false, //地圖已載入且可增修圖層; 繪圖環境遺失期間為 false(R29)
             projection: '',
             panelsOrder: [...defPanelsOrder],
             terrainMap: null,
@@ -925,6 +931,7 @@ export default {
     },
     created() {
         let vo = this
+        vo.poseEcho = createPoseEcho() //非響應式; 須先於下列監看, 其建立時即執行 changeOpt
         //opt 設定之監看: 以函數逐次列出資料鍵以外之各鍵(含未宣告而後加者), 走訪其內容(不用 deep 之理由與回傳新物件同 mounted)
         vo.wats.push(vo.$watch(() => {
             let rd = optReader(vo.opt)
@@ -1037,6 +1044,7 @@ export default {
             vo.state = vo.moveState.getState() //初值以追蹤器為準(moving)
             //style 型底圖之樣式檔下載(首次要顯示時才下載, R22); 某一份取得後即加入地圖, 不等其他底圖; 回傳內容無法套用之網址, 由下載器重新下載
             vo.styleLoader = createBaseMapStyleLoader(() => {
+                if (!vo.mapLoaded) return [] //繪圖環境遺失期間取得者, 恢復後才加入(R29)
                 return addBaseMapStyles(vo.map, get(vo, 'panelBaseMaps.baseMaps', []))
             })
             vo.currentZoom = vo.map.getZoom()
@@ -1044,7 +1052,7 @@ export default {
             //建圖後 opt.zoom(未給/非數值者為預設 6)與地圖實際層級不同(被地圖夾入範圍)時回寫實際層級, 使 opt.zoom 與地圖一致(R12-7);
             //與地圖一致者(含未給 opt.zoom 而預設 6 落在範圍內)不回寫, 不替使用端新增鍵; 不一致卻不回寫, 日後第一次無關之 opt 變更會以過期值 setZoom 而中斷使用者手勢
             let b0 = computeBasicOpt(vo.opt)
-            if (Math.abs(b0.zoom - vo.currentZoom) > 1e-9) writeOpt(vo.opt, 'zoom', vo.currentZoom)
+            if (!isPoseNear(b0.zoom, vo.currentZoom)) vo.writePose('zoom', vo.currentZoom)
             if (vo.destroyed) return
             vo.zoomWarnKey = vo.getZoomWarnKey(b0) //minZoom 被忽略之警告已由 createMap 於建圖時發出一次
 
@@ -1055,26 +1063,33 @@ export default {
             on('load', () => {
                 vo.mapLoaded = true
                 vo.readyState.start()
-                vo.applying = true //非響應式: 某一步途中(如地圖之 dataloading 事件)銷毀者, 該步仍會對地圖加來源與圖層, 故地圖待其結束後才移除
-                each(['applyProjection', 'applyBaseMaps', 'applyTerrain', 'ensureDataProcessed', 'applyAllDataLayers'], (name) => vo.runStep(name))
-                vo.applying = false
-                if (vo.destroyed) removeMap(vo)
+                vo.runSteps(['applyProjection', 'applyBaseMaps', 'applyTerrain', 'ensureDataProcessed', 'applyAllDataLayers'])
             })
+            on('webglcontextlost', () => vo.onContextLost())
+            on('style.load', () => vo.onStyleLoad())
             on('mousemove', (e) => {
                 vo.showLoc = { lat: dig(e.lngLat.lat, 7), lng: dig(e.lngLat.lng, 7) }
             })
             on('zoomend', () => {
-                let z = vo.map.getZoom(); vo.currentZoom = z; if (!vo.holdWriteBack) writeOpt(vo.opt, 'zoom', z)
+                let z = vo.map.getZoom(); vo.currentZoom = z; if (!vo.holdWriteBack) vo.writeZoom(z)
                 if (vo.projection === '') vo.applyProjection()
                 vo.syncZoomFromMap() //切換投影時 maplibre 帶約束遷移 transform 且不發事件, 層級可能被改
             })
             on('moveend', () => {
-                let c = vo.map.getCenter(); let nc = [c.lat, c.lng]
                 if (vo.holdWriteBack) return //範圍變更連帶之移動不回寫(尚未處理之 opt.center 不可被舊值蓋掉)
                 vo.panTarget = null //平移動畫(或被中斷之動畫)已結束
-                if (!isEqual(copyOpt(optReader(vo.opt).read('center')), nc)) writeOpt(vo.opt, 'center', nc)
-                vo.currentCenter = nc
+                if (!vo.holdCenter) {
+                    let c = vo.map.getCenter(); let nc = [c.lat, c.lng]
+                    if (isPoseNear(nc, vo.currentCenter)) nc = [...vo.currentCenter] //已到達所求之中心, 或中心未變: 不寫出落點之浮點雜訊, 否則取位後寫回之父層會使地圖一直移動(R12-10)
+                    vo.writePose('center', nc)
+                    vo.currentCenter = nc
+                }
                 vo.syncZoomFromMap() //resize 等不發 zoomend 之層級變更
+                if (vo.isPoseSkipped) { //移動中略過父層寫回之舊值者(R12-10), 層級於此以地圖實際值寫回(中心見上)
+                    vo.isPoseSkipped = false
+                    vo.writeZoom(vo.map.getZoom())
+                }
+                if (!vo.isPosing) vo.poseEcho.end()
             })
             //切換投影(含使用端經 getMapObject().setProjection、load 後自動投影、changeOpt 之 opt.projection): maplibre 帶約束遷移 transform 且不發 zoomend/moveend,
             //層級與中心可能被約束改動 → 事件於遷移後同步發出, 在此重讀(R12-6)
@@ -1162,13 +1177,26 @@ export default {
             vo.map.resize()
         },
 
+        // 位姿寫回 opt 之唯一出口: v 為地圖現況, 與 opt 不同才寫; 不論是否須寫皆記下, 供辨認父層取位後寫回者(R12-10)
+        writePose(key, v) {
+            this.poseEcho.sent(key, v)
+            if (isEqual(copyOpt(optReader(this.opt).read(key)), v)) return
+            writeOpt(this.opt, key, isarr(v) ? [...v] : v) //陣列寫副本: 使用端就地更改 opt.center 時不改到元件內部之值
+        },
+
+        // 以地圖實際層級寫回 opt.zoom; 與所給者僅差浮點雜訊時以所給者為準(數字字串轉為數字)
+        writeZoom(z) {
+            let given = optReader(this.opt).num('zoom', null)
+            this.writePose('zoom', given !== null && isPoseNear(given, z) ? given : z)
+        },
+
         // 以地圖實際層級為準同步 currentZoom 與 opt.zoom(層級被不發 zoomend 之路徑改動時, 如切換投影、resize 後之世界高度適配; R12-6)
         syncZoomFromMap() {
             let vo = this
             if (!vo.map || vo.holdWriteBack) return
             let z = vo.map.getZoom()
-            if (Math.abs(z - vo.currentZoom) > 1e-9) {
-                vo.currentZoom = z; writeOpt(vo.opt, 'zoom', z)
+            if (!isPoseNear(z, vo.currentZoom)) {
+                vo.currentZoom = z; vo.writeZoom(z)
             }
         },
 
@@ -1178,9 +1206,8 @@ export default {
             let vo = this
             if (!vo.map || vo.holdWriteBack || vo.map.isMoving()) return
             let c = vo.map.getCenter(); let nc = [c.lat, c.lng]
-            let cc = vo.currentCenter
-            if (!isarr(cc) || Math.abs(cc[0] - nc[0]) > 1e-9 || Math.abs(cc[1] - nc[1]) > 1e-9) {
-                vo.currentCenter = nc; writeOpt(vo.opt, 'center', nc)
+            if (!isPoseNear(nc, vo.currentCenter)) {
+                vo.currentCenter = nc; vo.writePose('center', nc)
             }
         },
 
@@ -1202,6 +1229,10 @@ export default {
         // ===== 投影 =====
 
         applyProjection() {
+            if (this.lost) { //引擎於繪圖環境遺失期間收到投影, 會改用空白樣式, 恢復後全部圖層消失(R29)
+                this.lost.todo.projection = true
+                return
+            }
             _applyProjection(this.map, this.projection) //投影遷移期間之 moving 由 moveState 聽 projectiontransition 標記(R16)
         },
 
@@ -1334,11 +1365,34 @@ export default {
                 }
                 vo.zoomRange = { minZoom: vo.map.getMinZoom(), maxZoom: vo.map.getMaxZoom() } //以地圖實際值為準(套用失敗時不誤記為已套用)
                 vo.currentZoom = vo.map.getZoom()
+                vo.poseEcho.forget()
             }
             //浮點雜訊不視為變更(R12-4); 範圍變更前後任一與目標不同即視為父層要變更 zoom: 否則範圍把現行層級拉到恰等於目標時 needZoom 為假,
             //僅剩 center 時走 panTo, globe 下 maplibre 會依緯度差調整層級而丟掉父層明給之 zoom(R12-1)
-            let needZoom = Math.abs(zoom0 - basic.zoom) > 1e-9 || Math.abs(vo.currentZoom - basic.zoom) > 1e-9
+            let needZoom = !isPoseNear(zoom0, basic.zoom) || !isPoseNear(vo.currentZoom, basic.zoom)
             let needCenter = !isEqual(vo.currentCenter, basic.center)
+            if (vo.map) {
+                //父層把元件寫出之位姿取位後寫回者(R12-10): 地圖至多為之移動一次, 使用者操作中則不移動
+                let isBusy = vo.map.isMoving() && !vo.panTarget
+                let isMove = (key) => {
+                    let r = vo.poseEcho.judge(key, basic[key], isBusy)
+                    if (r === 'skip') vo.isPoseSkipped = true
+                    return r === 'move'
+                }
+                needZoom = needZoom && isMove('zoom')
+                needCenter = needCenter && isMove('center')
+            }
+            vo.isPosing = true
+            if (vo.map && needCenter && vo.map.isMoving()) {
+                //先結束進行中之移動, 其 moveend 於此同步補發: 當下之中心不得寫回而蓋掉父層所給者; 層級照常寫回
+                vo.holdCenter = true
+                try {
+                    vo.map.stop()
+                }
+                finally {
+                    vo.holdCenter = false
+                }
+            }
             if (!vo.map) {
                 vo.currentZoom = basic.zoom; vo.currentCenter = basic.center
             }
@@ -1360,8 +1414,7 @@ export default {
             else if (needCenter) {
                 vo.currentCenter = basic.center
                 vo.map.panTo([basic.center[1], basic.center[0]])
-                //panTarget 須於 panTo 之後設: panTo 之 stop() 會同步補發被中斷動畫(如前一次 opt.center 變更之平移)之 moveend, 其 handler 會清除 panTarget;
-                //平移即刻完成(無動畫)者不留 panTarget
+                //panTarget 須於 panTo 之後設: 平移即刻完成(無動畫)者不留 panTarget
                 vo.panTarget = vo.map.isMoving() ? basic.center : null
             }
             if (vo.map && needZoom) {
@@ -1369,8 +1422,11 @@ export default {
                 //opt.zoom 非有效數字者(含 NaN、Infinity、'0x10'、Symbol 等)一律回寫實際層級; 判準與 computeBasicOpt 相同
                 let z = vo.map.getZoom(); vo.currentZoom = z
                 let oz = optReader(vo.opt).num('zoom', null)
-                if (!(oz !== null && Math.abs(oz - z) <= 1e-9)) writeOpt(vo.opt, 'zoom', z)
+                if (oz !== null && isPoseNear(oz, z)) vo.poseEcho.sent('zoom', z) //已到達所給者, 不改寫其型別(如 '6')
+                else vo.writePose('zoom', z)
             }
+            vo.isPosing = false
+            if (vo.map && !vo.map.isMoving()) vo.poseEcho.end()
             //面板經緯度文字: 元件發起之平移未結束時取其目標(停下後即地圖中心)。此時 opt.center 可能是動畫被中斷當下之位置, 而未宣告 center 者於動畫結束後之寫回不觸發監看, 文字會停在該處(R12-9)
             let loc = vo.panTarget || basic.center
             vo.showLoc = { lat: dig(loc[0], 7), lng: dig(loc[1], 7) }
@@ -1393,11 +1449,7 @@ export default {
             let clusterChanged = vo.prevClusterKey !== '' && vo.prevClusterKey !== newOpts.key
             vo.clusterOpts = newOpts
             vo.prevClusterKey = newOpts.key
-            if (clusterChanged && vo.map && vo.mapLoaded) {
-                let t = clearTrackedByPrefix(vo.map, 'point-', vo.trackedLayerIds, vo.trackedSourceIds)
-                vo.trackedLayerIds = t.layerIds; vo.trackedSourceIds = t.sourceIds
-                vo.renderPointSets()
-            }
+            if (clusterChanged && vo.map && vo.mapLoaded) vo.redrawPointSets()
 
             // panelsOrder
             let panelsOrder = copyOpt(optReader(vo.opt).read('panelsOrder'))
@@ -1408,7 +1460,7 @@ export default {
             let projection = basic.projection
             if (vo.projection !== projection) {
                 vo.projection = projection
-                if (vo.map && vo.mapLoaded) vo.applyProjection() //層級/中心被約束改動之同步由 projectiontransition 事件處理(R12-6)
+                if (vo.map && (vo.mapLoaded || vo.lost)) vo.applyProjection() //層級/中心被約束改動之同步由 projectiontransition 事件處理(R12-6)
             }
 
             vo.changeItemsDebounce()
@@ -1425,35 +1477,40 @@ export default {
                 let prevBaseMaps = vo.baseMapsDataTemp //更新前的上次套用值, 供 paint-only 判斷
                 let nextBaseMaps = result.panelBaseMaps.baseMaps
                 vo.baseMapsDataTemp = cloneDeep(nextBaseMaps)
-                if (vo.map && vo.mapLoaded) {
-                    if (isBaseMapsPaintOnlyDiff(prevBaseMaps, nextBaseMaps)) {
-                        //僅 paint(如 colorFillExtrusion/opacity)變更: 就地 setPaintProperty,
-                        //不重建底圖 layer/source → 不重抓圖磚、不影響其他未變更圖層(無閃爍)
-                        each(nextBaseMaps, (bm, k) => updateBaseMapPaint(vo.map, nextBaseMaps, k))
-                    }
-                    else if (!isBaseMapsStructuralDiff(prevBaseMaps, nextBaseMaps)) {
-                        //僅順序/可見性/名稱(可含 paint)變更: 增量套用(setPaintProperty + setLayoutProperty + moveLayer),
-                        //不重建 layer/source → 不重抓圖磚、不擾動資料圖層 z-order(無閃爍)
-                        updateBaseMapsIncremental(vo.map, nextBaseMaps)
-                        vo.showBaseMapStyles()
-                    }
-                    else {
-                        vo.applyBaseMaps()
-                        // applyBaseMaps 會移除後重新加入底圖圖層（無 beforeId），使底圖排在資料圖層之上；
-                        // 因此需將所有已追蹤的資料圖層移回最頂層
-                        //hillshade 不在 tracked 清單, 先單獨壓回(維持「底圖上、資料下」之疊序)
-                        if (vo.map.getLayer('terrain-hillshade')) vo.map.moveLayer('terrain-hillshade')
-                        each(vo.trackedLayerIds, (lid) => {
-                            if (vo.map.getLayer(lid)) vo.map.moveLayer(lid)
-                        })
-                        //再依圖徵型別面積序重排(點>線>面), 使點擊命中小面積圖徵(displayOrderByType=false 則不重排)
-                        vo.raiseFeatureLayersByType()
-                    }
-                }
+                if (vo.map && vo.mapLoaded) vo.redrawBaseMaps(prevBaseMaps, nextBaseMaps)
             }
             if (result.terrainChanged && vo.map && vo.mapLoaded) {
                 //僅倍率變更: 同來源就地 setTerrain(不移除/重建 DEM 來源 → 不重抓 DEM, hillshade 不動); 無法就地(未啟用地形、來源不在、拋錯)才整組重套
                 if (!(result.terrainExaggerationOnly && updateTerrainExaggeration(vo.map, vo.terrainMap))) vo.applyTerrain()
+            }
+            if (result.terrainChanged && vo.lost) vo.lost.todo.terrain = true
+        },
+
+        //底圖清單由 prevBaseMaps(地圖現況)改為 nextBaseMaps, 依差異之種類擇最小之更新
+        redrawBaseMaps(prevBaseMaps, nextBaseMaps) {
+            let vo = this
+            if (isBaseMapsPaintOnlyDiff(prevBaseMaps, nextBaseMaps)) {
+                //僅 paint(如 colorFillExtrusion/opacity)變更: 就地 setPaintProperty,
+                //不重建底圖 layer/source → 不重抓圖磚、不影響其他未變更圖層(無閃爍)
+                each(nextBaseMaps, (bm, k) => updateBaseMapPaint(vo.map, nextBaseMaps, k))
+            }
+            else if (!isBaseMapsStructuralDiff(prevBaseMaps, nextBaseMaps)) {
+                //僅順序/可見性/名稱(可含 paint)變更: 增量套用(setPaintProperty + setLayoutProperty + moveLayer),
+                //不重建 layer/source → 不重抓圖磚、不擾動資料圖層 z-order(無閃爍)
+                updateBaseMapsIncremental(vo.map, nextBaseMaps)
+                vo.showBaseMapStyles()
+            }
+            else {
+                vo.applyBaseMaps()
+                // applyBaseMaps 會移除後重新加入底圖圖層（無 beforeId），使底圖排在資料圖層之上；
+                // 因此需將所有已追蹤的資料圖層移回最頂層
+                //hillshade 不在 tracked 清單, 先單獨壓回(維持「底圖上、資料下」之疊序)
+                if (vo.map.getLayer('terrain-hillshade')) vo.map.moveLayer('terrain-hillshade')
+                each(vo.trackedLayerIds, (lid) => {
+                    if (vo.map.getLayer(lid)) vo.map.moveLayer(lid)
+                })
+                //再依圖徵型別面積序重排(點>線>面), 使點擊命中小面積圖徵(displayOrderByType=false 則不重排)
+                vo.raiseFeatureLayersByType()
             }
         },
 
@@ -1525,15 +1582,64 @@ export default {
 
         // ===== 資料圖層 =====
 
-        //執行載入時之一步(以方法名指定), 拋錯者記錄而不中斷其後各步(R26); 前面某步已使元件銷毀者不執行
-        runStep(name) {
+        //執行載入時之一步(方法名, 或另給函數), 拋錯者記錄而不中斷其後各步(R26); 前面某步已使元件銷毀者不執行
+        runStep(name, fun) {
             if (this.destroyed) return
             try {
-                this[name]()
+                fun ? fun() : this[name]()
             }
             catch (err) {
                 console.error(`[WMaplibreglVue] ${name} error:`, err)
             }
+        },
+
+        //依序執行數步; 某一步途中(如地圖之 dataloading 事件)銷毀者, 該步仍會對地圖加來源與圖層, 故地圖待其結束後才移除
+        runSteps(steps) {
+            let vo = this
+            vo.applying = true //非響應式
+            each(steps, (fun, name) => (isfun(fun) ? vo.runStep(name, fun) : vo.runStep(fun)))
+            vo.applying = false
+            if (vo.destroyed) removeMap(vo)
+        },
+
+        //繪圖環境遺失(R29): 引擎移除樣式而自留一份, 恢復後以該份(遺失當時者)重建; 其間對地圖增修來源、圖層或投影, 引擎會改用空白樣式, 恢復後全部圖層消失。
+        //故期間不動地圖, 元件內部之資料、面板與 opt 照常更新, 於此記下地圖現況與待補者, 恢復後才補做
+        onContextLost() {
+            let vo = this
+            if (vo.lost) return //恢復後之樣式尚未載完即再次遺失: 地圖仍為第一次遺失時者, 沿用原紀錄
+            vo.lost = { //非響應式
+                isLoaded: vo.mapLoaded,
+                baseMaps: vo.baseMapsDataTemp,
+                clusterKey: vo.prevClusterKey,
+                todo: {}, //待補者: projection、terrain 與各型圖徵清單之鍵
+            }
+            vo.mapLoaded = false
+        },
+
+        //樣式載入完成: 繪圖環境恢復後者, 補做遺失期間之變更; 沒有變更者不動地圖(使用端自行加入之圖層, 其疊序不變)
+        onStyleLoad() {
+            let vo = this
+            let lost = vo.lost
+            if (!lost) return //建圖後第一次載入
+            vo.lost = null
+            if (!lost.isLoaded) return //地圖載入前即遺失: 其 load 事件於恢復後才發出, 屆時全部套用
+            vo.mapLoaded = true
+            let { projection, terrain, ...sets } = lost.todo
+            let steps = {}
+            if (projection) steps.applyProjection = () => vo.applyProjection()
+            steps.redrawBaseMaps = () => {
+                resumeBaseMapSprite(vo.map)
+                let next = get(vo, 'panelBaseMaps.baseMaps', [])
+                if (!isEqual(lost.baseMaps, next)) vo.redrawBaseMaps(lost.baseMaps, next)
+                vo.showBaseMapStyles(true) //期間取得或下載失敗之樣式檔
+            }
+            if (terrain) steps.applyTerrain = () => vo.applyTerrain()
+            if (lost.clusterKey !== vo.prevClusterKey) steps.redrawPointSets = () => vo.redrawPointSets()
+            else if (hasPendingPointSets(vo.map, vo.pointSets)) sets.pointSets = true //圖標於遺失期間才載完者, 當時未繪製
+            each(sets, (v, t) => {
+                steps[t] = () => vo.renderSetsByType(t)
+            })
+            vo.runSteps(steps)
         },
 
         ensureDataProcessed() {
@@ -1607,9 +1713,11 @@ export default {
             return topRank > myRank //同點有更高優先型別 → 讓位
         },
 
-        clearTrackedByPrefix(prefix) {
-            let t = clearTrackedByPrefix(this.map, prefix, this.trackedLayerIds, this.trackedSourceIds)
+        //叢集設定改變: 點之來源與圖層須整組重建
+        redrawPointSets() {
+            let t = clearTrackedByPrefix(this.map, 'point-', this.trackedLayerIds, this.trackedSourceIds)
             this.trackedLayerIds = t.layerIds; this.trackedSourceIds = t.sourceIds
+            this.renderPointSets()
         },
 
         // -- 點 --
@@ -1618,13 +1726,16 @@ export default {
                 this.changePointSets()
             })
         },
-        //六型別 changeXxxSets 共用流程: copyOpt → 結構 diff(omit visible) → 早退時僅同步 visible → normalize → 面板清單 + render。
-        //o: { optKey, setsKey, defVisible, clickKey, normalize(sets), render(), stepOnIdle }
+        //六型別 changeXxxSets 共用流程: copyOpt → 結構 diff(omit visible) → 早退時僅同步 visible → normalize → 面板清單 + 繪製。
+        //o: { optKey, setsKey, defVisible, clickKey, normalize(sets), stepOnIdle }
         //注意: o.defVisible 須與該型別 normalize 內的 visible 預設值一致(point/polyline/polygon/geojson=true, image/contour=false),
         //兩處不一致會使「visible 同步早退」與「完整 normalize」對缺省 visible 的解讀不同
         processSetsChange(o) {
             let vo = this
-            let sets = copyOpt(optReader(vo.opt).read(o.optKey)); if (!isarr(sets)) sets = [] //其後之處理皆只動此副本, 不改寫使用端之資料
+            let raw = optReader(vo.opt).read(o.optKey)
+            let rows = readSetRows(raw)
+            let sets = copyOpt(raw); if (!isarr(sets)) sets = [] //其後之處理皆只動此副本, 不改寫使用端之資料
+            if (!vo._setRows) vo._setRows = {} //各型別上次處理時 opt 內各組之紀錄(R28), 與元件內部之各組同索引; 非響應式
             let eff = map(sets, (v) => omit(v, 'visible'))
             //全域 click 函數(opt.xxxSetsClick)不在 eff 內(位於 sets 之外), 須另以參考比對偵測——
             //否則 runtime 只更換 click 函數時會被結構早退擋下, 新函數永不進正規化資料
@@ -1633,18 +1744,20 @@ export default {
             let fcNow = o.clickKey ? readClick(vo.opt, o.clickKey) : null
             let clickChanged = o.clickKey ? vo._effClickFns[o.clickKey] !== fcNow : false
             if (!clickChanged && isEqual(vo._effSets[o.optKey] || [], eff)) {
+                vo._setRows[o.optKey] = rows
                 //結構未變: 僅同步 visible(涵蓋外部直接改 opt.xxxSets[k].visible 的路徑), 有差異才重新套用顯隱
                 if (vo.syncSetsVisible(vo[o.setsKey], sets, o.defVisible)) {
-                    vo.changeItemsDebounce(); if (vo.map && vo.mapLoaded) o.render()
+                    vo.changeItemsDebounce(); vo.drawSets(o.optKey)
                 }
                 return
             }
             vo._effSets[o.optKey] = eff
             if (o.clickKey) vo._effClickFns[o.clickKey] = fcNow
             vo[o.setsKey] = o.normalize(sets)
+            vo._setRows[o.optKey] = rows
             vo.changeItemsDebounce()
             if (vo.map) {
-                if (vo.mapLoaded) o.render()
+                if (vo.mapLoaded || vo.lost) vo.drawSets(o.optKey)
                 else if (o.stepOnIdle) vo.map.once('idle', () => vo.runStep(o.stepOnIdle)) //地圖依序呼叫同一事件之監聽, 拋錯會使其後者不執行
             }
         },
@@ -1657,7 +1770,6 @@ export default {
                 defVisible: true,
                 clickKey: 'pointSetsClick',
                 stepOnIdle: 'renderPointSets', //點圖層允許 map 尚未 load 完就排程渲染(once idle)
-                render: () => vo.renderPointSets(),
                 normalize: (sets) => {
                     let fc = readClick(vo.opt, 'pointSetsClick')
                     let norm = map(sets, (ps, kps) => {
@@ -1697,6 +1809,7 @@ export default {
             let tracked = { sourceIds: vo.trackedSourceIds, layerIds: vo.trackedLayerIds }
             //過期清理改於 impl 內以 kid 判斷(索引式 removeStaleSetLayers 會誤刪位移後的組)
             renderPointSetsImpl(vo.map, vo.pointSets, vo.clusterOpts, tracked, {
+                isDrawable: () => !vo.lost, //圖標為非同步載入, 完成時繪圖環境可能已遺失(R29)
                 registerIcon: (key, src, w, h) => registerIconImage(vo.map, key, src, w, h),
                 //kid 可能含 . 與 -(來自使用者 key), 須用陣列路徑查找, 不可用字串路徑
                 getPointData: (kid, kpt) => get(vo, ['pointSetsByKid', kid, 'points', kpt], null),
@@ -1752,7 +1865,6 @@ export default {
                 setsKey: 'polylineSets',
                 defVisible: true,
                 clickKey: 'polylineSetsClick',
-                render: () => vo.renderPolylineSets(),
                 normalize: (sets) => {
                     let fc = readClick(vo.opt, 'polylineSetsClick')
                     each(sets, (v) => {
@@ -1801,7 +1913,6 @@ export default {
                 setsKey: 'polygonSets',
                 defVisible: true,
                 clickKey: 'polygonSetsClick',
-                render: () => vo.renderPolygonSets(),
                 normalize: (sets) => {
                     let fc = readClick(vo.opt, 'polygonSetsClick')
                     //註: polygonSets.latLngs 不凍結, 回呼與插槽所得者維持可改寫; 繪製與中心計算用 readLatLngs 轉換後之新陣列, 不改寫此處之座標
@@ -1849,7 +1960,6 @@ export default {
                 setsKey: 'geojsonSets',
                 defVisible: true,
                 clickKey: 'geojsonSetsClick',
-                render: () => vo.renderGeojsonSets(),
                 normalize: (sets) => {
                     let fc = readClick(vo.opt, 'geojsonSetsClick')
                     return map(sets, (v, k) => {
@@ -1895,7 +2005,6 @@ export default {
                 optKey: 'imageSets',
                 setsKey: 'imageSets',
                 defVisible: false,
-                render: () => vo.renderImageSets(),
                 normalize: (sets) => {
                     let seenKid = {}
                     return map(sets, (im, k) => {
@@ -1932,7 +2041,6 @@ export default {
                 setsKey: 'contourSets',
                 defVisible: false,
                 clickKey: 'contourSetsClick',
-                render: () => vo.renderContourSets(),
                 normalize: (sets) => vo.normalizeContourSets(sets),
             })
         },
@@ -2018,7 +2126,11 @@ export default {
             })
         },
         changeItems() {
+            let rows = { ...this._setRows }
             this.items = buildItemsList(this.imageSets, this.pointSets, this.polylineSets, this.polygonSets, this.geojsonSets, this.contourSets)
+            each(this.items, (v) => {
+                itemRows.set(v, rows)
+            })
         },
 
         //同步 opt 端 visible 到已正規化資料並回傳是否有變更。
@@ -2058,15 +2170,70 @@ export default {
             }
             if (isfun(m[t])) m[t]()
         },
+        //資料變更後重繪一型; 地圖未載入者由其 load 事件全部套用, 繪圖環境遺失期間者於恢復後補做
+        drawSets(t) {
+            let vo = this
+            if (vo.map && vo.mapLoaded) vo.renderSetsByType(t)
+            else if (vo.lost) vo.lost.todo[t] = true
+        },
 
-        toggleItemVisible(i) {
-            let vo = this; let item = vo.items[i]; item.visible = !item.visible
-            set(vo, item.updatePath, item.visible); vo.setOptVisibleReactive(item.updatePath, item.visible)
-            if (!item.visible) {
-                let setKey = item.updatePath.replace('.visible', '')
-                vo.closePopupByOwner(setKey)
+        //圖層面板之操作與 modifyItemsVisible, 執行前皆須呼叫(R28): 使用端已改清單而元件尚未處理者(監看或防抖未到), 先以同一處理路徑處理完,
+        //操作即以現行清單為準, 其後之處理到來時已無差異而不重做。只比對各組本身與面板所列之欄位, 清單未改者不複製圖徵資料
+        flushOptSets() {
+            let vo = this
+            each(SETS_KEYS, (t) => {
+                if (isSetRowsChanged(optReader(vo.opt).read(t), get(vo._setRows, t))) vo.runStep(dataWatchs[t].replace('Debounce', ''))
+            })
+            vo.changeItems()
+        },
+
+        //改數組之顯隱: rows 為 items 之列(已為現行清單), getVisible(列, 索引)回傳非布林者該組不變。
+        //逐組以使用端之物件本身寫回, 不以索引: getVisible 為使用端之函數, 其內可能又改了清單, 已移除者不寫(不復活)
+        changeItemsVisible(rows, getVisible) {
+            let vo = this
+            let owners = map(rows, (v) => {
+                let [t, k] = v.updatePath.split('.')
+                return { t, k: Number(k), owner: vo._setRows[t][k].owner }
+            })
+            let types = {} //顯隱有變更之型別: 僅重繪此等型別
+            try {
+                each(rows, (v, i) => {
+                    let b = getVisible(v, i)
+                    let { t, k, owner } = owners[i]
+                    let at = findOptSet(optReader(vo.opt).read(t), k, owner) //於使用端清單之現行索引
+                    let n = findSetRow(vo._setRows[t], k, owner) //於元件內部之索引
+                    if (!isbol(b) || at < 0 || n < 0) return
+                    vo.setOptVisibleReactive(`${t}.${at}.visible`, b)
+                    vo._setRows[t][n].visible = optReader(owner).read('visible') //自己所寫者不視為使用端之更改
+                    let cur = vo[t][n].visible //不取 v.visible: getVisible 內可能又改過顯隱並已重繪
+                    if (!b && cur) vo.closePopupByOwner(`${t}.${n}`)
+                    if (cur !== b) types[t] = true
+                    vo[t][n].visible = b
+                })
             }
-            if (vo.map && vo.mapLoaded) vo.renderSetsByType(item.updatePath.split('.')[0])
+            finally {
+                each(types, (b, t) => vo.drawSets(t))
+                vo.flushOptSets()
+            }
+        },
+
+        //點圖層面板之第 i 列; ev 為該核取方塊之 change 事件, seen 為畫面上該列之物件(未給者取現行之第 i 列)。
+        //畫面之更新晚於 items, items 之更新又晚於各組之處理, 故所點者一律以該列產生時之紀錄認定, 不以列號
+        toggleItemVisible(i, ev, seen = this.items[i]) {
+            let vo = this
+            if (!itemRows.has(seen) || vo.destroyed) return
+            let [t, k] = seen.updatePath.split('.')
+            let olds = itemRows.get(seen)[t]
+            vo.flushOptSets()
+            let path = `${t}.${findClickedRow(olds, vo._setRows[t], Number(k))}.visible`
+            vo.changeItemsVisible(vo.items.filter((v) => v.updatePath === path), () => !seen.visible)
+            //瀏覽器已切換所點之方塊, 而該列其後可能改為另一組; Vue 只在該列之值改變時才寫入, 故另行對齊
+            let el = get(ev, 'target', null)
+            if (el) {
+                vo.$nextTick(() => {
+                    el.checked = get(vo.items, [i, 'visible'], false)
+                })
+            }
         },
 
         // ===== Popup / Tooltip =====
@@ -2178,7 +2345,7 @@ export default {
          *
          * @param {String} name 輸入疊加層名稱(baseMaps[i].name), 須為非空字串, 嚴格比對(不去空白、區分大小寫)
          * @param {Number|String} val 輸入透明度, 須為0~1之有效數字(數字或數字字串, 如0.3、'0.3'); NaN、Infinity、'abc'、''、null、布林等非有效數字, 或超出0~1(如1.5、-0.2)皆回傳false且不改繪製(不夾限)
-         * @returns {Boolean} 回傳是否已套用: true為已套用至地圖; false為未套用(不拋錯)——地圖尚未載入、查無名稱、名稱對到多個條目(同名疊加層, 或疊加層與底圖同名, 不擇一)、名稱對到底圖(colorShade非空字串)、type為'style'、圖層尚未加入(如url無效被略過)、val無效或超出0~1
+         * @returns {Boolean} 回傳是否已套用: true為已套用至地圖; false為未套用(不拋錯)——地圖尚未載入、WebGL繪圖環境遺失期間、查無名稱、名稱對到多個條目(同名疊加層, 或疊加層與底圖同名, 不擇一)、名稱對到底圖(colorShade非空字串)、type為'style'、圖層尚未加入(如url無效被略過)、val無效或超出0~1
          */
         previewOverlayOpacity(name, val) {
             if (!this.map || !this.mapLoaded) return false //地圖尚未載入(圖層尚未加入)
@@ -2280,20 +2447,24 @@ export default {
             return center
         },
 
+        /**
+         * 逐一決定圖層面板所列各組(六型圖徵清單之全部組)之顯隱, 並寫回opt各組之visible
+         * 以呼叫當下opt之清單為準: 同一輪內先增刪或換掉清單再呼叫者亦然
+         *
+         * @param {Function} fun 輸入決定顯隱之函數, 逐組呼叫fun(v, k): v為{ name: 標題, msg: 說明, order, visible: 目前是否顯示, updatePath: 該組於opt之路徑, 如'pointSets.0.visible' }, k為面板之列序;
+         *   須回傳布林值, true為顯示、false為隱藏; 回傳其他值(含沒有回傳)者該組不變, 每個元件警告一次。非函數者不動作
+         */
         modifyItemsVisible(fun) {
-            let vo = this; if (!isfun(fun)) return
-            let hiddenKeys = []
-            let changedTypes = {} //僅重繪實際有顯隱變更的型別
-            each(vo.items, (v, k) => {
+            let vo = this; if (!isfun(fun) || vo.destroyed) return
+            vo.flushOptSets()
+            vo.changeItemsVisible(vo.items, (v, k) => {
                 let b = fun(v, k)
-                if (!b && v.visible) hiddenKeys.push(v.updatePath.replace('.visible', ''))
-                if (v.visible !== b) changedTypes[v.updatePath.split('.')[0]] = true
-                v.visible = b; set(vo, v.updatePath, b); vo.setOptVisibleReactive(v.updatePath, b)
+                if (!isbol(b) && !vo.isBadVisible) {
+                    vo.isBadVisible = true //非響應式
+                    console.warn('[WMaplibreglVue] invalid return value of the function given to modifyItemsVisible: must be a boolean, the item is not changed')
+                }
+                return b
             })
-            each(hiddenKeys, (setKey) => {
-                vo.closePopupByOwner(setKey)
-            })
-            if (vo.map && vo.mapLoaded) each(Object.keys(changedTypes), (t) => vo.renderSetsByType(t))
         },
     },
 }

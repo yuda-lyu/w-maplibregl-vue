@@ -18,7 +18,7 @@ let toList = (v) => Array.isArray(v) ? v.flatMap(toList) : typeof v === 'string'
 /**
  * 虛擬節點轉為一般物件; 註解(v-if 不成立者)與空白文字不列
  * @param {Object} vnode - Vue 2 之 VNode
- * @returns {Object} { tag, key, ref, cls, attrs, style, html, on, text, children }: cls 為類名陣列, html 為 v-html 之內容, text 為全部子文字
+ * @returns {Object} { tag, key, ref, cls, attrs, props, style, html, on, text, children }: cls 為類名陣列, props 為 DOM 屬性(如 checked), html 為 v-html 之內容, text 為全部子文字
  */
 export function toTree(vnode) {
     let d = vnode.data || {}
@@ -30,6 +30,7 @@ export function toTree(vnode) {
         ref: d.ref,
         cls: [...toList(d.staticClass), ...toList(d.class)],
         attrs: { ...d.attrs, ...opt.propsData },
+        props: d.domProps || {},
         style: Object.assign({}, d.staticStyle, ...[d.style].flat()),
         html: (d.domProps || {}).innerHTML,
         on: d.on || opt.listeners || {},

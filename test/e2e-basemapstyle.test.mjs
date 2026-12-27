@@ -191,6 +191,7 @@ describe('e2e-basemapstyle', function() {
         await waitIdle()
         await waitColor(page, EMPTY, '底圖未出現')
         await waitUntilExist(page, '點位已繪出', () => window.__d.vm.getMapObject().queryRenderedFeatures().some((f) => f.geometry.type === 'Point')) //S-ok
+        await waitUntilExist(page, '面板列出點位組', () => [...document.querySelectorAll('#e2eHost .clsPanel label')].some((l) => l.innerText.trim() === 'ps')) //面板清單為延後更新, 晚於點位繪出
         assert.deepEqual(await ev(() => [...document.querySelectorAll('#e2eHost .clsPanel label')].filter((l) => l.querySelector('input').checked).map((l) => l.innerText.trim())), ['底圖A', 'ps']) //S-ok: 面板照常
         let n = reqs.length
         assert.ok(n >= 1)

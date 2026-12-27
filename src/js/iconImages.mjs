@@ -48,7 +48,8 @@ export function registerIconImage(map, key, src, tw, th) {
         let img = new Image()
         img.crossOrigin = 'anonymous' //跨域圖片須帶 CORS 載入, 否則 canvas 被污染後 getImageData 會 throw
         img.onload = () => {
-            if (!isWant(latest[key])) { //已有更新的內容意圖, 或該 key 已不再使用: 棄置不得覆寫新圖或留在地圖上
+            //已有更新的內容意圖, 或該 key 已不再使用: 棄置不得覆寫新圖或留在地圖上; 地圖已銷毀或繪圖環境遺失(引擎清空 style)者亦棄置, 恢復後重繪時重新載入(R29)
+            if (!isWant(latest[key]) || !map.style) {
                 resolve(); return
             }
             //所有 map 操作皆入 try: 元件卸載後 map.remove() 會清掉 style, 待載回呼再碰 map 必 throw,

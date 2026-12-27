@@ -21,7 +21,7 @@
 import assert from 'assert/strict'
 import { mock } from 'node:test'
 import Vue from 'vue'
-import { createBaseMapStyleLoader, getBaseMapStyle, needBaseMapStyle, setBaseMapSprite, stopBaseMapSprite, isBaseMapSpriteHalted } from '../src/js/baseMapStyles.mjs'
+import { createBaseMapStyleLoader, getBaseMapStyle, needBaseMapStyle, setBaseMapSprite, stopBaseMapSprite, isBaseMapSpriteHalted, resumeBaseMapSprite } from '../src/js/baseMapStyles.mjs'
 import { applyBaseMaps, addBaseMapStyles } from '../src/js/basemapManager.mjs'
 import { loadWithStubs, removeTmp } from './tools/loadWithStubs.mjs'
 
@@ -964,6 +964,68 @@ describe('unit-baseMapStyles', function() {
                 throw new Error('not done')
             }
             assert.throws(() => setBaseMapSprite(m, 'a'), /^Error: not done$/) //S-asset
+        })
+
+        it('SA12 繪圖環境恢復後接手引擎自行重新起始之圖示載入: 其後切換者中止得到; 先前因沒有可見者而中止者維持中止; 非本檔所設、使用端另加圖示或已改設、引擎沒有在載入者不碰', function() {
+            //引擎恢復: 樣式換新, 全部來源合為一次載入
+            let revive = (m) => {
+                let { setSprite } = m.style
+                m.style = { setSprite, _spriteRequest: null }
+                let sprites = m.sprites
+                m.sprites = []
+                m.addSprite('engine')
+                m.sprites = sprites
+                m.loads[m.loads.length - 1].url = sprites.map((v) => v.url).join('+')
+            }
+            let start = (...us) => {
+                let m = genSpriteMap()
+                us.forEach((u) => setBaseMapSprite(m, u))
+                return m
+            }
+            let urlsOf = (m) => m.loads.map((l) => l.url)
+            let m = start('a')
+            m.loads[0].end()
+            revive(m)
+            m.sprites = [{ id: 'default', url: 'a' }]
+            resumeBaseMapSprite(m)
+            assert.deepEqual([urlsOf(m), abortedOf(m)], [['a', 'a', 'a'], [false, true, false]]) //R29
+            setBaseMapSprite(m, 'b') //恢復後隨即切換
+            assert.deepEqual([urlsOf(m), abortedOf(m)], [['a', 'a', 'a', 'b'], [false, true, true, false]])
+            m.loads[3].end()
+            for (let i of [1, 2]) m.loads[i].end()
+            assert.equal(m.icons, 'b')
+            //先前已中止者
+            m = genSpriteMap(genMap())
+            setBaseMapSprite(m, 'a')
+            addBaseMapStyles(m, [])
+            revive(m)
+            m.sprites = [{ id: 'default', url: 'a' }]
+            resumeBaseMapSprite(m)
+            assert.deepEqual([urlsOf(m), abortedOf(m), isBaseMapSpriteHalted(m, 'a')], [['a', 'a'], [true, true], true]) //R29
+            //不碰者
+            for (let [name, fun] of Object.entries({
+                使用端另加圖示: (m) => {
+                    m.sprites = [{ id: 'default', url: 'a' }, { id: 'own', url: 'own' }]
+                },
+                使用端已改設來源: (m) => {
+                    m.sprites = [{ id: 'default', url: 'z' }]
+                },
+                引擎沒有在載入: (m) => {
+                    m.sprites = [{ id: 'default', url: 'a' }]
+                    m.style._spriteRequest = null
+                },
+            })) {
+                let m = start('a')
+                m.loads[0].end()
+                revive(m)
+                fun(m)
+                resumeBaseMapSprite(m)
+                assert.deepEqual([m.loads.length, abortedOf(m)], [2, [false, false]], name) //R29
+            }
+            m = genSpriteMap()
+            m.setSprite('own')
+            resumeBaseMapSprite(m)
+            assert.deepEqual([m.loads.length, abortedOf(m)], [1, [false]]) //R29: 本檔未曾設定者
         })
 
         it('SA11 沒有可見之 style 型底圖時中止本檔起始而未完成者: 使用端起始者與已結束者不碰; 中止後之再顯示與較晚到達者之處置', function() {

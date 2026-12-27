@@ -7,6 +7,7 @@
 import assert from 'assert/strict'
 import { computeClusterOpts } from '../src/js/configProcessor.mjs'
 import { registerIconImage, dropIconImage } from '../src/js/iconImages.mjs'
+import { hasPendingPointSets } from '../src/js/layerRenderers.mjs'
 import { loadWithStubs, removeTmp } from './tools/loadWithStubs.mjs'
 
 
@@ -133,6 +134,8 @@ describe('unit-pointIcons', function() {
             scheduleRaiseFeatureLayers() {},
             syncSetsVisible: C.methods.syncSetsVisible,
             processSetsChange: C.methods.processSetsChange,
+            drawSets: C.methods.drawSets,
+            renderSetsByType: C.methods.renderSetsByType,
             renderPointSets: C.methods.renderPointSets,
         }
         let handlers = {}
@@ -142,6 +145,7 @@ describe('unit-pointIcons', function() {
         let data = (kid) => map.sources[`point-${kid}-src`].data.features
         return {
             map,
+            vm,
             set: (sets) => {
                 vm.opt.pointSets = sets
                 C.methods.changePointSets.call(vm)
@@ -228,6 +232,52 @@ describe('unit-pointIcons', function() {
             assert.equal(s.map.sources['point-k-s-src'].data, d0)
             s.set([circle(2)])
             assert.equal(s.map.sources['point-k-s-src'].data.features[0].geometry.coordinates[0], 2)
+        })
+    })
+
+    describe('繪圖環境遺失期間(R29)', function() {
+
+        it('圖標於遺失期間載完者不動地圖且不警告, 列為尚未繪製; 恢復後重繪即顯示。已繪製、隱藏、沒有點集合者不列', async function() {
+            let warn0 = console.warn
+            let warns = []
+            console.warn = (...a) => warns.push(a)
+            try {
+                let s = genStage()
+                assert.equal(hasPendingPointSets(s.map, []), false)
+                assert.equal(hasPendingPointSets(s.map, undefined), false)
+                s.set([mk('A'), mk('B', { key: 't', visible: false })])
+                assert.equal(hasPendingPointSets(s.map, s.vm.pointSets), true) //載入中
+                //遺失: 引擎清空 style
+                s.map.style = null
+                s.vm.lost = { todo: {} }
+                await s.finish(0)
+                assert.deepEqual([s.keys(), Object.keys(s.map.sources), Object.keys(s.map.layers), warns], [[], [], [], []])
+                assert.equal(hasPendingPointSets(s.map, s.vm.pointSets), true)
+                //恢復
+                s.map.style = {}
+                s.vm.lost = null
+                s.vm.renderPointSets()
+                await s.finish(1)
+                assert.deepEqual(s.read('k-s'), shown('A'))
+                assert.equal(hasPendingPointSets(s.map, s.vm.pointSets), false)
+                //沒有識別碼之組, 同繪製時以索引代之
+                s.vm.pointSets = [{ ...s.vm.pointSets[0], kid: undefined }]
+                s.vm.renderPointSets()
+                assert.equal(hasPendingPointSets(s.map, s.vm.pointSets), true)
+                await s.finish(2)
+                assert.equal(hasPendingPointSets(s.map, s.vm.pointSets), false)
+            }
+            finally {
+                console.warn = warn0
+            }
+        })
+
+        it('圖標已登錄而繪製前遺失者(樣式已恢復而尚未載完)不繪製', async function() {
+            let s = genStage()
+            s.set([mk('A')])
+            s.vm.lost = { todo: {} }
+            await s.finish(0)
+            assert.deepEqual([Object.keys(s.map.sources), hasPendingPointSets(s.map, s.vm.pointSets)], [[], true])
         })
     })
 

@@ -31,38 +31,48 @@
   1. zoom 與 center **同時**需變更時,單一 `map.jumpTo({ center, zoom })`(瞬移,與僅變更 zoom 之 `setZoom` 一致);僅 center 變更仍 `panTo`(動畫),僅 zoom 變更仍 `setZoom`.「zoom 需變更」以**範圍變更前**之現行層級與範圍變更後之現行層級**任一**與 `opt.zoom` 不同判定(`needZoom`):範圍變更可能把現行層級拉到恰等於父層明給之 zoom,若只以拉入後判斷則僅剩 center 走 `panTo`,globe 下 maplibre 會依緯度差調整層級而丟掉父層明給之 zoom(例:globe zoom 7,同 tick `maxZoom=5`、`zoom=5`、center 緯度 60° → 4.14).
   2. 範圍變更(`applyZoomRange`)期間 `holdWriteBack=true`:`zoomend/moveend` 不回寫 `opt`(maplibre 於範圍外之現行層級被拉入時**同步**觸發 zoomend/moveend,護欄使舊 center 不會於範圍變更期間被寫回 `opt.center`).**縱深防禦**:R12-1 之 `needZoom` 判定使範圍拉入時必走 `jumpTo`(其 moveend 於同一呼叫內寫入新 center),故停用護欄於 e2e 已無可觀察差異(變異檢驗 M2:Z9、Z9b、Z9c 皆仍綠);保留以免範圍變更連帶之 moveend 暫時把舊 center 寫進父層 `opt`.
   3. 呼叫地圖後**以地圖實際層級回寫** `opt.zoom`(maplibre 之 `jumpTo` 以夾後值判斷 `zoomChanged`,請求值被夾成同值時不觸發 zoomend,不補寫則 `opt.zoom` 與地圖脫節);比較前須判 `isnum(opt.zoom)`,不可對非數值強制轉型(`Number(Symbol)` 拋 TypeError、`Number(true)===1`).
-  4. 比較用容差(`Math.abs(a-b) > 1e-9`)而非 `!==`(浮點雜訊不視為變更).
-  5. 元件發起之平移動畫(`panTo`,約 500 ms)未結束又要改 zoom 時,經 `panTarget` 一併落定(`jumpTo({ center: panTarget, zoom })`,且僅當 `map.isMoving()` 為真):`setZoom/jumpTo/panTo` 第一步 `stop()` 會**同步**結束進行中動畫並補發 `moveend`,否則動畫中途點被寫回 `opt.center`、新 center 永久遺失;使用者手勢造成之動畫不設 `panTarget`(避免把使用者拖曳拉回舊 center).**`panTarget` 須於 `panTo` 呼叫之後設**(`panTarget = map.isMoving() ? 目標 : null`):`panTo` 之 `stop()` 會同步補發被中斷動畫(如前一次 `opt.center` 變更之平移)之 moveend,其 handler 清除 `panTarget`,先設則被清掉而第二段動畫中改 zoom 走 `setZoom`,第二個 center 永久遺失(Z11b).
+  4. 比較用容差(`isPoseNear`,`1e-9`,定義於 `src/js/poseEcho.mjs`)而非 `!==`(浮點雜訊不視為變更).此容差只供分辨浮點雜訊,**不得放大來吸收父層之取位**:取位可差到半度以上,放大後真正不同之位姿亦被忽略(取位見第 10 點).
+  5. (2026-12-28 起,要改 center 而地圖尚在移動中者,`changeOpt` 先以 `holdCenter` 護欄呼叫 `map.stop()`:其同步補發之 `moveend` 不寫中心,故不會蓋掉父層剛給之值;層級照常寫回.)元件發起之平移動畫(`panTo`,約 500 ms)未結束又要改 zoom 時,經 `panTarget` 一併落定(`jumpTo({ center: panTarget, zoom })`,且僅當 `map.isMoving()` 為真):`setZoom/jumpTo/panTo` 第一步 `stop()` 會**同步**結束進行中動畫並補發 `moveend`,否則動畫中途點被寫回 `opt.center`、新 center 永久遺失;使用者手勢造成之動畫不設 `panTarget`(避免把使用者拖曳拉回舊 center).**`panTarget` 須於 `panTo` 呼叫之後設**(`panTarget = map.isMoving() ? 目標 : null`):`panTo` 之 `stop()` 會同步補發被中斷動畫(如前一次 `opt.center` 變更之平移)之 moveend,其 handler 清除 `panTarget`,先設則被清掉而第二段動畫中改 zoom 走 `setZoom`,第二個 center 永久遺失(Z11b).
   6. 不經 `zoomend` 之層級/中心變更(切換投影 `setProjection` 帶約束遷移 transform 且不發 zoomend/moveend、容器 `resize()` 只發 resize/moveend)後以 `syncZoomFromMap()`/`syncCenterFromMap()` 重讀地圖層級與中心並同步 `currentZoom/currentCenter/opt.zoom/opt.center`(僅差 >1e-9 才寫,故不覆蓋父層尚未處理之賦值;中心同步於動畫進行中不做〔中途點非最終值,動畫結束之 moveend 會寫回〕):投影切換經 `projectiontransition` 事件(maplibre 於 `migrateProjection` 後同步發出,涵蓋 `load` 後之自動投影、`changeOpt` 之 `opt.projection`、使用端經 `getMapObject().setProjection`),resize 經 `moveend`.
   7. 建圖後若 `opt.zoom`(未給/非數值者為預設 6)與地圖實際層級不同(被地圖夾入範圍),回寫實際層級;與地圖一致者(含未給 `opt.zoom` 而預設 6 落在範圍內)**不回寫、不新增鍵**.不一致卻不回寫,日後第一次無關之 opt 變更會觸發 `setZoom(過期值) → jumpTo → stop()`,中斷使用者進行中之手勢/慣性(Z14c:`maxZoom:4` 且未宣告 `zoom` 鍵).
   8. **任何新增之「元件改寫 `opt`」欄位須先登錄於本規則,並附同 tick、跨 tick 多欄位賦值之測試.**
-  9. **`changeOpt` 所引起之移動,面板之經緯度文字於地圖停下後等於地圖中心**(文字平時為滑鼠位置:`mousemove` 更新;`moveend` 不更新,故未宣告 `center` 者以鍵盤、滾輪或程式平移後文字不變,與 w-leaflet-vue 相同,屬既有行為):`changeOpt` 以 `panTarget` 為先,沒有才取 `opt.center`(`:1266`).元件發起之平移未結束時,`opt.center` 可能是被中斷之動畫當下之位置(`panTo` 之 `stop()` 補發 moveend 所寫);未宣告 `center` 者,動畫結束後之寫回不觸發監看,只取 `opt.center` 時文字會停在該處.
+  9. **`changeOpt` 所引起之移動,面板之經緯度文字於地圖停下後等於地圖中心**(文字平時為滑鼠位置:`mousemove` 更新;`moveend` 不更新,故未宣告 `center` 者以鍵盤、滾輪或程式平移後文字不變,與 w-leaflet-vue 相同,屬既有行為):`changeOpt` 以 `panTarget` 為先,沒有才取 `opt.center`(`changeOpt` 之 `loc`).元件發起之平移未結束時,`opt.center` 可能是被中斷之動畫當下之位置(`panTo` 之 `stop()` 補發 moveend 所寫);未宣告 `center` 者,動畫結束後之寫回不觸發監看,只取 `opt.center` 時文字會停在該處.
+  10. **父層取位後寫回者,地圖至多再移動一次即靜止**(2026-12-28,晚於 1.0.151;`src/js/poseEcho.mjs` 之 `createPoseEcho`,每個元件實例一個):
+     - 父層監看位姿而把寫出之值取位(0～6 位;四捨五入、捨去、向下取整)、轉字串或換新陣列後寫回者,以「所給之值是否為元件寫出之值取位所得」辨認,**不以差距大小判斷**.父層所用之位數與取位方式由第一次寫回得知,其後須相符才視為寫回.
+     - 第一次寫回者照常移動一次;其落點再被取位而寫回者接受、不移動、不改寫.故 `center`、`zoom` 各至多移動一次,終值為父層所給之值.
+     - 地圖正因 `changeOpt` 以外之原因移動(拖曳、滾輪、公開方法之動畫)時,所給之值為 3 秒內寫出之值(或最近一次寫出之值)取位而來者不移動;停下時以地圖實際位姿寫回.
+     - 恰在半位者(5.5 取整)只認四捨五入實際所得之一側(`Math.round`、`toFixed`、以字串移位三種算式之結果);另一側為真正不同之位姿.已接受而留在 `opt` 之值(`kept`),於其後之移動途中再判到者仍為接受,不當成新收到之舊值.紀錄以 3 秒淘汰(最近一筆除外),筆數上限 200 只防無限增加.
+     - 其他位姿照常移動.範圍變更(`applyZoomRange`)後先前之辨認作廢(`forget`),再給者重新移動一次.
+     - 寫出位姿一律經 `writePose`(與 `opt` 相同者不寫,仍記下供辨認);`zoom` 另經 `writeZoom`,與所給者只差浮點雜訊時以所給者為準.落點與所求中心只差浮點雜訊者,`moveend` 寫回所求之值(`24.000000000000014` → `24`):寫出雜訊會使取位之父層誤以為又移動了.
+- **R12-10 之成因**(改前):`changeOpt` 比較 `opt` 與地圖現況,不同就移動;地圖停下即把精確值寫回 `opt`,父層之監看再取位,`opt` 又與地圖不同,於是再移動.每一輪皆有真實差距,故與容差無關;`panTo` 每輪約 0.5 秒,持續不止.
 - **why**:HEAD 實測 `opt.center=[23.5,120.9]; opt.zoom=14` 同 tick(三種賦值順序皆然,及整個換新 `opt` 物件)→ 地圖與 `opt.center` 皆回到舊 center:`changeOpt` 先 `setZoom` → maplibre 同步觸發 `moveend` → 把尚未平移之舊 center 寫回 `opt.center` → 第二輪 watcher 再 `panTo` 回舊值;平移動畫中改 zoom 同理(中途點);切換投影/resize 後 `opt.zoom` 與地圖失步(例 0.4 vs 1.2288).`maplibre-gl-dev.mjs:55005`、`:55431-55451`、`:55564-55576`(`stop()` 補發事件與 `_stopHandlers`)、`:47370-47373`(`setProjection` 不發事件).**公開 `Map` 沒有 `isEasing()`**(僅內部 `Camera` 類),平移動畫狀態須自維護(`panTarget`).
-- **盤點**:`Grep "vo\.opt\.[a-zA-Z]+ *=[^=]" src/components/WMaplibreglVue.vue`(元件改寫 opt 之全部站點);`Grep "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo)" src`(元件對地圖之相機呼叫全部站點).
+- **盤點**:`Grep "writeOpt\(" src/components`(元件改寫 `opt` 之全部出口:`writePose` 1、`syncBaseMapsToOpt` 2、`setOptVisibleReactive` 1,共 4 處);`Grep "(writePose|writeZoom)\(" src/components/WMaplibreglVue.vue`(位姿寫回之全部站點);`Grep "vo\.opt\.[a-zA-Z]+ *=[^=]" src/components/WMaplibreglVue.vue`(直接賦值,須為 0);`Grep "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo|stop)" src`(元件對地圖之相機呼叫全部站點).
 - **站點全集(2026-10-16,實作後)**:見本規則末〈實作後站點表〉.
-- **已知限制**:L6(見 R11);`holdWriteBack` 為全域護欄而非 eventData 標記——`setMinZoom/setMaxZoom` 不收 eventData,範圍變更路徑仍須護欄,故不採標記法;**L7** 經元件公開方法 `panTo/centerTo`(`WMaplibreglVue.vue` 的 `panTo` 方法)發起之平移動畫、叢集展開 `easeTo`、縮放按鈕、羅盤等**非 `changeOpt` 發起**之動畫進行中,父層同時改 `opt.zoom`/`opt.center` 者,以 maplibre `stop()` 語意中斷動畫並以當下點寫回 `opt.center`(父層賦值之值不被吞;但公開 `panTo` 之目標會被動畫中途點取代)——`panTarget` 只涵蓋 `changeOpt` 內 `panTo`,未納入公開方法(罕見且不屬 issue #3 範圍).
-- **R12-4(容差)無自動化測試**:`!==` 與 1e-9 容差之差異僅為多餘一次無實際位移之 `setZoom`(浮點雜訊),使用者可觀察結果相同;以盤點(`Grep "1e-9" src/components/WMaplibreglVue.vue`,現 5 處:`:952`、`:1062`、`:1074`、`:1231`、`:1263`)與變異檢驗(M7:改回 `!==` 時 E2E-Z1 仍綠)確認不可由 e2e 觀察,刻意不補測.
-- **測試**:E2E-Z8(center+zoom 同 tick)、Z8b(整個換新 opt,含 opt 值)、Z9(範圍+center 同 tick)、Z9b(範圍+zoom+center 同 tick)、Z9c(globe 下範圍+zoom+較高緯度 center,R12-1 `needZoom` 判定之鑑別案例)、Z11(平移動畫中改 zoom,跨 tick;賦值當下是否仍在動畫中由範例頁記錄於 `window.__movingAtZoom` 並於測試斷言為前提,不靠測試端兩次點擊之間隔)、Z11b(連續兩次改 center 後第二段動畫中改 zoom,R12-5 `panTarget` 設定順序之鑑別案例)、Z12(切換投影,含 center)、Z12b(經公開 API `setProjection`)、Z13(resize)、Z14(初始超界回寫與不新增鍵)、Z14c(未宣告 `zoom` 鍵而預設 6 落在範圍外,R12-7;以範例頁包裝之 `Map.prototype.setZoom/jumpTo` 呼叫記錄斷言其後無關之 opt 變更不呼叫)、Z17/Z17b(center 非法值,執行期與建圖)、Z18–Z21(開啟地形);`unit-optWatch`〈面板之經緯度文字〉5 案(R12-9:改 center、使用者平移、縮放動畫中整個換新 `opt`〔未宣告 center、zoom;只宣告 zoom〕、平移動畫中再次賦值未宣告之 center).R12-9 另以真瀏覽器跑 4 種情境各 2 次,停下後之文字皆等於地圖中心;1.0.145 於「只宣告 zoom」者停在動畫中斷處.
+- **已知限制**:L6(見 R11);`holdWriteBack` 為全域護欄而非 eventData 標記——`setMinZoom/setMaxZoom` 不收 eventData,範圍變更路徑仍須護欄,故不採標記法;**L7** 經元件公開方法 `panTo/centerTo`(`WMaplibreglVue.vue` 的 `panTo` 方法)發起之平移動畫、叢集展開 `easeTo`、縮放按鈕、羅盤等**非 `changeOpt` 發起**之動畫進行中,父層同時改 `opt.zoom`/`opt.center` 者,以 maplibre `stop()` 語意中斷動畫並以當下點寫回 `opt.center`(父層賦值之值不被吞;但公開 `panTo` 之目標會被動畫中途點取代)——`panTarget` 只涵蓋 `changeOpt` 內 `panTo`,未納入公開方法(罕見且不屬 issue #3 範圍);2026-12-28 起,父層於此等動畫中寫回**先前之位姿取位後之值**者不中斷動畫(第 10 點),給其他位姿者照舊.
+- **第 10 點之已知限制**:①使用者操作中,父層所給之新位姿恰等於剛寫出之值取位者,被當成寫回而不移動;②到不了之層級(墨卡托縮到底 0.23 而父層取整為 0)第一次由元件寫回實際值(R12-3),父層再給同值則接受,`opt.zoom` 保留所給之值至地圖之層級下次改變(只平移者不改寫);③`center`、`zoom` 分兩次寫回者各移動一次;④父層之捨去算式自身不穩定(`Math.trunc(8.87 * 100) / 100` 得 8.86)者,地圖與 `opt` 至多差一個末位單位;⑤向上取整(`Math.ceil`)不辨認,維持改前行為;⑥滾輪事件後約 40 毫秒內,引擎尚未回報移動中(`isMoving()` 為假),此時才收到延後寫回之舊值者,地圖移動一次(不逾一個取位單位,不循環).
+- **R12-4(容差)無自動化測試**:`!==` 與 1e-9 容差之差異僅為多餘一次無實際位移之 `setZoom`(浮點雜訊),使用者可觀察結果相同;以盤點(`Grep "1e-9" src` 除 `maplibreWorkerInline.mjs`,只 `poseEcho.mjs` 1 處;`Grep "isPoseNear\(" src`)與變異檢驗(M7:改回 `!==` 時 E2E-Z1 仍綠)確認不可由 e2e 觀察,刻意不補測.
+- **測試**:E2E-Z8(center+zoom 同 tick)、Z8b(整個換新 opt,含 opt 值)、Z9(範圍+center 同 tick)、Z9b(範圍+zoom+center 同 tick)、Z9c(globe 下範圍+zoom+較高緯度 center,R12-1 `needZoom` 判定之鑑別案例)、Z11(平移動畫中改 zoom,跨 tick;賦值當下是否仍在動畫中由範例頁記錄於 `window.__movingAtZoom` 並於測試斷言為前提,不靠測試端兩次點擊之間隔)、Z11b(連續兩次改 center 後第二段動畫中改 zoom,R12-5 `panTarget` 設定順序之鑑別案例)、Z12(切換投影,含 center)、Z12b(經公開 API `setProjection`)、Z13(resize)、Z14(初始超界回寫與不新增鍵)、Z14c(未宣告 `zoom` 鍵而預設 6 落在範圍外,R12-7;以範例頁包裝之 `Map.prototype.setZoom/jumpTo` 呼叫記錄斷言其後無關之 opt 變更不呼叫)、Z17/Z17b(center 非法值,執行期與建圖)、Z18–Z21(開啟地形);`unit-optWatch`〈面板之經緯度文字〉5 案(R12-9:改 center、使用者平移、縮放動畫中整個換新 `opt`〔未宣告 center、zoom;只宣告 zoom〕、平移動畫中再次賦值未宣告之 center).R12-9 另以真瀏覽器跑 4 種情境各 2 次,停下後之文字皆等於地圖中心;1.0.145 於「只宣告 zoom」者停在動畫中斷處.R12-10:`unit-poseEcho`(判定段;元件段以假地圖計相機呼叫次數)、`e2e-optsync` E2E-O1(真滑鼠拖曳加父層取位寫回:4 位、0 位、6 位字串)、E2E-O2(墨卡托縮到底而父層取整)、E2E-O3(拖曳中延後寫回舊值).
 - **變異檢驗(2026-10-16,`tmp/probe-run02/mutate.mjs`、`mutate2.mjs`,逐一破壞單一機制後跑對應 e2e,結束必還原)**:第一輪:M1 停用 `panTarget` 分支 → Z11 紅;M3 停用 `syncZoomFromMap` → Z12、Z13 紅;M4 停用同 tick 單一 `jumpTo` → Z8、Z8b 紅;M5 停用 center 驗證 → Z17 紅;M6 停用建圖後回寫 → Z14 紅;M7 改回 `!==` → Z1 仍綠(見 R12-4).第二輪(外審後新增機制;紅燈訊息實測值):M8 `panTarget` 改為 `panTo` 之前設 → Z11b 紅(Z11 仍綠;中心 [24.506,121.379] 非目標 [24.5,121.5]);M9 `needZoom` 改回只看範圍拉入後 → Z9c 紅(zoom 4.1426 非父層明給之 5);M13 投影事件只同步 zoom 不同步 center → Z12、Z12b 紅(地圖中心緯度 4.21° 而 `opt.center` 仍 25.06);M10 建圖後回寫改回只處理已給數值 → Z14c 紅;M11 警告改回只在有效範圍改變時發 → Z6、Z6c 紅;M12 停用 `projectiontransition` 同步 → Z12、Z12b 紅;**M2 停用 `holdWriteBack` → Z9、Z9b、Z9c 皆仍綠**(見 R12-2 縱深防禦,護欄在 e2e 無可觀察差異;第一輪曾以 Z9b 鑑別,R12-1 修正後失效).
 
 ### R12 實作後站點表(2026-10-16;行號為 `WMaplibreglVue.vue`)
 
-元件改寫 `opt` 之站點(`Grep "vo\.opt\.[a-zA-Z]+ *=[^=]"`)與判準:
+元件改寫 `opt` 之站點(2026-12-28 起位姿一律經 `writePose`〔`:1181`〕,`zoom` 另經 `writeZoom`〔`:1188`〕;`Grep "(writePose|writeZoom)\("`)與判準:
 
 | 站點 | 欄位 | 判準 |
 |---|---|---|
-| `:952` `initMap` 建圖後 | zoom | R12-7:`opt.zoom`(未給/非數值為預設 6)與地圖實際層級差 >1e-9 才回寫;一致者不寫、不新增鍵 → 已套(Z14、Z14c) |
-| `:979` `zoomend` | zoom | `holdWriteBack` 期間不寫(R12-2)→ 已套 |
-| `:987` `moveend` | center | `holdWriteBack` 期間整個 handler 略過;`isEqual` 守門 → 已套 |
-| `:1063` `syncZoomFromMap` | zoom | R12-6:僅差 >1e-9 才寫;由 `zoomend`、`moveend`、`projectiontransition` 呼叫 → 已套(Z12、Z12b、Z13) |
-| `:1075` `syncCenterFromMap` | center | R12-6:僅差 >1e-9 且地圖不在移動中才寫;由 `projectiontransition` 呼叫 → 已套(Z12、Z12b) |
-| `:1263` `changeOpt` 呼叫地圖後 | zoom | R12-3:以地圖實際層級回寫,`isnum` 守門不對非數值強制轉型 → 已套(Z5、Z7、Z14) |
-| `:1141`、`:1142` `syncBaseMapsToOpt`(第 ② 通道) | 底圖 visible/opacity | `$set`,顯隱相同者不寫;只寫到現行清單所由來之使用端條目(`optBaseMaps`,R22 第 8 點);與 zoom/center 無耦合 → 不適用 R12-1~7 |
-| `:1928` `setOptVisibleReactive`(第 ③ 通道,2026-11-06 登錄) | 資料集 `visible`(`opt.xxxSets[i].visible`) | `$set` 寫回(欄位可能原不存在,直接賦值不具響應性);呼叫端 `:1950`(`toggleItemVisible`,面板顯隱)、`:2140`(公開方法 `modifyItemsVisible`);與 zoom/center 無耦合 → 不適用 R12-1~7;其同 tick/跨 tick 多欄位賦值之專屬案例**未有**——現有 E2E-002(`e2e-runtime`)只驗面板勾選後父層可響應讀到;owner 須為可寫物件(`Object.freeze` 之資料集物件使寫回失敗,實測見 README〈`opt` 位姿契約〉) |
+| `:1055` `initMap` 建圖後 | zoom | R12-7:`opt.zoom`(未給/非數值為預設 6)與地圖實際層級差 >1e-9 才回寫;一致者不寫、不新增鍵 → 已套(Z14、Z14c) |
+| `:1074` `zoomend` | zoom | `holdWriteBack` 期間不寫(R12-2)→ 已套 |
+| `:1084` `moveend` | center | `holdWriteBack` 期間整個 handler 略過;`holdCenter` 期間不寫中心(第 5 點);與所求中心只差浮點雜訊者寫所求之值(第 10 點)→ 已套 |
+| `:1090` `moveend` | zoom | 只在移動中略過父層寫回之舊值後,以地圖實際值寫回(第 10 點)→ 已套(E2E-O3) |
+| `:1199` `syncZoomFromMap` | zoom | R12-6:僅差 >1e-9 才寫;由 `zoomend`、`moveend`、`projectiontransition` 呼叫 → 已套(Z12、Z12b、Z13) |
+| `:1210` `syncCenterFromMap` | center | R12-6:僅差 >1e-9 且地圖不在移動中才寫;由 `projectiontransition` 呼叫 → 已套(Z12、Z12b) |
+| `:1425`、`:1426` `changeOpt` 呼叫地圖後 | zoom | R12-3:以地圖實際層級回寫,經 `optReader().num` 判定,不對非數值強制轉型;已到達所給者不改寫其型別,只記下供辨認 → 已套(Z5、Z7、Z14) |
+| `:1281`、`:1282` `syncBaseMapsToOpt`(第 ② 通道) | 底圖 visible/opacity | `$set`,顯隱相同者不寫;只寫到現行清單所由來之使用端條目(`optBaseMaps`,R22 第 8 點);與 zoom/center 無耦合 → 不適用 R12-1~7 |
+| `:2157` `setOptVisibleReactive`(第 ③ 通道,2026-11-06 登錄) | 資料集 `visible`(`opt.xxxSets[i].visible`) | `$set` 寫回(欄位可能原不存在,直接賦值不具響應性);呼叫端只有 `changeItemsVisible`(面板之 `toggleItemVisible` 與公開方法 `modifyItemsVisible` 皆經它,R28);與 zoom/center 無耦合 → 不適用 R12-1~7;同一輪先改清單再操作之案例見 `unit-itemsVisible`,E2E-002(`e2e-runtime`)驗面板勾選後父層可響應讀到;owner 須為可寫物件(`Object.freeze` 之資料集物件使寫回失敗,實測見 README〈`opt` 位姿契約〉) |
 
-元件對地圖之相機呼叫(`git grep -nE "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo|zoomIn|zoomOut)\(" -- src`):`changeOpt` 內 `jumpTo`(同 tick:`:1349`;`panTarget`:`:1354`)、`setZoom`(`:1357`)、`panTo`(`:1362`,於其後設 `panTarget`)= R12 管轄;`zoomIn/zoomOut`(縮放鈕,`:1298`、`:1301`)、`easeTo({pitch,bearing})`(羅盤,`:1477`)、公開 `panTo` 方法(`:2204`,`centerTo` 亦經此;座標經 `calcPanToCenter` 判定,無效即拋錯,R25)、`layerRenderers.mjs:811` 叢集展開 `easeTo`、`publicApi.mjs:41` 之 `getMapObject` 代理 `panTo`(陣列者同一判定,非陣列者原樣交引擎)= 使用者/使用端觸發,結果走 `zoomend/moveend` 寫回(L7).
+元件對地圖之相機呼叫(`git grep -nE "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo|zoomIn|zoomOut)\(" -- src`):`changeOpt` 內 `stop`(`:1390`,`holdCenter` 護欄內)、`jumpTo`(同 tick:`:1403`;`panTarget`:`:1408`)、`setZoom`(`:1411`)、`panTo`(`:1416`,於其後設 `panTarget`)= R12 管轄;`zoomIn/zoomOut`(縮放鈕,`:1329`、`:1332`)、`easeTo({pitch,bearing})`(羅盤,`:1534`)、公開 `panTo` 方法(`:2371`,`centerTo` 亦經此;座標經 `calcPanToCenter` 判定,無效即拋錯,R25)、`layerRenderers.mjs:811` 叢集展開 `easeTo`、`publicApi.mjs:41` 之 `getMapObject` 代理 `panTo`(陣列者同一判定,非陣列者原樣交引擎)= 使用者/使用端觸發,結果走 `zoomend/moveend` 寫回(L7).
 
-(2026-12-26 核對:上表行號依 `WMaplibreglVue.vue` 現況逐項重取,行號隨編輯漂移,改動該檔後須重核;核對指令:`Grep -n "vo\.opt\.[a-zA-Z]+ *=[^=]|map\.(setZoom|jumpTo|panTo|easeTo|zoomIn|zoomOut)\(|^        (syncZoomFromMap|syncCenterFromMap|changeOpt|syncBaseMapsToOpt|setOptVisibleReactive|panTo)\(|panTarget = " src/components/WMaplibreglVue.vue`.)
+(2026-12-28 核對:上表行號依 `WMaplibreglVue.vue` 現況逐項重取,行號隨編輯漂移,改動該檔後須重核;核對指令:`Grep -n "vo\.opt\.[a-zA-Z]+ *=[^=]|writeOpt\(|writePose\(|writeZoom\(|map\.(setZoom|jumpTo|panTo|easeTo|zoomIn|zoomOut|stop)\(|^        (syncZoomFromMap|syncCenterFromMap|changeOpt|syncBaseMapsToOpt|setOptVisibleReactive|panTo)\(|panTarget = " src/components/WMaplibreglVue.vue`.)
 
 ## R13 opt 輸入正規化為全函式
 
@@ -83,7 +93,7 @@
   4. **大型物件不進響應式資料**:各型別上次處理之快照存於 `vo._effSets`(與 `vo._effClickFns` 同一作法),不宣告於 `data()`.地圖物件於 `vo.map = map` **之前**標記 `__v_skip`;屬性描述之 `configurable`、`writable` 須為真,否則使用端對 `getMapObject()` 之結果呼叫 `markRaw` 會拋錯.
 - **why**:改前以單一深層監看盯住整個 `opt`,而地圖每次停下都把中心與層級寫回 `opt`(R12),全部點位因此重新走訪一次,點越多越久,與地圖繪製無關;快照為全部點位之另一份副本,放在響應式資料內又走訪一次並逐欄加存取器;地圖物件被觀察時,拖曳每一幀新增之物件亦逐一走訪.
 - **`changeOpt` 之執行次數**(`unit-optWatch` 釘住):掛載、平移停下、改設定、同一輪改六型別資料,各至多 1 次;`$set` 新設定鍵、`opt` 整個換新,各至多 2 次(改前 1 次).第二次之底圖無差異,不重建也不重新下載(R8、R22).
-- **盤點**:`git grep -nE --untracked "deep: true|dataWatchs|dataTick|optTick|_effSets|__v_skip" -- src/components/WMaplibreglVue.vue`,現 15 行:`dataWatchs` 3(`:423` 定義、`:813` 掛監看、`:858` 略過資料鍵)、`dataTick` 3(`:713`、`:815`、`:823`)、`optTick` 3(`:714`、`:824`、`:856`)、`deep: true` 2(`:816`、`:861`)、`__v_skip` 1(`:923`)、`_effSets` 3(`:1504`、`:1508`、`:1515`).`deep: true` 多於 2 處者,逐一確認其監看不含圖徵資料.
+- **盤點**:`git grep -nE --untracked "deep: true|dataWatchs|dataTick|optTick|_effSets|__v_skip" -- src/components/WMaplibreglVue.vue`,現 14 行(2026-12-28):`dataWatchs` 4(`:440` 定義、`:883` 掛監看、`:935` 略過資料鍵、`:2177` 顯隱操作前之補處理〔R28〕取其方法名)、`dataTick` 3(`:782`、`:889`、`:897`)、`optTick` 3(`:783`、`:898`、`:937`)、`deep: true` 0(改以函數走訪,R21)、`__v_skip` 1(`:1021`)、`_effSets` 3(`:1738`、`:1742`、`:1750`).出現 `deep: true` 者,逐一確認其監看不含圖徵資料.
 - **測試**:`unit-optWatch`(367 案;掛載輔助 `test/tools/mountOpt.mjs`)、`e2e-runtime` E2E-016.改前(1.0.145)之元件恰 10 案紅:平移、縮放、改中心、改層級、改標題、換面板設定時座標之讀取次數為 0(6 案)、地圖物件不被觀察、響應式資料內沒有另一份圖徵資料、`point` 之巢狀欄位不可改寫、只宣告 `zoom` 之 `opt` 於縮放動畫中換新後之面板文字(R12-9);其餘 357 案為前後皆須通過之對照(50 種改法 × 6 型別之漏更新矩陣、11 個資料鍵各連續兩次變更皆帶動設定、隨機多步、位姿、面板文字、執行次數).逐一破壞 15 處機制,14 處轉紅;未轉紅者為「銷毀時不停止監看」,Vue 銷毀實例時本就停止其監看;另逐一破壞 11 個資料鍵各自之 `dataTick`、`optTick` 只遞增一次、面板文字之取法 3 種、點資料不凍結與只凍結第一層,皆轉紅.真瀏覽器逐步比對改前與現況共 55 步:資料相異 0、截圖相異 0(同版兩份之對照亦皆為 0).
 - **量測**(2026-12-25;無頭 Chromium、沒有顯示卡、圓點、單一底圖;改前 → 現況,各次執行之範圍:5 萬點改前 4 次、現況 2 次,20 萬點各 2 次,凍結者各 1 次;每次執行對同一動作取數次之中位數.「改一個點」「切換一組顯示」兩列另行量測,各版各 2 次:圖徵資料之處理有 300 ms 防抖,其後還有面板清單更新與重繪,故靜止後至少再等 1 秒、確認該秒內沒有新增之主執行緒時間才讀數.第二次量測時全機 CPU 滿載,數值偏高,兩列之絕對值不宜與其他列相比,前後之比較取同一次執行內之比值,見表後):
 
@@ -143,7 +153,7 @@
 
 | 條件 | 成立時改走 |
 | --- | --- |
-| 出現新的位姿類**使用端回報**(README〈`opt` 位姿契約〉已寫明之行為不計;該文件完成前之回報一律計入) | 重開結構審計,評估單向資料流(停止寫回 `opt`,位姿改以事件與方法讀寫) |
+| 出現新的位姿類**使用端回報**(README〈`opt` 位姿契約〉已寫明之行為不計;該文件完成前之回報一律計入) | 重開結構審計,評估單向資料流(停止寫回 `opt`,位姿改以事件與方法讀寫).2026-12-28 之父層取位寫回(R12-10)由套件自身之審查提出,不是使用端回報,未觸發本列 |
 | 要新增任何位姿寫回欄位(R12-8;如 `opt.pitch`、`opt.bearing`,見 R11 L2) | 先改為單向資料流,再加欄位,不再擴大雙向同步 |
 | 使用端實測 `moveend` 後 Vue 沖刷 ≥ 50 ms(約 5 萬點)且無法凍結資料 | 收窄監看.**已觸發並已執行(2026-12-25,R23)**:5 萬點、未凍結,平移停下之 Vue 更新 118～152 ms → 1～2 ms,20 萬點 695～731 ms → 1～2 ms(無頭 Chromium、沒有顯示卡).原定作法為 `watch.opt` 改監看「排除各資料鍵」之 computed,約 10 行;只這樣做會使未宣告而直接賦值之設定不再隨資料變更生效,故另加 `dataTick`、`optTick` 兩個計數 |
 | 升 Vue 3,或姊妹元件 `w-leaflet-vue` 需同步重寫 | 併做單向資料流 |

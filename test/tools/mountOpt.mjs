@@ -3,7 +3,7 @@
 // 監看、設定計算、資料正規化、位姿寫回皆以原始碼原樣執行; 只換掉與瀏覽器相依之外圍:
 //   - 模板: 換成空節點(不需 DOM)
 //   - 建圖: 換成假地圖(相機方法與事件之先後同 maplibre: setZoom、jumpTo 同步發 zoomend、moveend; panTo、zoomIn 為動畫, 由 endPan 結束, 被中斷時同步補發事件)
-//   - 繪圖: 換成記錄器, 收到之資料記於 map.drawn; 點之事件與取資料函數記於 map.pointEvents, 由 clickPoint、enterPoint 觸發
+//   - 繪圖: 換成記錄器, 收到之資料記於 map.drawn; 對地圖所做之增修(底圖、地形、投影、各型圖徵)依序記於 map.ops, 底圖函數之引數記於 map.args; 底圖清單差異之判定用真函數; 點之事件與取資料函數記於 map.pointEvents, 由 clickPoint、enterPoint 觸發
 //   - 防抖: 換成手動沖刷(各型別延遲不同, 以計時器等待會慢且不穩定); 尚未執行者之數由 countPending 取得
 //   - 下載: 全域 fetch 換成本機替身, 一律回空樣式, 網址記於 fetched(未給底圖清單者用內建清單, 其預設底圖須下載樣式檔, 不換即真的連外)
 import { createRequire } from 'module'
@@ -18,7 +18,8 @@ const RENDERS = TYPES.map((t) => `render${t[0].toUpperCase()}${t.slice(1)}`)
 function createFakeMap(opt) {
     let hs = {}
     let o = computeBasicOpt(opt) //同 mapCore: 位姿與層級範圍之讀取不拋錯
-    let st = { zoom: o.zoom, center: [...o.center], min: o.minZoom, max: o.maxZoom, pan: null, calls: [] }
+    //land 為所求中心對實際落點之函數, 供模擬浮點雜訊、範圍限制與地形漂移
+    let st = { zoom: o.zoom, center: [...o.center], min: o.minZoom, max: o.maxZoom, pan: null, calls: [], land: (c) => c }
     let clamp = (z) => Math.min(Math.max(z, st.min), st.max)
     st.zoom = clamp(st.zoom) //同 maplibre: 建圖時即夾入範圍
     let fire = (t, e) => [...(hs[t] || [])].forEach((f) => f(e || {}))
@@ -35,7 +36,7 @@ function createFakeMap(opt) {
         let z = zoom === undefined ? st.zoom : clamp(zoom)
         let ch = z !== st.zoom
         st.zoom = z
-        if (center) st.center = center
+        if (center) st.center = st.land(center)
         if (ch) fire('zoomend')
         fire('moveend')
     }
@@ -43,6 +44,8 @@ function createFakeMap(opt) {
     let map = {
         st,
         drawn: {},
+        ops: [],
+        args: [], //底圖各函數之引數(不含地圖): [函數名, ...引數]
         fire,
         on: (t, f) => {
             (hs[t] = hs[t] || []).push(f)
@@ -68,6 +71,7 @@ function createFakeMap(opt) {
         getStyle: () => ({ layers: [], sources: {} }),
         getLayer: () => null,
         isMoving: () => st.pan !== null,
+        stop,
         setZoom: (z) => {
             stop(); st.calls.push(['setZoom', z]); jump(null, z)
         },
@@ -112,9 +116,9 @@ export async function loadMountOpt(nameTmp) {
         './CmpPopupResizable.vue': 'export default {}',
         'maplibre-gl/dist/maplibre-gl.css': null,
         'wsemi/src/debounce.mjs': `export default () => { let run = (f) => { ${g}.dbc.set(run, f) }; run.cancel = () => { ${g}.dbc.delete(run) }; return run }`,
-        '../js/mapCore.mjs': `export const createMap = (el, opt) => { let m = ${g}.createFakeMap(opt); ${g}.maps.push(m); return m }; export const applyProjection = () => {}; export const applyZoomRange = (m, b) => m.applyRange(b)`,
-        '../js/basemapManager.mjs': ['applyBaseMaps', 'addBaseMapStyles', 'applyTerrain', 'updateTerrainExaggeration', 'switchBaseMap', 'toggleOverlayVisible', 'setOverlayOpacity', 'previewOverlayOpacity', 'getBaseMapOpacity', 'updateBaseMapPaint', 'isBaseMapsPaintOnlyDiff', 'isBaseMapsStructuralDiff', 'updateBaseMapsIncremental'].map((k) => `export const ${k} = () => {}`).join('\n'),
-        '../js/layerRenderers.mjs': RENDERS.map((k, i) => `export const ${k} = (m, sets, ...a) => { if (!m) return; m.drawn.${TYPES[i]} = sets${k === 'renderPointSets' ? '; m.pointEvents = a[2]' : ''} }`).join('\n'),
+        '../js/mapCore.mjs': `export const createMap = (el, opt) => { let m = ${g}.createFakeMap(opt); ${g}.maps.push(m); return m }; export const applyProjection = (m, p) => { if (m) m.ops.push('projection:' + p) }; export const applyZoomRange = (m, b) => m.applyRange(b)`,
+        '../js/basemapManager.mjs': ['applyBaseMaps', 'addBaseMapStyles', 'applyTerrain', 'updateTerrainExaggeration', 'switchBaseMap', 'toggleOverlayVisible', 'setOverlayOpacity', 'previewOverlayOpacity', 'getBaseMapOpacity', 'updateBaseMapPaint', 'updateBaseMapsIncremental'].map((k) => `export const ${k} = (m, ...a) => { if (m && m.ops) { m.ops.push('${k}'); m.args.push(['${k}', ...a]) } }`).join('\n') + `\nexport { isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff } from '${new URL('../../src/js/basemapManager.mjs', import.meta.url).href}'`,
+        '../js/layerRenderers.mjs': RENDERS.map((k, i) => `export const ${k} = (m, sets, ...a) => { if (!m) return; m.ops.push('draw:${TYPES[i]}'); m.drawn.${TYPES[i]} = sets${k === 'renderPointSets' ? '; m.pointEvents = a[2]' : ''} }`).join('\n') + '\nexport const hasPendingPointSets = (m, sets) => { m.pendingOf = sets; return !!m.isPending }',
     }, nameTmp)).default
 
     //記錄設定處理之次數
@@ -146,24 +150,25 @@ export async function loadMountOpt(nameTmp) {
         disconnect() {}
     }
 
-    //等監看與各防抖皆處理完(處理中又改 opt 者一併等完)
-    async function settle() {
+    //等監看與各防抖皆處理完(處理中又改 opt 者一併等完); 各防抖彼此之先後不定, isReverse 為 true 者後排入者先執行
+    async function settle(isReverse = false) {
         for (let i = 0; i < 6; i++) {
             await Vue.nextTick()
             let fs = [...box.dbc.values()]
             box.dbc.clear()
+            if (isReverse) fs.reverse()
             fs.forEach((f) => f())
         }
     }
 
     //opt 為 undefined 者即使用端尚未給 opt; 使用端之 opt 皆來自其 data, 故先使之可觀察
-    //load 為 false 者停在地圖載入之前; on 為事件名稱對處理函數之物件, 於掛載前綁定(掛載當下即發之 loading 事件亦收得到)
-    async function mount(opt, { load = true, on = {} } = {}) {
+    //load 為 false 者停在地圖載入之前(wait 亦為 false 者, 停在第一次處理圖徵資料之前); on 為事件名稱對處理函數之物件, 於掛載前綁定(掛載當下即發之 loading 事件亦收得到)
+    async function mount(opt, { load = true, wait = true, on = {} } = {}) {
         let vm = new Comp({ propsData: { opt: Vue.observable(opt) } })
         Object.keys(on).forEach((k) => vm.$on(k, on[k]))
         vm.$mount()
         if (!load) {
-            await settle()
+            if (wait) await settle()
             return vm
         }
         await Vue.nextTick()

@@ -6,6 +6,7 @@ import assert from 'assert'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { computeClusterOpts } from '../src/js/configProcessor.mjs'
 import { getPointDraws, readPointSet } from '../src/js/numOpts.mjs'
+import { createPoseEcho } from '../src/js/poseEcho.mjs'
 import { loadWithStubs, removeTmp } from './tools/loadWithStubs.mjs'
 import { guardNet } from './tools/nodeNetGuard.mjs'
 import { BAD, badArrays, merge, checkKey } from './tools/numCases.mjs'
@@ -869,6 +870,9 @@ describe('unit-componentNums', function() {
                 mapLoaded: false,
                 getZoomWarnKey: () => '',
                 changeItemsDebounce: () => {},
+                poseEcho: createPoseEcho(),
+                writePose: C.methods.writePose,
+                writeZoom: C.methods.writeZoom,
             }
             for (let k of ['processPanelBaseMaps', 'processPanelCompassRose', 'processPanelCompass3d', 'processPanelLabels', 'processPanelItems', 'processPanelZoom', 'processPanelScale', 'processPanelAttribution', 'processPanelLegends']) {
                 vm[k] = () => {}

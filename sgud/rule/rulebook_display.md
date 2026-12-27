@@ -53,6 +53,7 @@
 
        `load` 處理途中不立即移除地圖:引擎於 `remove()` 之後仍接受 `addSource`、`addLayer`,會另建一份樣式並留下來源,於主控台留錯誤;故以 `applying` 標記,處理結束才移除.地圖之移除只在模組內之 `removeMap(vo)`.
      - 父層於 `loading` 處理函數內以 `v-if` 移除元件者,父層於下一個微任務才重繪,事件返回時元件仍在:地圖會先建立,於同一輪內隨元件移除,不留畫布與請求.只有直接呼叫 `$destroy` 者才不建圖.
+     - **繪圖環境遺失期間**(R29,2026-12-28,晚於 1.0.151):`moveState.mjs`、`readyState.mjs` 不改,值由既有規則得出——遺失本身不改變 `state`;期間移動相機者照常轉 `moving`,因沒有 `idle` 事件而由 3000ms 之後備落定,動畫尚未走完(`isMoving()` 為 true)者維持 `moving` 至恢復後;恢復時引擎重設尺寸而發 `movestart`,轉 `moving`,其後由 `idle` 或後備落定,不會停在 `moving`.`loading` 已結束者不重新開始;載入完成前即遺失者維持 `true`,至恢復並發出 `load` 後才結束.
   6. **容器尺寸追蹤單一來源**(2026-11-05):容器尺寸改變只由 maplibre 內建 `trackResize`(`ResizeObserver`,回呼內即時 `resize()` 加 `redraw()`)處理,一次尺寸改變只發一組 `movestart`/`resize`/`moveend`;元件不得另行偵測尺寸並呼叫 `map.resize()`(不掛 `v-domresize`/`@domresize`,`createMap` 不設 `trackResize: false`).公開方法 `resize()` 保留(手動重算尺寸).**例外一處(devicePixelRatio 改變)**:瀏覽器縮放、跨不同像素比之螢幕而容器 CSS 尺寸不變(固定像素容器)時 `ResizeObserver` 不觸發、maplibre 6.14.0 亦無 `devicePixelRatio` 監聽(畫布解析度只在 `_resizeInternal` 重算),畫布會停在舊解析度而模糊(實測 1 → 1.25:畫布 800×500 像素,應為 1000×625;修前由 `v-domresize` 之視窗事件路徑「順帶」補上,移除後須自補);元件以視窗 `resize` 事件之處理器 `onWindowResize` 補一次 `map.resize()`,**只在 ①`devicePixelRatio` 與地圖上次 `resize` 時記下之值(`dprApplied`,於地圖 `resize` 事件更新)不同、②畫布 CSS 尺寸與容器相同(容器尺寸亦變者交 `trackResize`,其 `resize` 同樣以當下 `devicePixelRatio` 重算)時才呼叫**,故兩來源不重複.`state` 為 Vue 響應式屬性(微任務更新):`moving → idle` 於同一 JS task 內完成時(`ResizeObserver` 回呼內 `redraw()` 之 `_render` 末段即發 `idle`)被 Vue 合併,屬性不曾顯示 `moving`——此時地圖已靜止(`isMoving()` 為 false、`loaded()` 為 true),維持 `idle` 即為真,非缺陷,已寫入 README/JSDoc(使用端等 `idle`,不等 `moving` 出現).
 - **why(6)**:修前元件另掛 `v-domresize`(w-component-vue,`wsemi` 之 `domDetect` 亦以 `ResizeObserver` 觀察,惟經 `setTimeout` 延後發出)→ `resize()` → `map.resize()`,同一次容器尺寸改變呼叫兩次 `map.resize()`:第一次在 maplibre 之 `ResizeObserver` 回呼內(實測點擊後約 +45ms),第二次由延後之計時器(探測 30 輪皆晚第一次約 19~23ms〔另有單輪 53ms〕;CPU 節流 6x 下第二次晚至點擊後約 +190~310ms),各發一組 `movestart`/`resize`/`moveend`(探測 30/30 輪皆兩組).第二組晚到而第一組之 `idle`(約 +100~150ms)已先發時,`state` 為 `moving → idle → moving → idle`(E2E-M6 之偶發紅;重現:CDP CPU 節流 6x 修前 3/10 輪,時序注入〔≤5ms 計時器延後 150ms〕修前 8/8 輪;第二組 `movestart` 之呼叫堆疊為 `VueComponent.resize ← createVnodeEmitter ← createDetectDirective(v-domresize)`).第二次呼叫時容器高度(400)與縮放層級(7)皆與第一次相同(探測已記錄者;中心與其他位姿未記錄),無尺寸變化,屬重複呼叫而非 maplibre 之合法行為,故修在來源(移除元件側重複來源),`moveState` 與斷言序列不動.
 - **why**:建議書所述現況經真瀏覽器重現屬實(2026-10-31,證據見任務報告):①根節點屬性只有 `loading`(且 false 時被 Vue 移除),無移動狀態;②panTo 動畫 506ms 內中心逐影格變動(32 個相異位置)、moveend 後約 120ms 才 idle(圖磚載入),使用端只能輪詢數值;③滾輪 7 → 9 級:wheel 到 movestart 相隔 79ms,投影切換在 `zoomend` 處理器內、早於 `moveend` 與 `idle`.只依 `movestart` 設 moving 會在滾輪窗口與無相機移動之投影切換期間讀到舊 idle(e2e 之 flaky 成因),故加滾輪預標記與 `projectiontransition`.
@@ -79,9 +80,9 @@
 - **要求**(2026-12-27,晚於 1.0.149):地圖 `load` 之各步驟一律經元件之 `runStep(name)` 執行;拋錯者 `console.error('[WMaplibreglVue] <方法名> error:', err)`,其餘照做.元件已銷毀者不執行(R16 第 5 點).
 - **步驟全集**:`applyProjection`、`applyBaseMaps`、`applyTerrain`、`ensureDataProcessed`(其內六型之 `changeXxxSets` 各一步)、`applyAllDataLayers`(其內六型之 `renderXxxSets` 各一步);另有未載入時登記於首次 `idle` 之點圖層繪製(`processSetsChange` 之 `stepOnIdle`):引擎依序呼叫同一事件之監聽者,前者拋錯則其後者皆不執行.
 - **隔離單位為型別**:折線、多邊形、等值線之單組失敗另由 R25 處理.GeoJSON 不逐組包:w-gis 1.1.84 之拆分函數對異常資料不拋錯(609 種異常之 GeoJSON 各夾在兩組有效者之間實測,皆不拋錯,兩組皆照繪);日後若改為拋錯,該型會整個不繪,其他型不受影響.
-- **執行期之更新不包**:各型為獨立之防抖工作,彼此本已隔離.
+- **執行期之更新不包**:各型為獨立之防抖工作,彼此本已隔離.例外(2026-12-28):顯隱操作前之補處理(`flushOptSets`,R28)與繪圖環境恢復後之補做(`onStyleLoad`,R29)一次涉及數型,故亦經 `runStep`.數步依序執行者一律經 `runSteps(steps)`,其間以 `applying` 標記,途中銷毀者待其結束才移除地圖.
 - **why**:原依序直呼,一組無效之多邊形即使其後之 GeoJSON、等值線、影像全部不繪.
-- **盤點**:`git grep -nE --untracked "runStep\(" -- src` → 定義 1、呼叫 9(`load` 處理器 1、`ensureDataProcessed` 6、`applyAllDataLayers` 1、`stepOnIdle` 1).
+- **盤點**:`git grep -nE --untracked "runSteps?\(" -- src` → `runStep` 定義 1、呼叫 10 行(`runSteps` 1、`ensureDataProcessed` 6、`applyAllDataLayers` 1、`stepOnIdle` 1、`flushOptSets` 1);`runSteps` 定義 1、呼叫 2(`load` 處理器、`onStyleLoad`).
 - **測試**:`unit-readyState` RD11、RD16、RD19(每一步各拋一次)、RD20;`e2e-numopts` E2E-N12.
 
 ## R27 彈窗縮放(`CmpPopupResizable.vue`)
@@ -98,3 +99,31 @@
   9. 把手於滑鼠停留時顯示;無法停留之裝置(`@media (hover: none)`)常態顯示.
 - **盤點**:`git grep -nE --untracked "domDragPointer\(|addEventListener|\.clear\(\)" -- src/components/CmpPopupResizable.vue` → 建立 1、`clear` 1、`addEventListener` 0.
 - **測試**:`unit-cmpPopupResizable` CR1~CR12(指標監聽、DOM、影格為替身);`e2e-popupresize` E2E-P1~P8(真滑鼠與真觸控,八個把手逐一).
+
+## R28 圖徵清單之顯隱操作以現行 `opt` 為準
+
+- **要求**(2026-12-28,晚於 1.0.151;作法同底圖之 R22 第 8 點):
+  1. 圖層面板之點選(`toggleItemVisible`)與公開方法 `modifyItemsVisible` 執行前一律呼叫 `flushOptSets()`:六型清單中,使用端已改而元件尚未處理者(監看未觸發,或防抖未到期),先以同一處理路徑(`changeXxxSets`)處理完.是否已改由 `src/js/optSets.mjs` 之 `isSetRowsChanged` 判定,只比對各組物件本身與面板所列之欄位(`title`、`msg`、`order`、`visible`、`key`),不走訪圖徵資料;沒有改變者不重做.
+  2. 寫回只經 `changeItemsVisible(rows, getVisible)`:逐組以**使用端之物件本身**(`owner`)於現行清單找出索引(`findOptSet`)後才寫,不以操作前之索引寫.找不到者(已移除)不寫,故不新增、不復活任何一組.`getVisible` 為使用端之函數,其內又改了清單者亦同.
+  3. `getVisible` 回傳非布林者該組不變;`modifyItemsVisible` 於此時警告一次(每個元件實例一次,`isBadVisible`).
+  4. 面板之一列為使用者所見之組:各組之處理、`items` 之更新、畫面之重繪依序而各有延遲,三者可能各為不同時點之清單.故樣板把該列之物件傳入 `toggleItemVisible`,並以該列產生時之清單紀錄(`itemRows`,WeakMap,不外露給 `modifyItemsVisible` 之函數)認定所點之組,不以列號對現行之 `items` 或 `_setRows`.再以 `findClickedRow` 認定其於現行清單之對應——同一物件;否則有 `key` 者依 `key`;否則整份以新物件重建且同位置者;皆無則不動作.
+  5. 點選後核取方塊之勾選狀態須與 `items` 一致:瀏覽器已先切換該方塊,而 Vue 只在值有變時才寫入,故以事件之 `target` 於下一輪對齊.
+  6. 重繪只及於顯隱有變之型別(`drawSets`),是否有變以元件內部之現值判斷(`getVisible` 內可能又以同一方法改過並已重繪);地圖未載入者由 `load` 處理,繪圖環境遺失期間者記下待補(R29).
+- **why**:原作法走訪元件內部之舊清單、以其索引寫到 `opt` 之新清單.刪除一組後 300 毫秒內(防抖未到期)操作,已刪之組仍在內部清單而被寫回;同一輪把兩組換成三組後全部隱藏,第三組不在舊清單而仍顯示.
+- **同一物件於清單內放兩次**:`readSetRows` 逐列各計,`findOptSet`、`findSetRow` 先看原索引,故兩列各自切換.兩列共用一個 `visible`,切換其一時另一列隨之改變.點資料不在此限:點未給 `title`、`msg` 而同組放兩次者,自 1.0.149 起照常顯示(先取副本再補預設值).
+- **盤點**:`git grep -nE --untracked "flushOptSets\(|changeItemsVisible\(|setOptVisibleReactive\(" -- src/components` → `flushOptSets` 定義 1、呼叫 3(`changeItemsVisible` 之末、`toggleItemVisible`、`modifyItemsVisible`),`changeItemsVisible` 定義 1、呼叫 2,`setOptVisibleReactive` 定義 1、呼叫 1.新增會改 `opt.xxxSets` 之操作者須走同一路徑.
+- **測試**:`unit-itemsVisible`(操作序列 × 六型 × 面板或方法之全表,逐格核對 `opt`、面板與所繪三者,且組數與 `opt` 相同;非布林回傳;同一物件放兩次;操作途中又改清單;資料已處理而面板未更新、面板已更新而畫面未更新;函數內又以同一方法改顯隱)、`e2e-optsync` E2E-O4(真滑鼠點面板)、`e2e-runtime` E2E-002.
+
+## R29 WebGL 繪圖環境遺失與恢復
+
+- **引擎(maplibre-gl 6.22.0)已做者**:`webglcontextlost` 時中止影格、釋放繪圖資源、把當時之樣式存成一份後移除樣式;`webglcontextrestored` 時以該份重建樣式與繪圖資源、重設尺寸,並於下一影格載入樣式而發 `style.load`.**沒有做者**:①遺失期間對來源、圖層、投影之呼叫不併入該份;`addSource`、`addLayer`、`addImage`、`setProjection` 會改建一份空白樣式並丟棄該份,恢復後全部圖層消失;`hasImage`、`setTerrain`、`setPaintProperty`、`moveLayer` 等拋 `TypeError`;②圖示檔之載入中斷後不接續.相機類方法照常可用,動畫於恢復後才前進.
+- **要求**(2026-12-28,晚於 1.0.151):
+  1. **遺失期間不增修地圖**:`onContextLost` 把 `mapLoaded` 設為 `false`,並記下當時之底圖清單、叢集設定與待補項目(`vo.lost`,非響應式).元件內部之資料、面板、`opt` 照常更新.凡對地圖增修來源、圖層、圖片、投影、地形之路徑,皆須先判 `mapLoaded`(或 `vo.lost`)並記下待補:`applyProjection` 記 `projection`、地形變更記 `terrain`、`drawSets` 記該型之鍵;樣式檔下載器於此時回傳空清單;非同步載入之圖標以 `isDrawable`(`layerRenderers.mjs`)與 `!map.style`(`iconImages.mjs`)擋下.
+  2. **恢復後以現行 `opt` 補做**:只在 `style.load`(`onStyleLoad`)補做,次序為 投影 → 圖示檔接續與底圖差異、期間取得或下載失敗之樣式檔 → 地形 → 叢集設定或各型圖徵.以遺失當時之底圖清單與現行者比較,沒有變更者不動地圖(使用端自行加入之圖層,其疊序不變).
+  3. **連續遺失**:恢復後之樣式尚未載完即再次遺失者,沿用第一次之紀錄.地圖載入前即遺失者,`load` 於恢復後才發出,屆時全部套用,`onStyleLoad` 不另補做.
+  4. 補做之各步經 `runSteps`(R26),一步拋錯不影響其餘;期間銷毀元件者不拋錯、不留地圖.
+  5. **`state`、`loading` 之值**:見 R16 第 5 點之〈繪圖環境遺失期間〉.
+- **why**:原未處理此二事件.遺失期間任一次底圖、圖層或投影之變更,即使恢復後全部圖層消失,或停在遺失前之樣子;真瀏覽器 19 種情境中僅 3 種與重新掛載者相同.
+- **已知限制**:①使用端於遺失期間自行對 `getMapObject()` 加入來源、圖層者,引擎仍會改用空白樣式,本套件無從攔阻(已寫入 README);②以下兩種差異與繪圖環境無關,執行中變更即如此:整組更換底圖後,同型點集合彼此之疊序與重新掛載者相反;執行中開啟 `clusterPoints` 時,圖標型之點集合不重建為叢集;③使用端先前加入之 `type: 'custom'` 圖層不在引擎所存之樣式內,恢復後須自行加回(已寫入 README);④遺失期間換投影者,恢復前所給之位姿仍受原投影之範圍限制(已寫入 README);⑤`displayOrderByType` 為 `false` 時,遺失期間先關後開之組,恢復後之疊序為關閉前者,未遺失時則移到最上;⑥遺失期間移除之 `style` 型底圖,下載中之樣式檔於恢復時才丟棄.
+- **盤點**:`git grep -nE --untracked "vo\.lost|this\.lost" -- src/components`(讀寫 `lost` 之全部站點);`git grep -nE --untracked "mapLoaded" -- src/components`(每一處增修地圖者皆在其守門之後).
+- **測試**:`unit-contextLost`(各種變更 × 遺失期間、連續遺失、銷毀、換掉整個 `opt`、載入前遺失、沒有變更者不動地圖)、`e2e-contextlost` E2E-C1～C5(以 `WEBGL_lose_context` 於真瀏覽器遺失與恢復)、`unit-baseMapStyles` SA12、`unit-pointIcons`(遺失期間之圖標).

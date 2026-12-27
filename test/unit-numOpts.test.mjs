@@ -539,6 +539,7 @@ describe('unit-numOpts', function() {
         let iconMap = () => {
             let icons = {}
             return {
+                style: {},
                 icons,
                 hasImage: (k) => Object.hasOwn(icons, k),
                 addImage: (k, v) => {

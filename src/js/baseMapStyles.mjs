@@ -6,6 +6,7 @@
 import each from 'lodash-es/each.js'
 import find from 'lodash-es/find.js'
 import get from 'lodash-es/get.js'
+import isEqual from 'lodash-es/isEqual.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
@@ -137,6 +138,21 @@ export function setBaseMapSprite(map, url) {
     if (isobj(map.style) && isfun(map.style.setSprite)) map.style.setSprite(url, {}, done)
     else map.setSprite(url)
     job.ctrl = getSpriteCtrl(map)
+}
+
+
+/**
+ * 繪圖環境恢復後, 將引擎依樣式自行重新起始之圖示載入改由本檔起始(R29): 不接手者, 其後切換底圖時中止不到它, 較晚完成時會蓋掉後一份之圖示
+ * 恢復前已由 haltBaseMapSprite 中止者維持中止。本檔未曾設定者, 使用端已改設來源或另加圖示者(引擎將全部來源合為一次載入, 重設會清掉使用端所加者)不動作
+ * @param {Object} map - MapLibre 地圖實例
+ */
+export function resumeBaseMapSprite(map) {
+    let job = kpSprite.get(map)
+    let ctrl = getSpriteCtrl(map)
+    if (!job || !ctrl || !isEqual(map.getSprite(), [{ id: 'default', url: job.url }])) return
+    job.ctrl = ctrl
+    if (job.halted) ctrl.abort()
+    else setBaseMapSprite(map, job.url)
 }
 
 

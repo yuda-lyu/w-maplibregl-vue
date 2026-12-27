@@ -559,12 +559,25 @@ function releaseIcons(map, store, keys) {
 
 
 /**
+ * 是否有可見之點集合尚未繪製(圖標載入中, 或載入完成時地圖不能增修圖層而放棄)
+ * @param {Object} map
+ * @param {Array} pointSets - 已正規化的 pointSets（各組含 kid）
+ * @returns {Boolean}
+ */
+export function hasPendingPointSets(map, pointSets) {
+    let prev = getSetsStore(map).pointSetsPrev || {}
+    return (pointSets || []).some((ps, kps) => ps.visible && !prev[ps.kid || String(kps)])
+}
+
+
+/**
  * 渲染點圖層（circle + symbol，含叢集化；kid 識別 + 逐組差異跳過）
  * @param {Object} map
  * @param {Array} pointSets - 已正規化的 pointSets（各組含 kid）
  * @param {Object} clusterOpts - computeClusterOpts() 的回傳值
  * @param {Object} tracked - { sourceIds, layerIds }
  * @param {Object} callbacks - {
+ *   isDrawable(): Boolean, 目前能否對地圖增修圖層(選填, 未給者視為可以),
  *   registerIcon(key, src, w, h): Promise,
  *   onPointClick(ptData, psData, p, coords): void,
  *   onPointEnter(ptData, psData, p, coords): void,
@@ -715,7 +728,7 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
         }
 
         let doRender = () => {
-            if (!map.style) return //圖標載入期間地圖已被銷毀
+            if (!map.style || (isfun(callbacks.isDrawable) && !callbacks.isDrawable())) return //圖標載入期間地圖已被銷毀, 或繪圖環境遺失(恢復後由元件重繪, 見 hasPendingPointSets)
             if (store.pointRenderSeq[srcId] !== renderSeq) return //已有較新一輪 render(或該組已移除), 放棄本輪避免舊資料覆寫
             //實際套用才記錄(供下一輪逐組差異跳過)。存「參考」而非快照, 其正確性依賴兩條契約:
             //1) vo.pointSets 僅在結構 diff 變更時整批換新物件(舊物件即成快照); 2) visible 走獨立路徑不進 isEqual。

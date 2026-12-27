@@ -102,6 +102,21 @@ onLoading(loading) {
 }
 ```
 
+## WebGL 繪圖環境遺失
+
+顯示卡重置、裝置休眠或同一頁的地圖太多時,瀏覽器會收回地圖的 WebGL 繪圖環境(`webglcontextlost`),地圖變成空白;通常隨後恢復(`webglcontextrestored`),地圖自行重建。元件已處理這段期間,使用端照常更改 `opt`、呼叫方法即可:
+
+- **恢復後以當下的 `opt` 為準**。期間更改的底圖、資料圖層、顯隱、地形、投影、叢集設定,於恢復後補上;沒有更改者與遺失前相同,使用端先前自行加入的圖層也還在(`type` 為 `'custom'` 者除外,引擎不保存,請於 `style.load` 事件後加回)。
+- 期間面板照常可操作。`opt.zoom`、`opt.center`、`opt.minZoom`、`opt.maxZoom` 照常生效與寫回,但平移等動畫到恢復後才進行。期間更改投影者,恢復前所給的位姿仍受原投影的範圍限制。
+- 底圖的樣式檔、點的圖標在期間才下載完成者,恢復後顯示;期間下載失敗的樣式檔,恢復後立即重新下載。
+- 期間不要直接對 `getMapObject()` 加入來源、圖層、圖片或更改投影:maplibre 會改用空白樣式,恢復後全部圖層消失。請等地圖的 `style.load` 事件(恢復後發出)再做。
+
+| 項目 | 遺失期間 | 恢復後 |
+| --- | --- | --- |
+| `state` | 遺失本身不改變其值。期間移動地圖者照常轉為 `moving`;地圖停止繪製而沒有 `idle` 事件,故停下 3000ms 後才轉為 `idle`,動畫尚未走完者維持 `moving` | 地圖重設尺寸而轉為 `moving`,重建並繪製完成後轉為 `idle` |
+| `loading` | 不重新出現。地圖載入完成前即遺失者維持 `loading` | 地圖載入完成前即遺失者,恢復並載入後才結束;其餘不變 |
+| `previewOverlayOpacity` | 回傳 `false` | 照常 |
+
 ## 來源標示行之高度(`attrib-height` 事件)
 
 圖台右下角的來源標示行(底圖與地形的資料來源;改用[底部資訊列](#底部資訊列optpanelattribution)時為該列)實際高度改變時,元件送出 `attrib-height` 事件,值為高度(單位 px):折行時為多行的高,該行不出現時為 `0`,初始即不出現者不送。元件自己的面板已自動讓出該行;疊在圖台上的自有面板可依此事件讓位,不必查詢元件內部的 DOM(層級見[自有面板的層級與讓位](#自有面板的層級與讓位))。例如把自有面板停在左下角的縮放鈕上方:
@@ -206,6 +221,23 @@ opt: {
 - 右下角的來源標示行於 `'bar'` 時只是隱藏,仍由 maplibre 產生;來源文字含圖片者,該圖片仍會被下載。
 - 來源要求的顯示方式依各服務條款為準,本元件不代為判斷。
 
+## 圖層顯隱(圖層面板與 `modifyItemsVisible`)
+
+圖層面板(`opt.panelItems.show` 為 `true`)列出六種圖徵清單(`pointSets`、`polylineSets` 等)的每一組,使用者勾選時,元件改寫該組的 `visible`。要由程式一次決定全部組的顯隱,呼叫公開方法 `modifyItemsVisible(fun)`:
+
+```js
+// 只留點圖層
+wmaplibreglvue.modifyItemsVisible((v) => v.updatePath.startsWith('pointSets.'))
+```
+
+| 項目 | 說明 |
+| --- | --- |
+| `fun(v, k)` | 逐組呼叫。`v` 為 `{ name, msg, order, visible, updatePath }`(標題、說明、排序、目前是否顯示、於 `opt` 的路徑如 `'pointSets.0.visible'`),`k` 為面板的列序 |
+| `fun` 的回傳值 | `true` 為顯示,`false` 為隱藏。其他值(包括忘了寫 `return`)使該組維持原狀,並於主控台警告一次(每個元件一次) |
+| 依據的清單 | 呼叫當下 `opt` 的清單:同一段程式先增刪、調換或換掉清單再呼叫者,以新清單為準 |
+
+點面板的一列時亦以當下的清單為準:所點的組仍在清單內就切換它,已移除則不動作。整份清單以新物件重建者,有 `key` 的組以 `key` 認定,沒有 `key` 的組以位置認定。
+
 ## 連續調整疊加層透明度(`previewOverlayOpacity`)
 
 使用端自帶圖層列表與透明度滑桿時,拖曳滑桿期間要地圖即時跟著變,放開時才提交完整狀態。元件的 `setOverlayOpacity(idx, val)` 會回寫 `opt`、同步內部 `baseMaps` 並重繪面板(`val` 須為 0~1 之有效數字,否則不改動任何資料並回 `false`),適合放開時提交,不適合逐幀呼叫(`opt` 愈大、圖層愈多,每次呼叫愈慢);拖曳中請改呼叫公開方法 `previewOverlayOpacity(name, val)`:只改地圖上該疊加層的繪製屬性,不回寫 `opt`、不改元件內部的 `baseMaps`、不重繪面板,可逐幀呼叫。
@@ -227,7 +259,7 @@ slider.addEventListener('change', (e) => {
 | `name` | 疊加層名稱(`baseMaps[i].name`),須為非空字串,嚴格比對(不去空白、區分大小寫) |
 | `val` | 透明度,須為 0~1 的有效數字(數字或數字字串,如 `0.3`、`'0.3'`);`NaN`、`Infinity`、`'abc'`、`''`、`null`、布林、`'0x10'` 等非有效數字,或超出 0~1(如 `1.5`、`-0.2`)一律回傳 `false`、不改繪製(不夾限) |
 | 回傳 | `true`:已套用到地圖;`false`:未套用(不拋錯)。可由回傳值得知是否生效,逐幀呼叫不會洗版 console |
-| 回傳 `false` 的情形 | 地圖尚未載入、查無名稱、名稱對到多個條目(同名疊加層,或疊加層與底圖同名,不擇一)、名稱對到底圖(`colorShade` 非空字串者)、`type` 為 `'style'`、圖層尚未加入(如 `url` 無效而被略過)、`val` 無效或超出 0~1 |
+| 回傳 `false` 的情形 | 地圖尚未載入、[WebGL 繪圖環境遺失](#webgl-繪圖環境遺失)期間、查無名稱、名稱對到多個條目(同名疊加層,或疊加層與底圖同名,不擇一)、名稱對到底圖(`colorShade` 非空字串者)、`type` 為 `'style'`、圖層尚未加入(如 `url` 無效而被略過)、`val` 無效或超出 0~1 |
 | 適用型別 | 疊加層(`colorShade` 空字串)的 raster、wms、vector(fill、line、fill-extrusion) |
 
 預覽是暫態:
@@ -238,7 +270,7 @@ slider.addEventListener('change', (e) => {
 
 ## `opt` 位姿契約(`opt.zoom`、`opt.center` 會被寫回)
 
-`opt` 不只是輸入:元件會把地圖**目前**的層級與中心寫回傳入的 `opt` 物件。使用者拖曳、滾輪縮放等操作讓地圖停下時(元件於 maplibre 的 `zoomend`、`moveend` 等事件寫回),`opt.zoom` 被寫成實際層級,`opt.center` 被寫成 `[緯度, 經度]`。反過來,對 `opt.zoom`、`opt.center` 賦值,地圖就移到該位姿,且之後每次 `opt` 有變更,元件都以 `opt` 上的位姿值為準。下文標「實測」者,皆在本套件 1.0.71 以 Chromium 實測;其餘為程式碼行為的說明。
+`opt` 不只是輸入:元件會把地圖**目前**的層級與中心寫回傳入的 `opt` 物件。使用者拖曳、滾輪縮放等操作讓地圖停下時(元件於 maplibre 的 `zoomend`、`moveend` 等事件寫回),`opt.zoom` 被寫成實際層級,`opt.center` 被寫成 `[緯度, 經度]`。反過來,對 `opt.zoom`、`opt.center` 賦值,地圖就移到該位姿,且之後每次 `opt` 有變更,元件都以 `opt` 上的位姿值為準(父層把寫出的值取位後寫回者另見[下文](#父層取位後寫回))。下文標「實測」者,皆在本套件 1.0.71 以 Chromium 實測;其餘為程式碼行為的說明。
 
 使用端須知:
 
@@ -256,6 +288,17 @@ slider.addEventListener('change', (e) => {
 | T6 | 把 `opt.center`、`opt.zoom` 當讀值,並賦值重設視角 | **可依賴的行為**:賦值後地圖移到該位姿,`opt` 同步為新值(實測:平移後同時賦回初始 `center`、`zoom`,地圖回到初始位姿);同一次賦值 `center` 與 `zoom` 兩者皆生效(`e2e-zoomrange` 的 E2E-Z8 保護就地賦值,E2E-Z8b 保護整個換新 `opt`);只賦 `center` 以平移動畫移動,只賦 `zoom` 不經動畫(實測賦值後 30 ms:前者仍在移動、後者已靜止) | 這是支援的用法,不需改 |
 | T7 | `opt` 沒有預先宣告 `zoom`、`center` 鍵 | 位姿仍會寫進 `opt`,但不是響應式:父層 watcher 不觸發(實測 0 次),其後賦值 `opt.zoom = 12` 無效(地圖仍在 z9) | 在 `opt` 預先宣告 `zoom`、`center`(實測:宣告後平移會觸發 watcher,賦值 `opt.zoom = 12` 地圖到 z12) |
 | T8 | 只改 `opt.center` 到高緯度 | 地球投影(`opt.projection` 為 `'globe'`,或未給且層級 ≤ 8 的自動投影)下,地圖依緯度調整層級,並把調整後的層級寫回 `opt.zoom`(實測:`zoom` 6、中心改 60°N,未給與 `'globe'` 皆由 6 變約 5.12);`'mercator'` 下不變(實測 6 仍為 6) | 以 `opt.zoom` 取得實際層級,不要假設它不變;要固定層級就用 `projection: 'mercator'` |
+
+### 父層取位後寫回
+
+父層監看 `opt.center`、`opt.zoom`,把值四捨五入或捨去到固定位數、轉成字串或換成新陣列再寫回者,元件認得它來自剛才寫出的位姿(晚於 1.0.151 的版本起;1.0.151 與更早的版本,地圖會不斷平移):
+
+- **地圖至多為 `center`、`zoom` 各再移動一次即靜止**,`opt` 為父層所給的值(以字串給者,可能轉為相同的數字)。
+- 使用者拖曳、縮放尚未停下時,父層才寫回先前的值者(例如延後儲存),地圖不會被拉回;停下後 `opt` 為停下的位姿。
+- 所給的層級到不了時(例如墨卡托投影縮到最小為 0.23,父層取整為 `0`),地圖停在到得了的層級,`opt.zoom` 為所給的 `0`;只平移時不改寫,層級改變時才再寫成實際層級。要取得實際層級,請用 `getMapObject().getZoom()`。
+- 其他位姿照常移動地圖。例外:使用者操作途中,父層給的新位姿恰好等於剛寫出的位姿取位後的值時,會被當成寫回而不移動。
+
+地圖到達所給的中心而只差浮點誤差(`1e-9` 度以內)時,`opt.center` 維持所給的值,不改寫。
 
 ### 大資料:凍結 `points` 省走訪成本
 
@@ -348,6 +391,20 @@ export default {
 ```
 
 ## Breaking changes
+
+Versions later than 1.0.151 use the current lists in `opt` when layers are shown or hidden, accept a position that the parent rounds and writes back, and keep changes made while the WebGL context is lost. Valid options are drawn as before.
+
+Changes relative to 1.0.151:
+
+| Item | Before | Now |
+| --- | --- | --- |
+| `modifyItemsVisible(fun)` when `fun` returns something other than a boolean, including a missing `return` | the value was written to `visible`; without a value the layer was hidden | the layer does not change, and one warning is logged per component. Return `true` or `false`, for example `!!value` |
+| `modifyItemsVisible(fun)`, or a click in the panel of the layers, right after the list in `opt` was changed in the same task | the previous list was used: a removed set came back, or the wrong set was changed | the current list is used. A set that was removed is not changed and does not come back |
+| `modifyItemsVisible(fun)` before the feature data is processed for the first time | nothing happened | works on the lists in `opt` |
+| `opt.center` or `opt.zoom` that the parent rounds, cuts or converts to strings and writes back | the map kept moving, and could be pulled back while the user was dragging | the map moves at most once more for each of them, `opt` keeps the value given by the parent (see [`opt` 位姿契約](#父層取位後寫回)) |
+| `opt.zoom` that the map cannot reach, given again after the component wrote the actual level | the actual level was written each time | the value given the second time stays in `opt.zoom` until the zoom level of the map changes. Use `getMapObject().getZoom()` for the actual level |
+| `opt.center` after the map has moved to it | could be replaced by a value that differs by a floating-point error, for example `24.000000000000014` | stays as given |
+| `opt` changed while the WebGL context is lost | after the context was restored, the map showed the state from before the loss, or no layers at all | the map shows the current `opt` (see [above](#webgl-繪圖環境遺失)) |
 
 Versions later than 1.0.149 check every coordinate by one rule. A coordinate is an array whose first two elements are a latitude from -90 to 90 and a longitude, both finite numbers or numeric strings (`'24.5'`). The longitude is not limited, so a shape may cross the antimeridian. Feature data with an invalid coordinate is skipped with a warning; methods throw or return `null`. The result for valid numbers stays the same.
 
@@ -464,6 +521,8 @@ Changes relative to 1.0.143:
 | feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
 
 ## Changes
+
+Versions later than 1.0.151 recover from a lost WebGL context with the current `opt` (see [above](#webgl-繪圖環境遺失)), no longer keep moving the map when the parent rounds `opt.center` or `opt.zoom` and writes it back (see [above](#父層取位後寫回)), and use the current lists when layers are shown or hidden (see [above](#圖層顯隱圖層面板與-modifyitemsvisible)). Behavior that can affect existing code is listed under [Breaking changes](#breaking-changes).
 
 Versions later than 1.0.149 check every coordinate by one rule, so that one invalid point or shape no longer affects the others (see [Breaking changes](#breaking-changes)). The handles of a resizable popup (`opt.popupResize`) also work with touch and pen. The resizing ends when the button is released outside of the window, is not disturbed by the other mouse buttons, and keeps the current size when the page is updated during the drag.
 

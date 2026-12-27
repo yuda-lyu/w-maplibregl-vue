@@ -1,6 +1,6 @@
 {
   "name": "w-maplibregl-vue",
-  "version": "1.0.151",
+  "version": "1.0.152",
   "description": "以Vue2封裝maplibre-gl之互動式網頁地圖元件套件",
   "main": "dist/w-maplibregl-vue.umd.js",
   "dependencies": {
@@ -22,7 +22,7 @@
     "pngjs": "^7.0.0",
     "vue": "^2.7.16",
     "w-jsonview-tree": "^1.0.58",
-    "w-package-tools": "^1.1.43",
+    "w-package-tools": "^1.1.44",
     "w-package-tools-e2e": "^1.0.102",
     "w-playwright": "^1.0.18"
   },
