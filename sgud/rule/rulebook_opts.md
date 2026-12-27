@@ -1,6 +1,6 @@
 # 規則帳本:設定之檢測、複製與寫回
 
-收錄節:R21.索引見 `rulebook.md`.
+收錄節:R21、R25.索引見 `rulebook.md`.
 
 ## R21 設定之檢測(單一判定來源 `src/js/numOpts.mjs`)、複製與寫回(`src/js/copyOpt.mjs`)
 
@@ -64,8 +64,7 @@
 - **盤點**(五條皆須跑;3～5 之範圍皆為 `-- src/components src/js ':!src/js/maplibreWorkerInline.mjs'`):
   1. `git grep -nE --untracked "isnum|cdbl\b|cint\b|isNumber\(|parseInt\(|parseFloat\(" -- src ':!src/js/maplibreWorkerInline.mjs' ':!src/App*'`.現有命中皆**刻意不套**,理由:
      - `WMaplibreglVue.vue`:`setKey` 之 `pointSets.<n>`(元件自產).
-     - `configProcessor.mjs` `isValidCenter`(現行已要求有限數且緯度 ±90).
-     - `layerRenderers.mjs`:座標陣列之結構判定與座標有效性(`isNumber && isFinite`)、feature 屬性索引、`iconOffsets` 之鍵.
+     - `layerRenderers.mjs`:`fastRingGroupToPolygons` 內之防線與 `tryBuildPolygonGeometryFast` 之層數判定(退回慢管線之判準,收到者已是 `readLatLngs` 之結果)、`renderPolylineSets` 對已轉換座標之層數判定、feature 屬性索引、`iconOffsets` 之鍵.
      - `layerVisibility.mjs` 之 `order`:讀自已正規化之集合.
      - `moveState.mjs`、`scaleBar.mjs`:內部值與測試注入(2026-12-22 審計判定不改).
   2. `git grep -nE --untracked "'size'|iconSize|iconAnchor|popupAnchor|tooltipAnchor|anchorOffset|tileSize|clusterPointsLevel" -- src/js src/components ':!src/js/maplibreWorkerInline.mjs'`.程式碼之命中:
@@ -73,10 +72,51 @@
      - **刻意不套**:`basemapManager.mjs` `applyBaseMaps` 與 `defTerrainMap.mjs` 之 `tileSize: 256`(程式常數,底圖之 `tileSize` 不開放設定).
      - 其餘命中為 JSDoc 與註解.
   3. `git grep -nE --untracked "(copyOpt|touchOpt|listOpt|readOptItem|writeOpt)\("`:去除 `copyOpt.mjs` 自身(定義 5、內部呼叫 1)後為 30 列(其中 1 列同時含 `copyOpt` 與 `writeOpt`,故下列各項合計 31).
-     - `copyOpt` 17 列:`WMaplibreglVue.vue` 5(`resizeModes`、`center` 之比對、`panelsOrder`、六型集合共用之 `processSetsChange`、`popupPoint` 所給之點)、`configProcessor.mjs` 11(底圖條目、底圖面板與其他七面板、內建地形、叢集各陣列)、`publicApi.mjs` 1(`panTo` 之座標).
+     - `copyOpt` 17 列:`WMaplibreglVue.vue` 5(`resizeModes`、`center` 之比對、`panelsOrder`、六型集合共用之 `processSetsChange`、`popupPoint` 所給之點)、`configProcessor.mjs` 11(底圖條目、底圖面板與其他七面板、內建地形、叢集各陣列)、`publicApi.mjs` 1(`needLatLng`:平移之座標與 `funLatLng` 之回傳值).
      - `touchOpt` 2(設定、圖徵資料各一);`listOpt` 2(底圖清單、`inlineKinds`);`readOptItem` 1(集合顯隱之寫回對象);`writeOpt` 9(`zoom` 4、`center` 2、底圖 `visible`、`opacity`、集合 `visible`).
   4. `git grep -nE --untracked "cloneDeep\(|deep: true|JSON\.parse\("`:15 列,**對使用端資料者 0**.`WMaplibreglVue.vue` 12(元件內各面板、底圖、地形之快照)、`basemapManager.mjs` 1(樣式檔之圖層)、`layerVisibility.mjs` 1(元件自組之清單)、`copyOpt.mjs` 1(`Date`、`Map` 等交 lodash).
   5. `git grep -nE --untracked "(vo|this)\.opt\b" -- src/components`:每一列皆須為 `optReader(…)`、`writeOpt(…)`、`readClick(…)`,或把整個 `opt` 交給 `createMap`、`computeXxx`、`isOptBaseMapsChanged`(其內皆自建讀取器);唯一例外為設定監看之 `Object.keys(vo.opt || {})`(只列鍵名).
      - **刻意不套**:圖形資料(`points` 之座標、`latLngs`、`geojson`、`image`)於複製後以 `get` 讀取(已是元件自己之副本);公開方法之引數 `obj`、`opt` 本身由呼叫端當場給定,其存取器拋錯即拋給呼叫端.
-- **未套之同類**(未改):座標之有效性(`latLng`、`latLngs`)、`contourSets[i].thresholds` 之元素.
+- **回呼與插槽所得集合物件之 `order`、`lineWidth`**:六型皆為採用值(點集合之 `lineWidth` 自 1.0.149 之後);其餘鍵維持使用端所給者.
+- **座標之有效性**(`latLng`、`latLngs`、`center`)見 R25.
+- **未套之同類**(未改):`contourSets[i].thresholds` 之元素.
 - **測試**:`test/unit-numOpts.test.mjs`、`test/unit-componentNums.test.mjs`(共用案集 `test/tools/numCases.mjs`;陣列鍵以 `badArrays` 對每一元素位置各放一次無效值)、`test/e2e-numopts.test.mjs` E2E-N1~N9(真地圖:影像略過、`setOverlayOpacity`、改 `opt`、圓點半徑、叢集半徑、地形 `tileSize`、彈窗位移、圖標尺寸;N5~N9 皆含「初始設定與其後改 `opt` 結果相同」;N10 圖片之回收;N11 設定內有讀取拋錯之鍵).複製、走訪、寫回與其於元件之效果見 `test/unit-copyOpt.test.mjs`(第 7～9 點,以真實掛載驗存取器拋錯、整份凍結、不改寫原件、類別實例),圖片之回收與更新次序見 `test/unit-pointIcons.test.mjs`(載入完成之先後由測試指定).
+
+## R25 座標之單一判定(`numOpts.mjs` 之 `readLatLng`、`readLatLngs`)
+
+- **要求**(2026-12-27,晚於 1.0.149):
+  1. 全套件讀座標一律經此二函數,不另寫判準.`readLatLng(v)`:陣列之前 2 個元素皆為有效數字(`isenum`,數字字串照收並轉為數字)、緯度在 ±90 內、經度不限(跨換日線者合法);其後之元素忽略.有效者回兩個數字之新陣列,無效者回 `null`.先判定後轉換(`Number(null)`、`Number('')` 為 0,先轉換即畫在赤道).
+  2. `readLatLngs(v, kind)`:2~4 層座標轉為數字之新陣列,**層數不變**.層數逐層取第一個有內容之陣列子元素判定,不以「第一個值是否為數字」判定(字串與 `null` 因此判錯層).
+     - 無資料(未給、非陣列、只由空陣列構成)回 `[]`:不畫、不警告.
+     - 無效回 `null`:層數不足 2 或超過 4、任一頂點無效、頂點層混入非陣列或空陣列、多邊形任一環不足 3 點(首尾同點者尾點不計).
+     - 線、環以上各層之空陣列略去,其餘照繪.折線 4 層者只取第一個有內容之多折線,其餘不讀不判.
+  3. **等值線之三個多邊形鍵須保留原層數**:3 層在此為多個獨立多邊形,補成 4 層會變成含洞之面.
+  4. 轉換後之值只供繪製與計算,**不寫回 `opt` 與集合**:回呼與插槽收到者仍為使用端所給之內容.`opt.center` 於地圖移動後寫回數字(R12).
+  5. 只略過無效之那一組(點為那一點),其餘照繪;由有效改為無效者,該組舊圖形與圖例同時消失.警告只含索引與鍵名,不含傳入值.
+- **站點與無效之處置**:
+
+| 站點 | 無效時 |
+|---|---|
+| `renderPointSets`(圓點、圖標、叢集同一處) | 略過該點,每組每次繪製合計警告一次;未給(`undefined`、`null`、`[]`)者靜默.只被略過之點使用之圖片不登錄 |
+| `renderPolylineSets` | 略過該組並警告 |
+| `renderPolygonSets`(`readPolygonGeometry`) | 同上;頂點皆有效而構不成面(重複點、折返、兩環相同)者由逐組之 `try/catch` 接住,亦同.幾何快取仍以使用端所給之 `latLngs` 為鍵,命中者不再判定 |
+| `renderContourSets`(`buildContourSet`)之三鍵 | 略過該組、清空其 `legend` 與 `store.contourBands[kcs]` 並警告;`calcContours` 回 `{ err }`、使用端函數拋錯者同 |
+| `computeBasicOpt` 之 `center`(另要求長度恰為 2) | 用預設,不警告 |
+| `calcPanToCenter`、`getMapObject().panTo`(`needLatLng`) | 拋錯,拋錯前不移動地圖 |
+| `popupPoint` | 回 `null`,不開彈窗、不改 `activePoint` |
+| `calcPolylineCenter`、`calcPolygonCenter`(`popupFeatureById`) | 回 `null`,不開彈窗.頂點皆有效而構不成面者仍可能有中心(只求重心,不檢查能否成面) |
+
+- **公開方法失敗之表達**(同一套件之同一層一致):
+
+| 方法 | 失敗時 | 理由 |
+|---|---|---|
+| `panTo`、`centerTo`、`getMapObject().panTo` | 拋 `invalid latLng: must be an array of a latitude between -90 and 90 and a longitude` | 座標為位置參數之必要值而方法無回傳值,回 `null`、`false` 使用端無從得知;maplibre 同名方法本即拋錯 |
+| `popupPoint`、`popupFeatureById` | 回 `null` | 以回傳值表示結果 |
+| `setOverlayOpacity`、`previewOverlayOpacity` | 回 `false` | 同上 |
+
+  - 順序:地圖未建立即返回(座標無效亦不拋錯)→ 檢查座標 → 讀比率、算偏移 → 偏移後之緯度夾至 ±90 → 呼叫 `funLatLng` → 檢查其回傳值 → 移動.只夾本套件自己算出之偏移;使用端所給與 `funLatLng` 回傳者超出 ±90 一律拋錯.
+  - 姊妹套件 `w-leaflet-vue` 之錯誤訊息與判定相同,惟先檢查座標再看地圖是否已建立,只影響地圖建立前之呼叫;各沿原有順序.
+- **盤點**:`git grep -nE --untracked "latLng|\[ll\[1\]|isNumber\(|polygons?(Clip|Contain)" -- src/js src/components ':!src/js/maplibreWorkerInline.mjs' ':!src/js/defBaseMaps.mjs'`,讀使用端座標者皆須經上表之站點;`git grep -nE --untracked "readLatLngs?\(" -- src` → 12 列:定義 2、`readLatLngs` 之內部呼叫 1、使用 9(`readLatLng` 4:點、`popupPoint`、`center`、`needLatLng`;`readLatLngs` 5:折線、多邊形、等值線、兩支中心).
+  - **刻意不套**:`fastRingGroupToPolygons` 之 `isNumber`、`isFinite`(退回慢管線之判準);GeoJSON 之幾何(`[經度, 緯度]`,由 w-gis 與引擎處置);影像四至(R21);等值線之 `points`(`calcContours` 自行清除無效點);`calcContours` 之輸出、地圖事件之座標(引擎所給).
+- **代價**:每個頂點多一次判定與一個小陣列.20 萬頂點之折線每次繪製約多 5 ms(3 → 8);30 萬頂點之多邊形首繪約多 4～7 ms(約 30 → 35),幾何快取命中之重繪不變;5 萬點無可辨之差異.
+- **測試**:`unit-coords`(判定、四型繪製、平移、彈窗與中心)、`unit-optWatch`(字串 `center` 只平移一次)、`unit-zoomRange` U30、`unit-numOpts`;`e2e-numopts` E2E-N12~N14.

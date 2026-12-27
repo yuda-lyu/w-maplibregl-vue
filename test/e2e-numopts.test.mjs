@@ -13,7 +13,10 @@
 //            點只給 iconSize 與 iconAnchor 而沿用集合之圖片者, 以點之尺寸繪製, 同集合其他點之尺寸不變
 //   J-free   沒有任何點使用之圖標圖片自地圖移除, 集合移除時一併移除; 他集合仍使用者保留(sgud/rule/rulebook_opts.md 之 R21)
 //   J-copy   設定內讀取拋錯之鍵視為未給, 其餘設定與資料照常生效(同上)
-//   J-same   初始設定與執行期變更之結果一致(J-size、J-lvarr、J-tile、J-anchor、J-icon 各案皆驗)
+//   J-coord  點、折線、多邊形之座標與等值線之剔除、保留多邊形: 各頂點為 [緯度, 經度], 皆為有效數字(數字或數字字串)且緯度在 ±90 內;
+//            無效者只略過該點或該組並警告, 其餘照繪, 載入階段照常結束(sgud/rule/rulebook_opts.md 之 R25)
+//   J-pan    panTo(latLng, opt): 座標同上, 無效即拋錯而不移動地圖; 依比率偏移後之緯度限於 ±90(同上)
+//   J-same   初始設定與執行期變更之結果一致(J-size、J-lvarr、J-tile、J-anchor、J-icon、J-coord 各案皆驗)
 //
 // 真實 user path(使用端): 使用端以響應式 opt 掛載元件、改 opt、呼叫公開方法 setOverlayOpacity; 觀察地圖來源與圖層、繪製屬性、回傳值與 console 警告;
 //   圖徵以真滑鼠點擊, 觀察 pointSetsClick 所收之點與彈窗位置。
@@ -33,6 +36,9 @@
 //   - E2E-N9 iconSize ['20','30']、iconAnchor ['10','30']: 圖標內可點到、圖標外點不到; 點自給 [40,60]/[20,60] 而沿用集合圖片者依其尺寸命中; 執行期變更同初始
 //   - E2E-N10 點之 iconSize 依序 30、31、32: 地圖上只留現行尺寸之圖片; 兩集合共用預設圖標者移除其一, 另一仍點得到; 全部移除後沒有圖標圖片; 期間 console 無找不到圖片之警告
 //   - E2E-N11 設定六處之鍵讀取拋錯: 圖台照常載入, 圓點可點到且彈窗為該點, 改中心照常生效, 無 pageerror
+//   - E2E-N12 初始設定各型別皆含座標無效者: 載入階段結束、面板出現, 有效之點、折線、多邊形、GeoJSON、等值線皆可命中而影像圖層存在, 赤道處無圖形, 警告各指明其組
+//   - E2E-N13 折線、多邊形之座標為數字字串者可命中; 執行期數字 → 無效 → 字串, 依序為有、無、有
+//   - E2E-N14 panTo ['3','5'] 加比率與 [3,5] 者之中心差 1e-6 內; [null,1] 拋錯而地圖不動; [60,121.5] 加 ratioVertical 0.5 於層級 0 不拋錯
 import assert from 'assert'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -498,6 +504,137 @@ describe('e2e-numopts', function() {
             return !!map && Math.abs(map.getCenter().lng - 1.5) < 1e-6
         })
         assert.deepStrictEqual(await click(0, 0), ['b']) //J-copy
+        assert.deepStrictEqual(errs, [])
+    })
+
+    //[lat, lng] 所在處之圖層(由上而下, 不重複; 圖台中心 [0,0]、層級 6)
+    let layersAt = (lat, lng) => ev((ll) => {
+        let map = window.__d.vm.getMapObject()
+        return [...new Set(map.queryRenderedFeatures(map.project(ll)).map((f) => f.layer.id))]
+    }, [lng, lat])
+
+    it('E2E-N12 初始設定含無效座標之點、折線、多邊形、等值線: 載入階段照常結束, 有效者皆繪出, 赤道處無圖形', async function() {
+        let box = (lat, lng) => [[lat, lng], [lat, lng + 1], [lat + 0.8, lng + 1], [lat + 0.8, lng]]
+        let grid = (lat, lng) => [...box(lat, lng), [lat + 0.4, lng + 0.5]].map((ll, i) => [...ll, [1, 2, 5, 3, 9][i]])
+        let line = { visible: true, lineWidth: 6 }
+        let contour = { visible: true, thresholds: [0, 2, 4, 6, 8, 10] }
+        await mount(featOpt({
+            clusterPoints: false,
+            pointSets: [{ title: 'pts', size: 10, points: [{ title: 'bad', latLng: [null, 1.5] }, { title: 'ok', latLng: [2, -3] }] }],
+            polylineSets: [
+                { ...line, title: 'bad', latLngs: [[1, -1], [null, 0], [1, 1]] },
+                { ...line, title: 'ok', latLngs: [[2, -2], [2, -1]] },
+            ],
+            polygonSets: [
+                { visible: true, title: 'bad', latLngs: [[1, 2.5], [null, 3], [1, 3.5]] },
+                { visible: true, title: 'flat', latLngs: [[1, 3], [1, 3.5], [1, 3], [1, 3.5]] },
+                { visible: true, title: 'ok', latLngs: box(1.5, -0.5) },
+            ],
+            geojsonSets: [{ visible: true, title: 'ok', geojson: { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[[1, 1.5], [2, 1.5], [2, 2.3], [1, 2.3], [1, 1.5]]] } } }],
+            contourSets: [
+                { ...contour, title: 'bad', points: grid(-0.4, 2.5), polygonClipOuter: [[-0.3, 2.6], [null, 3], [0.3, 3.4]] },
+                { ...contour, title: 'ok', points: grid(-2.3, -3) },
+            ],
+            imageSets: [{ visible: true, title: 'ok', image: { url: 'http://tile.local/img/ok.png', lngMin: 1, lngMax: 2, latMin: -2.3, latMax: -1.5 } }],
+        }))
+        await waitUntilExist(page, '載入階段結束且面板出現', () => {
+            let { vm, host } = window.__d
+            return vm.loading === false && !vm.$el.hasAttribute('loading') && !!host.querySelector('.clsPanel')
+        })
+        await ready('有效之影像與等值線已加入', () => {
+            let map = window.__idle()
+            return !!map && !!map.getLayer('image-layer-0') && !!map.getLayer('contour-agg-fill') && map.queryRenderedFeatures({ layers: ['contour-agg-fill'] }).length > 0
+        })
+        assert.deepStrictEqual({
+            point: await layersAt(2, -3),
+            polyline: await layersAt(2, -1.5),
+            polygon: await layersAt(1.9, 0),
+            geojson: await layersAt(1.9, 1.5),
+            contour: await layersAt(-1.9, -2.6),
+            equator: await ev(() => {
+                let map = window.__d.vm.getMapObject()
+                return map.queryRenderedFeatures([[0, 225], [800, 275]]).map((f) => f.layer.id)
+            }),
+        }, {
+            point: ['point-0-circle'],
+            polyline: ['polyline-agg-line'],
+            polygon: ['polygon-agg-fill'],
+            geojson: ['geojson-agg-pgs-fill'],
+            contour: ['contour-agg-fill'],
+            equator: [],
+        }) //J-coord
+        //每一組無效者各有警告, 只指明所在而不含傳入值
+        let mine = [...new Set(warns.filter((s) => s.startsWith('[WMaplibreglVue] ')))].map((s) => s.replace('[WMaplibreglVue] ', '').split(' ')[0]).sort()
+        assert.deepStrictEqual(mine, ['contourSets[0].polygonClipOuter', 'pointSets[0]', 'polygonSets[0].latLngs', 'polygonSets[1].latLngs', 'polylineSets[0].latLngs']) //J-coord
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N13 折線、多邊形之座標為數字字串者可點到; 執行期數字 → 無效 → 字串, 依序為有、無、有', async function() {
+        let str = (vs) => vs.map((ll) => ll.map(String))
+        let line = [[1.5, -2], [1.5, 2]]
+        let face = [[-2, -1], [-2, 1], [-1, 1], [-1, -1]]
+        let set = (a, b) => ev(([a2, b2]) => {
+            let { opt } = window.__d.parent
+            opt.polylineSets[0].latLngs = a2
+            opt.polygonSets[0].latLngs = b2
+        }, [a, b])
+        //兩者所在處之圖層皆如預期且圖台靜止
+        let shown = (label, on) => ready(label, (on2) => {
+            let map = window.__idle()
+            if (!map) return false
+            let at = (ll) => map.queryRenderedFeatures(map.project(ll)).map((f) => f.layer.id)
+            return at([0.5, 1.5]).includes('polyline-agg-line') === on2 && at([0.5, -1.5]).includes('polygon-agg-fill') === on2
+        }, on)
+        await mount(featOpt({
+            polylineSets: [{ visible: true, lineWidth: 6, latLngs: str(line) }],
+            polygonSets: [{ visible: true, latLngs: str(face) }],
+        }))
+        await shown('字串座標之折線與多邊形已繪出', true) //J-coord
+        await set(line, face)
+        await shown('改為數字: 有', true)
+        await set([[1.5, -2], ['', 2]], [[-2, -1], ['', 1], [-1, 1], [-1, -1]])
+        await shown('改為無效: 無', false) //J-coord
+        await set(str(line), str(face))
+        await shown('改為字串: 有', true) //J-same
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N14 panTo: 數字字串加比率與數字相同; 偏移後之緯度逾 90 度者不拋錯; 無效者拋錯而地圖不動', async function() {
+        await mount(featOpt({}))
+        //呼叫 panTo 並等移動結束, 回中心 [lat, lng]
+        let pan = async (latLng, opt) => {
+            await ev(([ll, o]) => {
+                window.__d.vm.panTo(ll, o)
+            }, [latLng, opt])
+            await ready('移動結束', () => !!window.__idle() && !window.__d.vm.getMapObject().isMoving())
+            return ev(() => {
+                let c = window.__d.vm.getMapObject().getCenter()
+                return [c.lat, c.lng]
+            })
+        }
+        let ratio = { ratioHorizontal: 0.25, ratioVertical: 0.2 }
+        let num = await pan([3, 5], ratio)
+        assert.ok(num[0] > 3.1 && num[1] < 4.9, `前提: 比率確有偏移, 實得 ${num}`)
+        await pan([0, 0])
+        let str = await pan(['3', '5'], ratio)
+        assert.ok(Math.abs(str[0] - num[0]) < 1e-6 && Math.abs(str[1] - num[1]) < 1e-6, `字串 ${str}, 數字 ${num}`) //J-pan
+        let bad = await ev(() => {
+            try {
+                window.__d.vm.panTo([null, 1])
+                return ''
+            }
+            catch (err) {
+                return err.message
+            }
+        })
+        assert.strictEqual(bad, 'invalid latLng: must be an array of a latitude between -90 and 90 and a longitude') //J-pan
+        assert.deepStrictEqual(await pan(str), str, '無效者未移動地圖') //J-pan
+        await ev(() => {
+            window.__d.parent.opt.zoom = 0
+        })
+        await ready('層級已為 0', () => !!window.__idle() && window.__d.vm.getMapObject().getZoom() < 1)
+        let far = await pan([60, 121.5], { ratioVertical: 0.5 })
+        assert.ok(far.every(Number.isFinite), `中心 ${far}`) //J-pan
         assert.deepStrictEqual(errs, [])
     })
 })

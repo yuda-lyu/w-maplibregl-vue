@@ -6,18 +6,25 @@
  */
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
-import size from 'lodash-es/size.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import getCentroidMultiPolygon from 'w-gis/src/getCentroidMultiPolygon.mjs'
 import { copyOpt } from './copyOpt.mjs'
-import { optReader, readSetIndex } from './numOpts.mjs'
+import { optReader, readSetIndex, readLatLng, readLatLngs, clampLat } from './numOpts.mjs'
+
+
+//平移之目標座標為必要值(R25): 有效者回兩個數字之新陣列, 無效者拋固定詞彙之錯誤(不含傳入值)
+function needLatLng(v) {
+    let ll = readLatLng(copyOpt(v)) //使用端給之陣列, 讀取元素拋錯者視為無效
+    if (ll === null) throw new Error('invalid latLng: must be an array of a latitude between -90 and 90 and a longitude')
+    return ll
+}
 
 
 /**
- * 取得 map 物件（包裝 panTo 使其相容 Leaflet 的 [lat,lng] 格式）。
+ * 取得 map 物件（包裝 panTo 使其相容 Leaflet 的 [lat,lng] 格式, 座標無效者拋錯; 非陣列者如 LngLat 物件原樣交給地圖）。
  * 以 Proxy 包裝而非改寫原 map 實例——就地替換 panTo 會污染共享實例,
  * 使元件內部以原生 [lng,lat] 呼叫的平移被再翻轉一次(座標顛倒)
  * @param {Object} map
@@ -27,8 +34,11 @@ export function getMapObject(map) {
     if (!map) return null
     if (!map._wlfProxy) {
         let panToLatLng = (latLng, opts) => {
-            if (isarr(latLng) && size(latLng) >= 2) map.panTo([latLng[1], latLng[0]], opts)
-            else map.panTo(latLng, opts)
+            if (isarr(latLng)) {
+                let [lat, lng] = needLatLng(latLng)
+                latLng = [lng, lat]
+            }
+            map.panTo(latLng, opts)
         }
         map._wlfProxy = new Proxy(map, {
             get(target, prop) {
@@ -43,14 +53,15 @@ export function getMapObject(map) {
 
 
 /**
- * 計算 panTo 偏移後的新中心座標
- * @param {Object} map - MapLibre 地圖實例
+ * 計算 panTo 偏移後的新中心座標; latLng 或 funLatLng 之回傳值無效者拋錯(panTo 無回傳值, 呼叫端無從得知未移動)
+ * @param {Object} map - MapLibre 地圖實例, 尚未建立者不檢查座標
  * @param {Array} latLng - [lat, lng]
  * @param {Object} opt - { ratioHorizontal, ratioVertical, funLatLng }
- * @returns {Array|null} 新的 [lat, lng]，或 null 表示不需移動
+ * @returns {Array|null} 新的 [lat, lng]，或 null 表示地圖尚未建立
  */
 export function calcPanToCenter(map, latLng, opt) {
-    if (!isearr(latLng) || !map) return null
+    if (!map) return null
+    latLng = needLatLng(latLng)
     let rd = optReader(opt)
     let ratioHorizontal = rd.num('ratioHorizontal', undefined, undefined, 'a number') //非有限數等視為未給(不偏移)
     let ratioVertical = rd.num('ratioVertical', undefined, undefined, 'a number')
@@ -59,48 +70,46 @@ export function calcPanToCenter(map, latLng, opt) {
     let bds = map.getBounds()
     let ne = bds.getNorthEast(); let sw = bds.getSouthWest()
     let lngRange = ne.lng - sw.lng; let latRange = ne.lat - sw.lat
-    let latLngNew = copyOpt(latLng)
+    let latLngNew = [...latLng]
     let lngMin = latLngNew[1] - lngRange / 2; let lngMax = latLngNew[1] + lngRange / 2
     let latMin = latLngNew[0] - latRange / 2; let latMax = latLngNew[0] + latRange / 2
 
     if (ratioVertical !== undefined) {
-        let latMinNew = latMin + latRange * ratioVertical; latLngNew[0] = (latMinNew + latMax) / 2
+        let latMinNew = latMin + latRange * ratioVertical; latLngNew[0] = clampLat((latMinNew + latMax) / 2) //低層級時偏移可越過極點
     }
     if (ratioHorizontal !== undefined) {
         let lngMaxNew = lngMax - lngRange * ratioHorizontal; latLngNew[1] = (lngMin + lngMaxNew) / 2
     }
 
     if (funLatLng !== null) {
-        latLngNew = funLatLng(latLng, { bds, lngRange, latRange, lngMin, lngMax, latMin, latMax, ratioHorizontal, ratioVertical, latLngNew })
+        latLngNew = needLatLng(funLatLng(latLng, { bds, lngRange, latRange, lngMin, lngMax, latMin, latMax, ratioHorizontal, ratioVertical, latLngNew }))
     }
     return latLngNew
 }
 
 
 /**
- * 計算折線的中間點座標
- * @param {Array} latLngs
- * @returns {Array|null} [lat, lng]
+ * 計算折線的中間點座標(多折線者取第一條)
+ * @param {Array} latLngs 2 至 4 層
+ * @returns {Array|null} [lat, lng], 沒有座標或任一頂點無效者為 null
  */
 export function calcPolylineCenter(latLngs) {
-    if (!isearr(latLngs)) return null
-    let seg = latLngs
-    while (isearr(seg[0]) && isearr(seg[0][0])) seg = seg[0] //鑽到 [[lat,lng],...] 線層, 支援 2/3/4 層
-    if (!isearr(seg)) return null
-    let mid = seg[Math.floor(seg.length / 2)]
-    if (!isarr(mid)) return null
-    return [mid[0], mid[1]]
+    let lls = readLatLngs(latLngs, 'polyline')
+    if (!isearr(lls)) return null
+    let line = isarr(lls[0][0]) ? lls[0] : lls
+    return line[Math.floor(line.length / 2)]
 }
 
 
 /**
  * 計算多邊形第一環重心座標
- * @param {Array} latLngs
- * @returns {Array|null} [lat, lng]
+ * @param {Array} latLngs 2 至 4 層
+ * @returns {Array|null} [lat, lng], 沒有座標或任一環無效者為 null
  */
 export function calcPolygonCenter(latLngs) {
-    if (!isearr(latLngs)) return null
-    let pt = getCentroidMultiPolygon(latLngs) //正確處理 ringString/polygon/MultiPolygon(含 depth-4), 回傳同序 [lat,lng]
+    let lls = readLatLngs(latLngs, 'polygon')
+    if (!isearr(lls)) return null
+    let pt = getCentroidMultiPolygon(lls) //正確處理 ringString/polygon/MultiPolygon(含 depth-4), 回傳同序 [lat,lng]
     if (!isearr(pt)) return null
     return pt
 }

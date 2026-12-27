@@ -2,15 +2,13 @@
  * configProcessor.mjs
  * 負責將傳入的 opt prop 正規化為各面板配置，全部為純函式（無副作用）
  */
-import size from 'lodash-es/size.js'
-import isNumber from 'lodash-es/isNumber.js'
 import isEqual from 'lodash-es/isEqual.js'
 import omit from 'lodash-es/omit.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import { optReader, readText, readLevelNums, readLevelColors, SPEC_NONNEG, SPEC_POSITIVE, CLUSTER_LEVEL_NUM_MAX, TIMER_MAX } from './numOpts.mjs'
+import { optReader, readText, readLatLng, readLevelNums, readLevelColors, SPEC_NONNEG, SPEC_POSITIVE, CLUSTER_LEVEL_NUM_MAX, TIMER_MAX } from './numOpts.mjs'
 import { copyOpt, listOpt } from './copyOpt.mjs'
 import { ATTRIBUTION_KINDS } from './attributionItems.mjs'
 
@@ -330,11 +328,6 @@ export function computeZoomRange(opt) {
     return { minZoom, maxZoom, ignoredMin }
 }
 
-//center 合法: 兩值皆為有限數且緯度在 ±90 內(經度不限, maplibre 會 wrap); isNumber 對 NaN 為 true, 故須另驗有限
-function isValidCenter(c) {
-    return isarr(c) && size(c) === 2 && isNumber(c[0]) && isNumber(c[1]) && Number.isFinite(c[0]) && Number.isFinite(c[1]) && Math.abs(c[0]) <= 90
-}
-
 /**
  * 計算基本 opt 設定（zoom, minZoom, maxZoom, center, panelBackgroundColor 等）。對任何輸入皆回合法值且不拋錯(R13)
  * @param {Object} opt
@@ -354,8 +347,9 @@ export function computeBasicOpt(opt, currentZoom, currentCenter) {
     let center = [23.5, 121.1]
     rd('center', center, (v) => {
         let c = copyOpt(v) //檢測之值即使用之值
-        if (!isValidCenter(c)) return false
-        center = c
+        let ll = isarr(c) && c.length === 2 ? readLatLng(c) : null
+        if (ll === null) return false
+        center = ll
         return true
     }, 'an array of 2 finite numbers with latitude from -90 to 90')
 

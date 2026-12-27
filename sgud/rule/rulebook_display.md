@@ -1,4 +1,4 @@
-# 規則帳本(比例尺與移動狀態)
+# 規則帳本(比例尺、移動狀態、載入步驟、彈窗縮放)
 
 本檔為 `sgud/rule/rulebook.md` 之分檔(2026-11-06 依全域設定 sgud 過長整理):比例尺色條與文字、圖台移動狀態(根節點 `state` 屬性).節號、標題與內容與拆分前一致,只搬移;索引與盤點指令說明見 `rulebook.md`.
 
@@ -36,7 +36,7 @@
   5. **`moveState.mjs` 只管 `state`**:`wheel` 監聽為 `passive`、不 `preventDefault`;不送事件、不改任何 opt 寫回(R12).**`loading` 之結束另由 `src/js/readyState.mjs` 之 `createReadyState(map, onReady, opt)` 判定**(2026-12-26,晚於 1.0.146):
      - 地圖 `load` 之後,①maplibre 首次 `idle` 事件、②`state` 轉為 `idle`、③滿 `MOVE_IDLE_WAIT_MS`(取自 `moveState.mjs`,不另訂常數;地圖仍在移動亦然)任一先到即移除 `loading` 屬性並送一次 `loading` 事件(`false`);`true`、`false` 各恰一次.③ 到期時 `state` 可能仍為 `moving`.
      - **不變式**:`state` 於 `load` 之後轉為 `idle` 之當下,`loading` 屬性已移除(同一次重繪);反向不成立.唯一例外:`load` 之前 `state` 已因逾時轉為 `idle` 者不算,`load` 後仍等 ①、③,其間 `state` 為 `idle` 而 `loading` 仍在.
-     - 接線:`initMap` 建立一次(早於 `createMoveState`,其回呼要轉告);`createMoveState` 之回呼寫 `state` 後呼叫 `changeState(s)`;`load` 處理器於**開頭**呼叫 `start()`(其後之底圖或資料處理拋錯時仍會結束);`beforeDestroy` 呼叫 `dispose()`,其後不改 `loading`、不送事件.元件他處不得寫 `loading`,不得另以計時器或 `once('idle')` 判定載入完成.
+     - 接線:`initMap` 建立一次(早於 `createMoveState`,其回呼要轉告);`createMoveState` 之回呼寫 `state` 後呼叫 `changeState(s)`;`load` 處理器於**開頭**呼叫 `start()`,其後各步驟逐一隔離(R26);`beforeDestroy` 呼叫 `dispose()`,其後不改 `loading`、不送事件.元件他處不得寫 `loading`,不得另以計時器或 `once('idle')` 判定載入完成.
      - `load` 未觸發時 `loading` 停在 `true`(既有行為,不處理).
      - 事件於寫入 `loading` 後隨即送出,其時根節點屬性與面板尚未重繪(Vue 於下一個微任務才更新);要讀畫面之使用端等 `$nextTick`(已寫入 README/JSDoc),不改送出時機.
      - **載入階段中銷毀元件**(2026-12-26,晚於 1.0.146):自 `initMap` 起至 `load` 處理完,使用端之程式會在下表各處同步執行,其內可能銷毀元件.`beforeDestroy` 首先設 `destroyed`(非響應式),凡同步執行使用端程式之後皆須判斷,已銷毀者即停止;不拋錯,不留地圖、監聽、監看與計時.銷毀時一律取消各防抖(`data` 內 `dbc` 開頭者).
@@ -51,7 +51,7 @@
        | `load` 處理之五個步驟(投影、底圖、地形、資料處理、資料圖層)途中:地圖事件之監聽、等值線之 `getColor` 等函數 | 該步執行完,其後各步不執行,然後才移除地圖;不開始下載樣式檔 |
        | `loading` 事件(`false`)、`attrib-height` 事件之處理函數 | 不再送事件 |
 
-       `load` 處理途中不立即移除地圖:引擎於 `remove()` 之後仍接受 `addSource`、`addLayer`,會另建一份樣式並留下來源,於主控台留錯誤;故以 `applying` 標記,處理結束(含拋錯)才移除.地圖之移除只在模組內之 `removeMap(vo)`.
+       `load` 處理途中不立即移除地圖:引擎於 `remove()` 之後仍接受 `addSource`、`addLayer`,會另建一份樣式並留下來源,於主控台留錯誤;故以 `applying` 標記,處理結束才移除.地圖之移除只在模組內之 `removeMap(vo)`.
      - 父層於 `loading` 處理函數內以 `v-if` 移除元件者,父層於下一個微任務才重繪,事件返回時元件仍在:地圖會先建立,於同一輪內隨元件移除,不留畫布與請求.只有直接呼叫 `$destroy` 者才不建圖.
   6. **容器尺寸追蹤單一來源**(2026-11-05):容器尺寸改變只由 maplibre 內建 `trackResize`(`ResizeObserver`,回呼內即時 `resize()` 加 `redraw()`)處理,一次尺寸改變只發一組 `movestart`/`resize`/`moveend`;元件不得另行偵測尺寸並呼叫 `map.resize()`(不掛 `v-domresize`/`@domresize`,`createMap` 不設 `trackResize: false`).公開方法 `resize()` 保留(手動重算尺寸).**例外一處(devicePixelRatio 改變)**:瀏覽器縮放、跨不同像素比之螢幕而容器 CSS 尺寸不變(固定像素容器)時 `ResizeObserver` 不觸發、maplibre 6.14.0 亦無 `devicePixelRatio` 監聽(畫布解析度只在 `_resizeInternal` 重算),畫布會停在舊解析度而模糊(實測 1 → 1.25:畫布 800×500 像素,應為 1000×625;修前由 `v-domresize` 之視窗事件路徑「順帶」補上,移除後須自補);元件以視窗 `resize` 事件之處理器 `onWindowResize` 補一次 `map.resize()`,**只在 ①`devicePixelRatio` 與地圖上次 `resize` 時記下之值(`dprApplied`,於地圖 `resize` 事件更新)不同、②畫布 CSS 尺寸與容器相同(容器尺寸亦變者交 `trackResize`,其 `resize` 同樣以當下 `devicePixelRatio` 重算)時才呼叫**,故兩來源不重複.`state` 為 Vue 響應式屬性(微任務更新):`moving → idle` 於同一 JS task 內完成時(`ResizeObserver` 回呼內 `redraw()` 之 `_render` 末段即發 `idle`)被 Vue 合併,屬性不曾顯示 `moving`——此時地圖已靜止(`isMoving()` 為 false、`loaded()` 為 true),維持 `idle` 即為真,非缺陷,已寫入 README/JSDoc(使用端等 `idle`,不等 `moving` 出現).
 - **why(6)**:修前元件另掛 `v-domresize`(w-component-vue,`wsemi` 之 `domDetect` 亦以 `ResizeObserver` 觀察,惟經 `setTimeout` 延後發出)→ `resize()` → `map.resize()`,同一次容器尺寸改變呼叫兩次 `map.resize()`:第一次在 maplibre 之 `ResizeObserver` 回呼內(實測點擊後約 +45ms),第二次由延後之計時器(探測 30 輪皆晚第一次約 19~23ms〔另有單輪 53ms〕;CPU 節流 6x 下第二次晚至點擊後約 +190~310ms),各發一組 `movestart`/`resize`/`moveend`(探測 30/30 輪皆兩組).第二組晚到而第一組之 `idle`(約 +100~150ms)已先發時,`state` 為 `moving → idle → moving → idle`(E2E-M6 之偶發紅;重現:CDP CPU 節流 6x 修前 3/10 輪,時序注入〔≤5ms 計時器延後 150ms〕修前 8/8 輪;第二組 `movestart` 之呼叫堆疊為 `VueComponent.resize ← createVnodeEmitter ← createDetectDirective(v-domresize)`).第二次呼叫時容器高度(400)與縮放層級(7)皆與第一次相同(探測已記錄者;中心與其他位姿未記錄),無尺寸變化,屬重複呼叫而非 maplibre 之合法行為,故修在來源(移除元件側重複來源),`moveState` 與斷言序列不動.
@@ -73,3 +73,28 @@
 - **連續滾輪之 e2e(2026-12-25 盤點)**:以間隔固定之 `mouse.wheel` 連續滾動者,頁面實收間隔隨負載拉長,地圖可能中途真停,不得以「全部滾輪為同一手勢」為前提.盤點:`git grep -nE --untracked "mouse\.wheel\(" -- test`(2026-12-26:6 處;`e2e-ready` 之 E2E-R4 只滾一次,無此前提):`e2e-movestate` 之 `runWheelGesture`(M8b、M8c、M8d)、M3、M8 皆經 `assertWheelSeq`;M4 只滾一次,無此前提;`e2e-zoomrange` 之 `wheel()`(Z2、Z4b)只斷言最終層級與 `zoomend` 之單調,中途停下不影響,維持.
 - **變異檢驗**:見任務報告〈變異〉(`tmp/map30/mutate.mjs` 逐一破壞 `moveState.mjs` 單一機制後跑 unit + e2e-movestate,結束必還原並以雜湊回驗).
 - **變異(6,2026-11-05,手動單項變異後跑 `e2e-movestate` `--grep E2E-M6`〔M6/M6b/M6c/M6d 共 4 案〕,結束以 `git hash-object` 對備份回驗)**:A 重加 `v-domresize`+`@domresize="resize"`+import+`directives` → 4/4 紅(M6/M6b/M6c:`resize` 事件數 2 ≠ 1;M6d:`devicePixelRatio` 無變化之視窗 resize 仍多呼叫 `map.resize()`,累計 2);B `createMap` 加 `trackResize: false`(無 `ResizeObserver` 追蹤)→ M6/M6b/M6c 紅(20s 內無 `moveend` 後之 `idle`;`e2e-zoomrange` E2E-Z13 亦紅),M6d 綠(像素比路徑不經 `trackResize`,預期);C `moveState.onMoveStart` 不設 `moving` → 4/4 紅(`data.state` 於 `movestart` 處理後為 `idle`;此項於同 task 時序下亦確定紅——初版僅靠 DOM 序列時,M6c 走同 task 時序會誤綠,審查指出後補 `data.state` 逐事件斷言);D `onMoveEnd` 於 `moveend` 即轉 `idle`(早於 `idle` 事件)→ 4/4 紅;E 移除 `mounted` 之視窗 `resize` 監聽 → M6d 紅(畫布未重算,20s 內無事件);G 移除地圖 `resize` 事件對 `dprApplied` 之更新 → M6d 紅(`devicePixelRatio` 不變之視窗 resize 多呼叫一次 `map.resize()`).未被變異覆蓋者:`onWindowResize` 之「容器尺寸亦改變則不呼叫」守衛(百分比容器 + 瀏覽器縮放同時發生,測試頁容器為固定像素,無法確定性重現;守衛失效之後果為瀏覽器縮放時多一組事件〔視窗 `resize` 事件先於 `ResizeObserver`,兩者間可能夾一次繪製與 `idle`,使 `state` 閃爍一次〕,僅限容器為百分比尺寸者;未實測)。
+
+## R26 `load` 處理逐步隔離
+
+- **要求**(2026-12-27,晚於 1.0.149):地圖 `load` 之各步驟一律經元件之 `runStep(name)` 執行;拋錯者 `console.error('[WMaplibreglVue] <方法名> error:', err)`,其餘照做.元件已銷毀者不執行(R16 第 5 點).
+- **步驟全集**:`applyProjection`、`applyBaseMaps`、`applyTerrain`、`ensureDataProcessed`(其內六型之 `changeXxxSets` 各一步)、`applyAllDataLayers`(其內六型之 `renderXxxSets` 各一步);另有未載入時登記於首次 `idle` 之點圖層繪製(`processSetsChange` 之 `stepOnIdle`):引擎依序呼叫同一事件之監聽者,前者拋錯則其後者皆不執行.
+- **隔離單位為型別**:折線、多邊形、等值線之單組失敗另由 R25 處理.GeoJSON 不逐組包:w-gis 1.1.84 之拆分函數對異常資料不拋錯(609 種異常之 GeoJSON 各夾在兩組有效者之間實測,皆不拋錯,兩組皆照繪);日後若改為拋錯,該型會整個不繪,其他型不受影響.
+- **執行期之更新不包**:各型為獨立之防抖工作,彼此本已隔離.
+- **why**:原依序直呼,一組無效之多邊形即使其後之 GeoJSON、等值線、影像全部不繪.
+- **盤點**:`git grep -nE --untracked "runStep\(" -- src` → 定義 1、呼叫 9(`load` 處理器 1、`ensureDataProcessed` 6、`applyAllDataLayers` 1、`stepOnIdle` 1).
+- **測試**:`unit-readyState` RD11、RD16、RD19(每一步各拋一次)、RD20;`e2e-numopts` E2E-N12.
+
+## R27 彈窗縮放(`CmpPopupResizable.vue`)
+
+- **要求**(2026-12-27,晚於 1.0.149):
+  1. **單一根元素**,`resizable` 為 `false` 時無樣式、無把手.指標監聽於 `mounted` 綁在根元素一次;寫成 `v-if`／`v-else` 兩個根元素者,切換後監聽落在已移除之元素.
+  2. 拖曳一律經 wsemi `domDragPointer`(滑鼠左鍵、觸控、觸控筆),不自行監聽移動與放開(把手之 `@mousedown.prevent.stop` 只為避免選取文字).`canPress` 只收本元件之把手;`cancelTouchMove: false` 使彈窗內容可觸控捲動,把手自身以 `touch-action: none` 保住手勢.
+  3. 把手為固定八向以 `resizeModes` 篩選,不直接走 `resizeModes`(未知或重複之值會多出把手).
+  4. **根元素之樣式由函數 `rootStyle()` 產生,不用 computed**:Vue 2.7 每次重繪皆寫入全部樣式(不與前次比較),拖曳中之尺寸不是響應式,用 computed 會寫回起手時之尺寸.
+  5. 拖曳中之暫存集中於非響應式之 `dragState`(`null` 為未在拖曳).不得以 `_s`、`_n`、`_l`、`_t`、`_e`、`_c`、`_v`、`_b` 等 Vue 內建名稱暫存,會蓋掉渲染輔助函數.
+  6. 每幀至多寫一次 DOM;結束時(放開、被系統中斷、漏收放開、被接手、途中關閉縮放)取消未執行之幀、同步寫入最後尺寸、提交,依序發 `resize`、`resizing-change false`.
+  7. 拖曳中銷毀者 `clear()` 不補發 `free`,須自行補發 `resizing-change false`,否則外層停在暫停翻轉.途中關閉縮放不可用 `clear()`:會永久移除監聽,再開啟即不能拖.
+  8. 是否已調整以 `null` 判斷,寬高可為 0.
+  9. 把手於滑鼠停留時顯示;無法停留之裝置(`@media (hover: none)`)常態顯示.
+- **盤點**:`git grep -nE --untracked "domDragPointer\(|addEventListener|\.clear\(\)" -- src/components/CmpPopupResizable.vue` → 建立 1、`clear` 1、`addEventListener` 0.
+- **測試**:`unit-cmpPopupResizable` CR1~CR12(指標監聽、DOM、影格為替身);`e2e-popupresize` E2E-P1~P8(真滑鼠與真觸控,八個把手逐一).

@@ -8,6 +8,7 @@
 //   J-off   元件銷毀後不再改 loading 或發事件, 不留計時器與監聽
 //   J-gone  建圖至 load 處理完之間, 使用端之程式被同步執行時即可能銷毀元件(loading 事件之處理函數、opt 之 sync 監看與存取器、地圖事件之監聽、等值線之函數):
 //           其後之步驟皆不執行, 不拋錯, 不留監聽、監看與計時; loading(true) 之處理函數內即已銷毀者不建圖
+//   J-step  load 之各步驟(投影、底圖、地形、六型別之資料處理與繪製)逐一隔離: 拋錯者以 console.error 記錄並指明步驟, 其餘照做(規則帳本 R26)
 //
 // 時間以假時鐘推進, 不真等。真地圖(圖磚不回應、持續移動)由 test/e2e-ready.test.mjs 驗證。
 import assert from 'assert/strict'
@@ -249,7 +250,7 @@ describe('unit-readyState', function() {
             vm.applyTerrain = () => {
                 throw new Error('x')
             }
-            assert.throws(() => vm.map.fire('load'), /^Error: x$/)
+            assert.deepEqual(errorsOf(() => vm.map.fire('load')), ['[WMaplibreglVue] applyTerrain error: Error: x']) //J-step
             tick(3000)
             assert.deepEqual([...see(vm), log], [false, 'idle', [true, false]]) //J-end、J-inv
         })
@@ -388,16 +389,72 @@ describe('unit-readyState', function() {
                 assert.equal(removed, 1, at)
             }
 
-            //途中銷毀而該步又拋錯者, 地圖仍移除
+            //途中銷毀而該步又拋錯者, 地圖仍移除, 其後之步驟不執行
             let vm = await mountWith({}, () => {})
-            let [map, removed] = [vm.map, 0]
+            let [map, removed, ran] = [vm.map, 0, 0]
             map.remove = () => removed++
             vm.applyTerrain = () => {
                 vm.$destroy()
                 throw new Error('x')
             }
-            assert.throws(() => map.fire('load'), /^Error: x$/)
-            assert.deepEqual([vm.map, removed], [null, 1]) //J-gone
+            vm.renderPointSets = () => ran++
+            assert.deepEqual(errorsOf(() => map.fire('load')), ['[WMaplibreglVue] applyTerrain error: Error: x']) //J-step
+            assert.deepEqual([vm.map, removed, ran], [null, 1, 0]) //J-gone
+            assert.deepEqual(t.errors, [])
+        })
+
+        //執行 fn 並取得期間之 console.error 文字
+        let errorsOf = (fn) => {
+            let msgs = []
+            let error0 = console.error
+            console.error = (...args) => msgs.push(args.map(String).join(' '))
+            try {
+                fn()
+            }
+            finally {
+                console.error = error0
+            }
+            return msgs
+        }
+
+        it('RD19 load 之任一步驟拋錯: 記錄恰一次並指明步驟, 其餘步驟照做, 載入階段照常結束', async function() {
+            let types = ['PointSets', 'PolylineSets', 'PolygonSets', 'GeojsonSets', 'ContourSets', 'ImageSets']
+            let steps = ['applyProjection', 'applyBaseMaps', 'applyTerrain', ...types.map((k) => `change${k}`), ...types.map((k) => `render${k}`)]
+            let opt = Object.fromEntries(t.TYPES.map((k) => [k, [{ title: 'a' }]]))
+            for (let at of [...steps, '(皆不拋錯)']) {
+                log = []
+                let vm = await mountWith(opt, () => {})
+                for (let k of t.TYPES) vm[k] = null //有給而尚未處理, 使載入時之補處理亦執行
+                let ran = []
+                for (let k of steps) {
+                    vm[k] = () => {
+                        ran.push(k)
+                        if (k === at) throw new Error('boom')
+                    }
+                }
+                let errs = errorsOf(() => assert.doesNotThrow(() => vm.map.fire('load'), at))
+                assert.deepEqual(errs, at === '(皆不拋錯)' ? [] : [`[WMaplibreglVue] ${at} error: Error: boom`], at) //J-step
+                assert.deepEqual(ran, steps, at) //J-step
+                tick(3000)
+                assert.deepEqual([vm.loading, log], [false, [true, false]], at) //J-end ③、J-once
+                vm.$destroy()
+            }
+        })
+
+        it('RD20 載入前即排入之點圖層繪製(首次 idle 時)拋錯: 每次繪製各記錄一次, 不影響其後之 idle 監聽', async function() {
+            let vm = await mountWith({}, () => {})
+            vm.$set(vm.opt, 'pointSets', [{ points: [[23.5, 121]] }])
+            await t.settle()
+            let n = 0
+            vm.map.once('idle', () => n++) //較元件晚登記
+            let nRender = 0
+            vm.renderPointSets = () => {
+                nRender++
+                throw new Error('boom')
+            }
+            let errs = errorsOf(() => assert.doesNotThrow(() => vm.map.fire('idle')))
+            assert.ok(nRender > 0, '前提: 有登記繪製')
+            assert.deepEqual([errs, n], [Array(nRender).fill('[WMaplibreglVue] renderPointSets error: Error: boom'), 1]) //J-step
             assert.deepEqual(t.errors, [])
         })
 

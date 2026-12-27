@@ -60,7 +60,7 @@
 | `:1141`、`:1142` `syncBaseMapsToOpt`(第 ② 通道) | 底圖 visible/opacity | `$set`,顯隱相同者不寫;只寫到現行清單所由來之使用端條目(`optBaseMaps`,R22 第 8 點);與 zoom/center 無耦合 → 不適用 R12-1~7 |
 | `:1928` `setOptVisibleReactive`(第 ③ 通道,2026-11-06 登錄) | 資料集 `visible`(`opt.xxxSets[i].visible`) | `$set` 寫回(欄位可能原不存在,直接賦值不具響應性);呼叫端 `:1950`(`toggleItemVisible`,面板顯隱)、`:2140`(公開方法 `modifyItemsVisible`);與 zoom/center 無耦合 → 不適用 R12-1~7;其同 tick/跨 tick 多欄位賦值之專屬案例**未有**——現有 E2E-002(`e2e-runtime`)只驗面板勾選後父層可響應讀到;owner 須為可寫物件(`Object.freeze` 之資料集物件使寫回失敗,實測見 README〈`opt` 位姿契約〉) |
 
-元件對地圖之相機呼叫(`git grep -nE "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo|zoomIn|zoomOut)\(" -- src`):`changeOpt` 內 `jumpTo`(同 tick:`:1240`;`panTarget`:`:1245`)、`setZoom`(`:1248`)、`panTo`(`:1253`,於其後設 `panTarget`:`:1256`)= R12 管轄;`zoomIn/zoomOut`(縮放鈕,`:1189`、`:1192`)、`easeTo({pitch,bearing})`(羅盤,`:1368`)、公開 `panTo` 方法(`:2072`)、`layerRenderers.mjs:725` 叢集展開 `easeTo`、`publicApi.mjs:30`、`:31` 之 `getMapObject` 代理 `panTo` = 使用者/使用端觸發,結果走 `zoomend/moveend` 寫回(L7).
+元件對地圖之相機呼叫(`git grep -nE "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo|zoomIn|zoomOut)\(" -- src`):`changeOpt` 內 `jumpTo`(同 tick:`:1349`;`panTarget`:`:1354`)、`setZoom`(`:1357`)、`panTo`(`:1362`,於其後設 `panTarget`)= R12 管轄;`zoomIn/zoomOut`(縮放鈕,`:1298`、`:1301`)、`easeTo({pitch,bearing})`(羅盤,`:1477`)、公開 `panTo` 方法(`:2204`,`centerTo` 亦經此;座標經 `calcPanToCenter` 判定,無效即拋錯,R25)、`layerRenderers.mjs:811` 叢集展開 `easeTo`、`publicApi.mjs:41` 之 `getMapObject` 代理 `panTo`(陣列者同一判定,非陣列者原樣交引擎)= 使用者/使用端觸發,結果走 `zoomend/moveend` 寫回(L7).
 
 (2026-12-26 核對:上表行號依 `WMaplibreglVue.vue` 現況逐項重取,行號隨編輯漂移,改動該檔後須重核;核對指令:`Grep -n "vo\.opt\.[a-zA-Z]+ *=[^=]|map\.(setZoom|jumpTo|panTo|easeTo|zoomIn|zoomOut)\(|^        (syncZoomFromMap|syncCenterFromMap|changeOpt|syncBaseMapsToOpt|setOptVisibleReactive|panTo)\(|panTarget = " src/components/WMaplibreglVue.vue`.)
 
@@ -69,7 +69,7 @@
 - **要求**:`computeBasicOpt`/`computeZoomRange` 對任何輸入(非數值、`NaN`、`±Infinity`、超界、數字字串、型別錯、`opt` 為 `null/undefined`)皆回合法值並**不拋錯**;不合法值之處置(預設/夾限/忽略)逐欄位寫於 `@vue-prop`:
   - `zoom`:有效數字(數字或數字字串);無效值(含 `NaN`、`±Infinity`、`'0x10'`)→6(2026-12-22 起依 R21,±Infinity 不再交地圖);**不夾範圍**(R11),超出範圍者由地圖拉入、R12 回寫實際層級.
   - `minZoom`/`maxZoom`:見 R11.
-  - `center`:兩值皆須為**有限數**且緯度 |lat| ≤ 90(經度 |lng| 不限,maplibre 會 wrap),否則視為未給用預設 `[23.5, 121.1]`(`isNumber` 對 `NaN` 為 true,僅驗型別會使 `new Map` 拋 `Invalid LngLat latitude value`/`Invalid LngLat object: (NaN, NaN)` → 元件崩潰,執行中賦值則 `currentCenter` 被污染為非法值).數字字串 `['25','121']` 維持視為非法(HEAD 行為).
+  - `center`:須恰為 2 個**有效數字**(經 `readLatLng`,R25)且緯度 |lat| ≤ 90(經度 |lng| 不限,maplibre 會 wrap),否則視為未給用預設 `[23.5, 121.1]`(`isNumber` 對 `NaN` 為 true,僅驗型別會使 `new Map` 拋 `Invalid LngLat latitude value`/`Invalid LngLat object: (NaN, NaN)` → 元件崩潰,執行中賦值則 `currentCenter` 被污染為非法值).數字字串 `['25','121']` 自 1.0.149 之後照收並轉為數字(主控 2026-12-24 裁定,與姊妹套件一致);不主動改寫 `opt.center`,地圖移動後之寫回為數字,是否平移以數字比較,故給字串只平移一次.
 - **why**:center 驗證為 R12 合併 `jumpTo` 之**前置條件**:center 非法時 `jumpTo` 先套 zoom 後設 center 而拋錯(`maplibre-gl-dev.mjs:43509-43513`),無地形時活的 transform 被半改且不發事件、有地形時 zoom 停在舊值而 `opt.zoom` 已寫新值;HEAD 為 `setZoom` 先成功、`panTo` 才拋錯,故不驗證即上線比 HEAD 更糟.
 - **盤點**:`computeBasicOpt` 內 zoom/minZoom/maxZoom/center 四欄皆有「非法→預設」分支;`Grep "isNumber\(center" src` 不得再有只驗型別之 center 檢查(HEAD 站點:`configProcessor.mjs:220`、`mapCore.mjs:57`)→ 改後 0.
 - **測試**:U18–U22、U30(center)、U32(`computeBasicOpt`/`computeZoomRange` 對異常輸入集 fuzz 不拋錯、輸出合法)、E2E-Z17.

@@ -429,7 +429,7 @@ import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage } from
 import { renderPointSets as renderPointSetsImpl, renderPolylineSets as renderPolylineSetsImpl, renderPolygonSets as renderPolygonSetsImpl, renderGeojsonSets as renderGeojsonSetsImpl, renderImageSets as renderImageSetsImpl, renderContourSets as renderContourSetsImpl } from '../js/layerRenderers.mjs'
 import { getMapObject as _getMapObject, calcPanToCenter, findPointById, resolveFeatureById } from '../js/publicApi.mjs'
 import { copyOpt, touchOpt, readOptItem, writeOpt } from '../js/copyOpt.mjs'
-import { optReader, readText, readPopupSizes, readSetBase, getSetFields, readSetNums, readPointSet, readPointType, readPointNum, readPointCircle, readPointDraw, keepPointDraws, getPointAnchor, readImageSetNums, readContourNums, readGradient } from '../js/numOpts.mjs'
+import { optReader, readText, readPopupSizes, readSetBase, getSetFields, readSetNums, readPointSet, readPointType, readPointNum, readPointCircle, readPointDraw, keepPointDraws, getPointAnchor, readImageSetNums, readContourNums, readGradient, readLatLng } from '../js/numOpts.mjs'
 import CmpPopupResizable from './CmpPopupResizable.vue'
 import CmpAttributionBar from './CmpAttributionBar.vue'
 
@@ -527,10 +527,11 @@ function removeMap(vo) {
  * 公開方法 setOverlayOpacity(idx, val)：以索引定位疊加層、寫入 val 並套用；val 須為 0~1 之有效數字(數字或數字字串)，無效或超界不改動任何資料；回傳 true 表已寫入、false 表未寫入。
  *
  * 數值欄位之判定：以下各數值選項以有效數字(數字或數字字串)判定，NaN、±Infinity、'0x10'、'12abc'、空字串、布林、null、陣列與物件等無效值及超出各鍵範圍者一律視為未給而取預設(註明夾限者除外；影像四至為必要值，無效即略過該影像)；
+ * 座標以[緯度,經度]給予，兩值皆須為有效數字(數字或數字字串)且緯度在±90內，經度不限範圍(可跨換日線)；圖形資料內有無效者不當成0繪製，而是略過該點或該組並console.warn，其餘照常；
  * 設定物件(各 *Sets 元素與各面板設定)只讀自有屬性且須為一般物件(物件字面值或 JSON 解析結果)，類別實例之欄位視為未給(*Sets元素之圖形資料與自訂欄位仍保留)，讀取時拋錯之欄位亦視為未給。
  *
  * @vue-prop {Object} opt 輸入資料設定物件
- * @vue-prop {Array} [opt.center=[23.5, 121.1]] 輸入地圖顯示中點陣列，陣列為WGS84[緯度,經度]，兩值皆須為有限數(數字字串視為非法)且緯度在±90內，否則視為未給(用預設)，預設[23.5, 121.1]
+ * @vue-prop {Array} [opt.center=[23.5, 121.1]] 輸入地圖顯示中點陣列，陣列為WGS84[緯度,經度]，須恰為2個有效數字(數字或數字字串，如'23.5')且緯度在±90內，否則視為未給(用預設)，地圖移動後以數字寫回本欄位，預設[23.5, 121.1]
  * @vue-prop {Number} [opt.zoom=6] 輸入地圖顯示層級數字，可給數字或數字字串，非有效數字(含NaN、±Infinity、'0x10')視為未給(用預設6)，範圍由opt.minZoom與opt.maxZoom決定(元件不另夾值)，超出範圍者由地圖拉入範圍，使用者縮放、縮放按鈕或API縮放後會把地圖實際層級寫回本欄位(地球投影下實際下限隨緯度略低於minZoom，墨卡托投影下受容器高度限制而略高於minZoom，皆以實際層級為準；地球投影下僅改center時地圖亦會依緯度差調整層級並寫回本欄位)，欲於執行期變更或接收寫回須於opt預先宣告此鍵，預設6
  * @vue-prop {Number} [opt.minZoom=0] 輸入地圖可縮小至之最小顯示層級數字，使用者縮放、縮放按鈕、opt.zoom與API皆受此限制，可給數字或數字字串，夾在0~24，非數值或非有限數視為未給，大於maxZoom時忽略minZoom並console.warn，可於執行期變更(須於opt預先宣告此鍵)，預設0
  * @vue-prop {Number} [opt.maxZoom=22] 輸入地圖可放大至之最大顯示層級數字，給法同minZoom(夾在0~24)，可於執行期變更(須於opt預先宣告此鍵)，預設22；此為地圖顯示層級上限，與圖磚層級不同(256px圖磚於地圖層級z約請求z+1級)，各底圖服務之層級上限請以baseMaps[i].maxzoom設定(超過時改以該級圖磚放大顯示)，勿以本欄位遷就單一圖資；欲還原舊版上限18可給18
@@ -541,7 +542,7 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.tooltipPosition='left'] 輸入tooltip預設彈出方向字串，可選'top'、'bottom'、'left'、'right'，其餘值視為未給，預設'left'
  * @vue-prop {Array} [opt.panelsOrder=詳見程式碼] 輸入各角落內面板的堆疊順序陣列，預設值詳見程式碼的defPanelsOrder
  * @vue-prop {Object} [opt.popupResize={}] 輸入popup可拖曳調整大小的設定物件，預設{}
- * @vue-prop {Boolean} [opt.popupResize.resizable=false] 輸入是否開啟popup四邊/四角拖曳調整大小布林值，false時為純穿透、行為與未啟用一致，預設false
+ * @vue-prop {Boolean} [opt.popupResize.resizable=false] 輸入是否開啟popup四邊/四角拖曳調整大小布林值，滑鼠左鍵、觸控與觸控筆皆可拖曳，其他滑鼠按鍵不動作；把手於滑鼠停留時顯示，於無法停留之裝置(如手機)常態顯示；放開後保留當下尺寸。false時為純穿透、行為與未啟用一致，預設false
  * @vue-prop {Array} [opt.popupResize.resizeModes=詳見程式碼] 輸入可拖曳的把手方向陣列，元素可為'top'、'bottom'、'left'、'right'、'top-left'、'top-right'、'bottom-left'、'bottom-right'，預設為八向全開
  * @vue-prop {Number} [opt.popupResize.minWidth=200] 輸入popup可調整的最小寬度數字，單位px，預設200，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.popupResize.minHeight=200] 輸入popup可調整的最小高度數字，單位px，預設200，須大於等於0之有效數字(數字或數字字串)，無效視為未給
@@ -668,7 +669,7 @@ function removeMap(vo) {
  * @vue-prop {Array} [opt.pointSets[i].popupAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示popup時的指向偏移陣列[x,y]，由實際定位點起算，往右為+x、往下為+y，單位px，取前2個元素，須皆為有效數字(數字或數字字串)，可為負值與0，任一無效時整個陣列視為未給，未給時自動依半徑或iconSize計算
  * @vue-prop {Array} [opt.pointSets[i].tooltipAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示tooltip時的指向偏移陣列[x,y]，給法同popupAnchor，未給時圓點為[0,0]、圖標依iconSize計算
  * @vue-prop {Array} [opt.pointSets[i].points=[]] 輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]。點可帶自訂欄位(含巢狀物件)，由插槽point-popup、point-tooltip與opt.pointSetsClick以point取得；point為元件內部之副本且整體唯讀(含巢狀欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料，下次點擊或移入即得新值
- * @vue-prop {Array} [opt.pointSets[i].points[j].latLng=[]] 輸入第i個點集合第j個點的緯經度座標陣列[lat,lng]，預設[]
+ * @vue-prop {Array} [opt.pointSets[i].points[j].latLng=[]] 輸入第i個點集合第j個點的緯經度座標陣列[lat,lng]，須皆為有效數字(數字或數字字串)且緯度在±90內，經度不限範圍，第3個起之元素忽略；有給而無效者不繪製該點，每組合計console.warn一次，未給者不繪製亦不警告，預設[]
  * @vue-prop {String} [opt.pointSets[i].points[j].title=''] 輸入第i個點集合第j個點的標題字串，預設''
  * @vue-prop {String} [opt.pointSets[i].points[j].msg=''] 輸入第i個點集合第j個點的說明字串，預設''
  * @vue-prop {String} [opt.pointSets[i].points[j].type=繼承pointSet] 輸入第i個點集合第j個點的呈現類型字串，可選'circle'、'icon'，未給與其餘值則繼承所屬點集合
@@ -689,7 +690,7 @@ function removeMap(vo) {
  * @vue-prop {Boolean} [opt.polylineSets[i].visible=true] 輸入是否顯示第i個折線集合布林值，預設true
  * @vue-prop {String} [opt.polylineSets[i].lineColor='rgba(0,150,255,1)'] 輸入第i個折線集合的框線顏色字串，預設'rgba(0,150,255,1)'
  * @vue-prop {Number} [opt.polylineSets[i].lineWidth=3] 輸入第i個折線集合的框線寬度數字，預設3，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {Array} [opt.polylineSets[i].latLngs=[]] 輸入第i個折線集合的數據陣列，可為polyline([[lat,lng],...])或multiPolyline，各點座標為緯經度，預設[]
+ * @vue-prop {Array} [opt.polylineSets[i].latLngs=[]] 輸入第i個折線集合的數據陣列，可為polyline([[lat,lng],...])或multiPolyline([[[lat,lng],...],...])，各點座標為緯經度，給法同pointSets[i].points[j].latLng；任一頂點無效即略過該組並console.warn，不影響其他組；其中之空陣列略去，沒有任何座標者不繪製亦不警告，預設[]
  * @vue-prop {Function} [opt.polylineSetsClick=function(){}] 輸入全域折線集合的click呼叫函數，引數為{ ev, polylineSet, kpolylineSet, polylineSets }，預設function(){}
  * @vue-prop {Array} [opt.polygonSets=[]] 輸入多邊形集合陣列，各元素為物件，預設[]
  * @vue-prop {String} [opt.polygonSets[i].title=''] 輸入第i個多邊形集合的標題字串，預設''
@@ -699,7 +700,7 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.polygonSets[i].lineColor='rgba(0,150,255,1)'] 輸入第i個多邊形集合的框線顏色字串，預設'rgba(0,150,255,1)'
  * @vue-prop {Number} [opt.polygonSets[i].lineWidth=3] 輸入第i個多邊形集合的框線寬度數字，預設3，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {String} [opt.polygonSets[i].fillColor='rgba(0,150,255,0.25)'] 輸入第i個多邊形集合的填充顏色字串，預設'rgba(0,150,255,0.25)'
- * @vue-prop {Array} [opt.polygonSets[i].latLngs=[]] 輸入第i個多邊形集合的數據陣列，各點座標為緯經度，預設[]。可為單一環([[lat,lng],...])、環陣列([[[lat,lng],...],...]，代表1個polygon，環間為XOR套疊可表示挖洞)、或polygon陣列([[[[lat,lng],...],...],...]，代表1個multiPolygon，各polygon之環各自XOR後合併)
+ * @vue-prop {Array} [opt.polygonSets[i].latLngs=[]] 輸入第i個多邊形集合的數據陣列，各點座標為緯經度，給法同pointSets[i].points[j].latLng，各環須至少3點(首尾同點者尾點不計)；任一頂點或環無效，或各環構不成面(如頂點重複、折返)者，略過該組並console.warn，不影響其他組；其中之空陣列略去，沒有任何座標者不繪製亦不警告，預設[]。可為單一環([[lat,lng],...])、環陣列([[[lat,lng],...],...]，代表1個polygon，環間為XOR套疊可表示挖洞)、或polygon陣列([[[[lat,lng],...],...],...]，代表1個multiPolygon，各polygon之環各自XOR後合併)
  * @vue-prop {Function} [opt.polygonSetsClick=function(){}] 輸入全域多邊形集合的click呼叫函數，引數為{ ev, polygonSet, kpolygonSet, polygonSets }，預設function(){}
  * @vue-prop {Array} [opt.geojsonSets=[]] 輸入geojson集合陣列，各元素為物件，預設[]
  * @vue-prop {String} [opt.geojsonSets[i].title=''] 輸入第i個geojson集合的標題字串，預設''
@@ -731,9 +732,9 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.contourSets[i].legendNumDig=null] 輸入第i個等值線集合對圖例內數字取的小數位數，null代表不取，預設null，須為0~100之整數(數字或數字字串)，其餘(含小數)視為未給
  * @vue-prop {Function} [opt.contourSets[i].legendTextFormater=null] 輸入第i個等值線集合對圖例各色階產生顯示文字的函數，引數為{ low, up, legends, index }，回傳{ low, up, delimiter }，三者各須為字串或有限數，缺漏或其他值者各自用原文字(delimiter為'-')，預設null
  * @vue-prop {Function} [opt.contourSets[i].legendTextExtra=null] 輸入第i個等值線集合對圖例各色階附加額外文字的函數，引數為{ k, n, polygonSet }，預設null
- * @vue-prop {Array} [opt.contourSets[i].polygonClipOuter=null] 輸入第i個等值線集合剔除以外之多邊形(polygon)陣列，預設null
- * @vue-prop {Array} [opt.contourSets[i].polygonsClipInner=null] 輸入第i個等值線集合剔除以內之複數多邊形(multiPolygon)陣列，預設null
- * @vue-prop {Array} [opt.contourSets[i].polygonsContainInner=null] 輸入第i個等值線集合保留以內之複數多邊形(multiPolygon)陣列，預設null
+ * @vue-prop {Array} [opt.contourSets[i].polygonClipOuter=null] 輸入第i個等值線集合剔除以外之多邊形(polygon)陣列，座標給法同polygonSets[i].latLngs，惟環陣列([[[lat,lng],...],...])於此為多個各自獨立之polygon；無效者略過該組等值線並console.warn，不影響其他組，沒有任何座標者視為未給，預設null
+ * @vue-prop {Array} [opt.contourSets[i].polygonsClipInner=null] 輸入第i個等值線集合剔除以內之複數多邊形(multiPolygon)陣列，給法與無效之處置同polygonClipOuter，預設null
+ * @vue-prop {Array} [opt.contourSets[i].polygonsContainInner=null] 輸入第i個等值線集合保留以內之複數多邊形(multiPolygon)陣列，給法與無效之處置同polygonClipOuter，預設null
  * @vue-prop {Function} [opt.contourSetsClick=function(){}] 輸入全域等值線集合的click呼叫函數，引數為{ ev, lat, lng, latLngs, polygonSet, kpolygonSet, contourSet, kcontourSet, contourSets }，預設function(){}
  * @vue-prop {Array} [opt.imageSets=[]] 輸入影像集合陣列，各元素為物件，預設[]
  * @vue-prop {String} [opt.imageSets[i].title=''] 輸入第i個影像集合的標題字串，預設''
@@ -743,7 +744,7 @@ function removeMap(vo) {
  * @vue-prop {Boolean} [opt.imageSets[i].visible=false] 輸入是否顯示第i個影像集合布林值，預設false
  * @vue-prop {Object} [opt.imageSets[i].image={}] 輸入第i個影像集合的影像來源物件，含url(影像連結字串)與lngMin/lngMax/latMin/latMax(四至經緯度，有效數字或數字字串，皆為必要值：任一缺漏或無效即略過該影像並console.warn，不影響其他影像)，預設{}。四至以實際數值判定東西南北(較大緯度即為北邊)，不依欄位命名方向，故latMin填北緯之像素列慣例亦可正確貼合不致上下顛倒
  * @vue-prop {Number} [opt.imageSets[i].opacity=1] 輸入第i個影像集合的透明度數字，範圍0~1，超出範圍將夾限，非有效數字(含NaN、±Infinity)視為未給，預設1
- * @vue-event {Boolean} loading - 載入階段開始時送出true、結束時送出false，各一次，根節點之loading屬性同步出現與移除，面板於結束後才顯示。地圖load之後，maplibre首次idle事件、state轉為idle、滿3秒(仍在移動亦然)，任一先到即結束，故結束時圖磚未必已載完，要等圖磚載完者請用maplibre之idle事件。事件送出時根節點屬性與面板尚未重繪，要讀畫面者請等下一次更新($nextTick)；處理函數內可銷毀元件
+ * @vue-event {Boolean} loading - 載入階段開始時送出true、結束時送出false，各一次，根節點之loading屬性同步出現與移除，面板於結束後才顯示。地圖load之後，maplibre首次idle事件、state轉為idle、滿3秒(仍在移動亦然)，任一先到即結束(載入時某一圖層之處理拋錯者console.error記錄，其餘照做，載入階段照常結束)，故結束時圖磚未必已載完，要等圖磚載完者請用maplibre之idle事件。事件送出時根節點屬性與面板尚未重繪，要讀畫面者請等下一次更新($nextTick)；處理函數內可銷毀元件
  * @vue-event {Number} attrib-height - 右下角來源標示行(opt.panelAttribution.type為'bar'時為底部資訊列)之實際高度改變時送出，值為高度(px)，折行時為多行之高，該行不出現時為0(初始即不出現者不送)，供疊在圖台上之自有面板讓位；處理函數內可直接改變其他元素之位置與尺寸，使該行之高度又改變者，於下一次重繪後再送出改變後之高度，每次重繪最多送一次
  * @vue-event {Number} attrib-note-height - opt.panelAttribution.type為'bar'，且不可收合之來源(attributionCollapsible為false)於列內放不下而一直浮於列上時，該文字於底部資訊列上方所占之高度改變時送出，值為高度(px，含與資訊列之間距10)，沒有者為0(初始即沒有者不送)；會自行收起之來源文字與圖資來源面板不計，惟與不可收合者併為一段之文字於收起前暫計在內。疊在圖台上之自有面板可與attrib-height相加後讓位；送出時機同attrib-height
  */
@@ -1053,18 +1054,11 @@ export default {
             })
             on('load', () => {
                 vo.mapLoaded = true
-                vo.readyState.start() //須先於下列處理: 其中拋錯時載入階段仍會結束
+                vo.readyState.start()
                 vo.applying = true //非響應式: 某一步途中(如地圖之 dataloading 事件)銷毀者, 該步仍會對地圖加來源與圖層, 故地圖待其結束後才移除
-                try {
-                    each(['applyProjection', 'applyBaseMaps', 'applyTerrain', 'ensureDataProcessed', 'applyAllDataLayers'], (name) => {
-                        vo[name]()
-                        return !vo.destroyed
-                    })
-                }
-                finally {
-                    vo.applying = false
-                    if (vo.destroyed) removeMap(vo)
-                }
+                each(['applyProjection', 'applyBaseMaps', 'applyTerrain', 'ensureDataProcessed', 'applyAllDataLayers'], (name) => vo.runStep(name))
+                vo.applying = false
+                if (vo.destroyed) removeMap(vo)
             })
             on('mousemove', (e) => {
                 vo.showLoc = { lat: dig(e.lngLat.lat, 7), lng: dig(e.lngLat.lng, 7) }
@@ -1531,21 +1525,31 @@ export default {
 
         // ===== 資料圖層 =====
 
+        //執行載入時之一步(以方法名指定), 拋錯者記錄而不中斷其後各步(R26); 前面某步已使元件銷毀者不執行
+        runStep(name) {
+            if (this.destroyed) return
+            try {
+                this[name]()
+            }
+            catch (err) {
+                console.error(`[WMaplibreglVue] ${name} error:`, err)
+            }
+        },
+
         ensureDataProcessed() {
             let vo = this
             let rd = optReader(vo.opt)
             let isWait = (k) => !isearr(vo[k]) && isearr(rd.read(k)) //有給而尚未處理
-            if (isWait('pointSets')) vo.changePointSets()
-            if (isWait('polylineSets')) vo.changePolylineSets()
-            if (isWait('polygonSets')) vo.changePolygonSets()
-            if (isWait('geojsonSets')) vo.changeGeojsonSets()
-            if (isWait('contourSets')) vo.changeContourSets()
-            if (isWait('imageSets')) vo.changeImageSets()
+            if (isWait('pointSets')) vo.runStep('changePointSets')
+            if (isWait('polylineSets')) vo.runStep('changePolylineSets')
+            if (isWait('polygonSets')) vo.runStep('changePolygonSets')
+            if (isWait('geojsonSets')) vo.runStep('changeGeojsonSets')
+            if (isWait('contourSets')) vo.runStep('changeContourSets')
+            if (isWait('imageSets')) vo.runStep('changeImageSets')
         },
 
         applyAllDataLayers() {
-            this.renderPointSets(); this.renderPolylineSets(); this.renderPolygonSets()
-            this.renderGeojsonSets(); this.renderContourSets(); this.renderImageSets()
+            each(['renderPointSets', 'renderPolylineSets', 'renderPolygonSets', 'renderGeojsonSets', 'renderContourSets', 'renderImageSets'], (name) => this.runStep(name))
         },
 
         //依「圖徵型別面積序」重新堆疊圖層: image(最底)→contour→polygon→geojson→polyline→point(最頂),
@@ -1615,7 +1619,7 @@ export default {
             })
         },
         //六型別 changeXxxSets 共用流程: copyOpt → 結構 diff(omit visible) → 早退時僅同步 visible → normalize → 面板清單 + render。
-        //o: { optKey, setsKey, defVisible, clickKey, normalize(sets), render(), renderOnIdleIfNotLoaded }
+        //o: { optKey, setsKey, defVisible, clickKey, normalize(sets), render(), stepOnIdle }
         //注意: o.defVisible 須與該型別 normalize 內的 visible 預設值一致(point/polyline/polygon/geojson=true, image/contour=false),
         //兩處不一致會使「visible 同步早退」與「完整 normalize」對缺省 visible 的解讀不同
         processSetsChange(o) {
@@ -1641,7 +1645,7 @@ export default {
             vo.changeItemsDebounce()
             if (vo.map) {
                 if (vo.mapLoaded) o.render()
-                else if (o.renderOnIdleIfNotLoaded) vo.map.once('idle', () => o.render())
+                else if (o.stepOnIdle) vo.map.once('idle', () => vo.runStep(o.stepOnIdle)) //地圖依序呼叫同一事件之監聽, 拋錯會使其後者不執行
             }
         },
 
@@ -1652,7 +1656,7 @@ export default {
                 setsKey: 'pointSets',
                 defVisible: true,
                 clickKey: 'pointSetsClick',
-                renderOnIdleIfNotLoaded: true, //點圖層允許 map 尚未 load 完就排程渲染(once idle)
+                stepOnIdle: 'renderPointSets', //點圖層允許 map 尚未 load 完就排程渲染(once idle)
                 render: () => vo.renderPointSets(),
                 normalize: (sets) => {
                     let fc = readClick(vo.opt, 'pointSetsClick')
@@ -1673,7 +1677,7 @@ export default {
                         })
                         freezeCoordField(points) //萬點級: 免 Vue 深度 observe(渲染/事件反查/popup 皆唯讀取用)
                         keepPointDraws(points, draws)
-                        return { id: `pointSet-${kid}`, ...fields, ...readSetBase(ps, true), order: st.order, points, kid, funSetsClick: fc }
+                        return { id: `pointSet-${kid}`, ...fields, ...readSetBase(ps, true), order: st.order, lineWidth: st.lineWidth, points, kid, funSetsClick: fc }
                     })
                     //kid 查找表(刻意不進 reactive data): 事件 handler 以 _kid 取「最新」資料。
                     //key 重複時後者覆蓋前者(同 Vue :key 約定)
@@ -1800,8 +1804,7 @@ export default {
                 render: () => vo.renderPolygonSets(),
                 normalize: (sets) => {
                     let fc = readClick(vo.opt, 'polygonSetsClick')
-                    //註: polygonSets.latLngs 刻意不凍結——buildPolygonGeometry 回退之 w-gis 慢管線
-                    //(fixCloseMultiPolygon)會就地 push 閉合點, 凍結會在該路徑丟 TypeError
+                    //註: polygonSets.latLngs 不凍結, 回呼與插槽所得者維持可改寫; 繪製與中心計算用 readLatLngs 轉換後之新陣列, 不改寫此處之座標
                     return map(sets, (v, k) => {
                         let rd = optReader(v)
                         let { order, lineWidth } = readSetNums(v, 3) //判準見 numOpts
@@ -2157,6 +2160,12 @@ export default {
 
         // ===== 公開方法 =====
 
+        /**
+         * 取得maplibre之地圖物件, 可呼叫其全部方法; 僅panTo改為[緯度,經度]順序:
+         * panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即拋錯而不移動(錯誤訊息同本元件之panTo); 非陣列者(如LngLat物件)原樣交給maplibre
+         *
+         * @returns {Object|null} 回傳地圖物件, 地圖尚未建立者為null
+         */
         getMapObject() {
             return _getMapObject(this.map)
         },
@@ -2177,19 +2186,42 @@ export default {
             return _previewOverlayOpacity(this.map, get(this, 'panelBaseMaps.baseMaps', []), name, val)
         },
 
+        /**
+         * 平移地圖使座標移到畫面中央, 可依比率讓開被面板遮住之範圍; 地圖尚未建立者不動作, 亦不檢查座標
+         *
+         * @param {Array} latLng 輸入座標陣列[緯度,經度], 須皆為有效數字(數字或數字字串)且緯度在±90內, 經度不限範圍, 無效即拋錯而不移動地圖
+         * @param {Object} [opt={}] 輸入設定物件, 預設{}
+         * @param {Number} [opt.ratioHorizontal] 輸入畫面左側讓開之寬度比率(如0.3), 座標改置於其餘部分之中央, 無效視為未給(不偏移)
+         * @param {Number} [opt.ratioVertical] 輸入畫面上方讓開之高度比率, 座標改置於其餘部分之中央, 偏移後之中心緯度限於±90, 無效視為未給(不偏移)
+         * @param {Function} [opt.funLatLng] 輸入決定地圖中心之函數, 引數為(latLng, { bds, lngRange, latRange, lngMin, lngMax, latMin, latMax, ratioHorizontal, ratioVertical, latLngNew }):
+         *   latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBounds), lngRange與latRange為視野之經緯度範圍, lngMin等四至為以latLng為中心之視野, latLngNew為依比率偏移後之中心;
+         *   須回傳地圖中心[緯度,經度], 給法同latLng, 無效(含沒有回傳)即拋錯而不移動地圖
+         * @throws {Error} 座標或funLatLng之回傳值無效時拋出 'invalid latLng: must be an array of a latitude between -90 and 90 and a longitude'
+         */
         panTo(latLng, opt = {}) {
             let vo = this
             let latLngNew = calcPanToCenter(vo.map, latLng, opt); if (!latLngNew) return
             vo.map.panTo([latLngNew[1], latLngNew[0]])
         },
+        /**
+         * 平移地圖使座標移到畫面中央, 同panTo而不偏移
+         *
+         * @param {Array} ll 輸入座標陣列[緯度,經度], 給法與無效時之拋錯同panTo
+         */
         centerTo(ll) {
             this.panTo(ll)
         },
 
+        /**
+         * 開啟一個點之popup(內容為插槽point-popup, 未給插槽者為標題與說明)
+         *
+         * @param {Object} obj 輸入物件, 其point為點物件: latLng為popup位置[緯度,經度], 須皆為有效數字(數字或數字字串)且緯度在±90內; id與opt.pointSets內之點相同者, 顯示該點之資料, 其餘顯示所給之點
+         * @returns {Array|null} 回傳popup位置[緯度,經度], 皆為數字; 沒有point或座標無效者為null, 不開啟popup亦不拋錯
+         */
         popupPoint(obj) {
             let vo = this
             let point = copyOpt(get(obj, 'point', null)); if (!isobj(point)) return null //不在清單之點會成為響應式資料, 故取副本
-            let ll = get(point, 'latLng', null); if (!isarr(ll)) return null
+            let ll = readLatLng(get(point, 'latLng', null)); if (ll === null) return null
             let targetId = get(point, 'id', '')
             let { foundPt, foundPs, foundPsIndex } = findPointById(vo.pointSets, targetId)
             let ptData = foundPt || point; let psData = foundPs || {}
@@ -2217,6 +2249,12 @@ export default {
             return ll
         },
 
+        /**
+         * 開啟一個折線集合或多邊形集合之popup, 位置為折線之中間頂點或多邊形之形心
+         *
+         * @param {String} id 輸入圖徵識別字串, 為'polylineSet-<i>'或'polygonSet-<i>', i為該集合於opt內之索引
+         * @returns {Array|null} 回傳popup位置[緯度,經度], 皆為數字; 查無該集合、其座標無效或沒有座標者為null, 不開啟popup亦不拋錯
+         */
         popupFeatureById(id) {
             let vo = this
             let resolved = resolveFeatureById(id, vo.polylineSets, vo.polygonSets); if (!resolved) return null

@@ -1,21 +1,16 @@
 <template>
 
-    <!-- resizable=false: 純 passthrough, 不加任何尺寸/把手, 行為與未包裝時一致 -->
-    <div v-if="!resizable">
-        <slot></slot>
-    </div>
+    <!-- 單一根元素: 指標之監聽於掛載時綁在根元素, 切換 resizable 後仍有效; resizable 為 false 時無樣式、無把手 -->
+    <div :style="resizable ? rootStyle() : ''">
 
-    <!-- resizable=true: 固定寬高外框 + 八向把手(四邊四角) -->
-    <div v-else :style="`position:relative; width:${useWidth}px; height:${useHeight}px; box-sizing:border-box;`">
-
-        <div class="rpf-handle top" v-if="modes.includes('top')" @mousedown.prevent.stop="startResize('top', $event)"></div>
-        <div class="rpf-handle bottom" v-if="modes.includes('bottom')" @mousedown.prevent.stop="startResize('bottom', $event)"></div>
-        <div class="rpf-handle left" v-if="modes.includes('left')" @mousedown.prevent.stop="startResize('left', $event)"></div>
-        <div class="rpf-handle right" v-if="modes.includes('right')" @mousedown.prevent.stop="startResize('right', $event)"></div>
-        <div class="rpf-handle top-left" v-if="modes.includes('top-left')" @mousedown.prevent.stop="startResize('top-left', $event)"></div>
-        <div class="rpf-handle top-right" v-if="modes.includes('top-right')" @mousedown.prevent.stop="startResize('top-right', $event)"></div>
-        <div class="rpf-handle bottom-left" v-if="modes.includes('bottom-left')" @mousedown.prevent.stop="startResize('bottom-left', $event)"></div>
-        <div class="rpf-handle bottom-right" v-if="modes.includes('bottom-right')" @mousedown.prevent.stop="startResize('bottom-right', $event)"></div>
+        <div
+            v-for="dir in dirs"
+            :key="dir"
+            ref="handles"
+            :class="['rpf-handle', dir]"
+            :data-dir="dir"
+            @mousedown.prevent.stop
+        ></div>
 
         <slot></slot>
 
@@ -24,17 +19,25 @@
 </template>
 
 <script>
+import domDragPointer from 'wsemi/src/domDragPointer.mjs'
+
+
+//把手之方向, 亦為其排列次序
+const DIRS = ['top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
+
+
 /**
  * CmpPopupResizable
  * 套件內建的「可調整大小 popup 外框」。包在 WMaplibreglVue 的 popup slot 內層,
  * 由本元件自有尺寸 state(w/h), 以 inline style 寫在自身 root 上。
+ * 把手以滑鼠左鍵、觸控或觸控筆拖曳(wsemi domDragPointer)。
  * 拖曳期間 emit('resizing-change', true), 供外層在拖曳中暫停 recheckPopupDirections,
- * 避免地圖 move 觸發翻轉摧毀正在拖曳的 handler。
+ * 避免地圖 move 觸發翻轉而移走拖曳中之彈窗; 結束時依序 emit('resize', { width, height })、emit('resizing-change', false)。
  */
 export default {
     props: {
         resizable: { type: Boolean, default: false },
-        resizeModes: { type: Array, default: () => ['top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'] },
+        resizeModes: { type: Array, default: () => [...DIRS] },
         minWidth: { type: Number, default: 200 },
         minHeight: { type: Number, default: 200 },
         width: { type: Number, default: 400 },
@@ -45,121 +48,116 @@ export default {
             //尺寸 state(本元件自有), 未拖曳前為 null → 用 props 初始值
             w: null,
             h: null,
-            startStats: null,
-            dragAction: null,
         }
     },
     computed: {
-        modes: function() {
-            return this.resizeModes || []
+        dirs: function() {
+            let modes = this.resizable && this.resizeModes ? this.resizeModes : []
+            return DIRS.filter((dir) => modes.includes(dir))
         },
         useWidth: function() {
-            return this.w || this.width
+            return this.w === null ? this.width : this.w
         },
         useHeight: function() {
-            return this.h || this.height
+            return this.h === null ? this.height : this.h
         },
+    },
+    watch: {
+        resizable: function(v) {
+            if (!v) this.finishDrag() //拖曳途中關閉者視同放開; 指標之監聽留著, 再開啟後仍可拖
+        },
+    },
+    created: function() {
+        //非響應式: 拖曳中不改響應式之 w、h, 否則每次移動皆重繪外框並連帶重繪 slot
+        this.dragState = null //拖曳中之暫存, 未在拖曳者為 null
+        this.dragPointer = null
+    },
+    mounted: function() {
+        let vo = this
+        vo.dragPointer = domDragPointer(vo.$el, {
+            canPress: (e) => (vo.$refs.handles || []).includes(e.target),
+            cancelTouchMove: false, //彈窗內容仍可觸控捲動; 把手自身以 touch-action: none 保住手勢
+        })
+        vo.dragPointer.on('press', vo.startDrag)
+        vo.dragPointer.on('drag', vo.moveDrag)
+        vo.dragPointer.on('free', vo.finishDrag)
     },
     methods: {
 
-        startResize: function(dir, e) {
+        //根元素之樣式; 為函數而非 computed: 拖曳中之尺寸非響應式, 其間之重繪須取當下者
+        rootStyle: function() {
+            let { w, h } = this.dragState || { w: this.useWidth, h: this.useHeight }
+            return `position:relative; width:${w}px; height:${h}px; box-sizing:border-box;`
+        },
+
+        startDrag: function(msg) {
             let vo = this
-            vo.dragAction = dir
-            vo.startStats = { x: e.clientX, y: e.clientY, w: vo.useWidth, h: vo.useHeight }
+            let dir = msg.event.target.getAttribute('data-dir')
             //依 popup 錨定方向決定縮放增益: 被 maplibre 置中(translate -50%)的軸, 其邊距中心為 size/2,
             //故拖該軸需 *2 才能讓被拖的邊跟上滑鼠(操作同步感). top/bottom→水平置中; left/right→垂直置中; 角錨定→皆 *1
-            let anchor = ''
-            let pe = (vo.$el && vo.$el.closest) ? vo.$el.closest('.maplibregl-popup') : null
-            let mm = (pe && pe.className) ? String(pe.className).match(/maplibregl-popup-anchor-([a-z-]+)/) : null
-            if (mm) {
-                anchor = mm[1]
+            let popup = vo.$el.closest('.maplibregl-popup')
+            let mm = popup ? popup.className.match(/maplibregl-popup-anchor-([a-z-]+)/) : null
+            let anchor = mm ? mm[1] : ''
+            let gainX = (anchor === 'top' || anchor === 'bottom') ? 2 : 1
+            let gainY = (anchor === 'left' || anchor === 'right') ? 2 : 1
+            vo.dragState = {
+                x: msg.clientX,
+                y: msg.clientY,
+                w0: vo.useWidth,
+                h0: vo.useHeight,
+                //指標每移動 1px 之尺寸變化, 0 為該軸不變; 邊與角之把手共用
+                kx: dir.includes('right') ? gainX : dir.includes('left') ? -gainX : 0,
+                ky: dir.includes('bottom') ? gainY : dir.includes('top') ? -gainY : 0,
+                //當下尺寸
+                w: vo.useWidth,
+                h: vo.useHeight,
+                raf: null,
             }
-            vo._gainX = (anchor === 'top' || anchor === 'bottom') ? 2 : 1
-            vo._gainY = (anchor === 'left' || anchor === 'right') ? 2 : 1
-            //pending 尺寸(拖曳中直接寫 DOM 用, 非響應式)
-            vo._pendW = vo.useWidth
-            vo._pendH = vo.useHeight
-            //notify: 拖曳開始(外層用以暫停翻轉)
-            vo.$emit('resizing-change', true)
-            window.addEventListener('mousemove', vo.onResize)
-            window.addEventListener('mouseup', vo.stopResize)
+            vo.$emit('resizing-change', true) //外層用以暫停翻轉
         },
 
-        onResize: function(e) {
+        moveDrag: function(msg) {
             let vo = this
-            if (!vo.startStats) {
-                return
-            }
-            let dx = e.clientX - vo.startStats.x
-            let dy = e.clientY - vo.startStats.y
-            //八向: 邊與角共用同一套 includes 判斷
-            let nw = vo.startStats.w
-            let nh = vo.startStats.h
-            let d = vo.dragAction
-            let gx = vo._gainX || 1
-            let gy = vo._gainY || 1
-            if (d.includes('right')) {
-                nw += dx * gx
-            }
-            if (d.includes('left')) {
-                nw += dx * -1 * gx
-            }
-            if (d.includes('bottom')) {
-                nh += dy * gy
-            }
-            if (d.includes('top')) {
-                nh += dy * -1 * gy
-            }
-            nw = Math.max(nw, vo.minWidth)
-            nh = Math.max(nh, vo.minHeight)
-            //拖曳中「不」改響應式 w/h(否則每次 mousemove 都重繪 frame 並連帶調和 slot → lag).
-            //改暫存 pending 尺寸 + 用 rAF 直接寫 DOM, 上限 60fps.
-            if (d.includes('left') || d.includes('right')) {
-                vo._pendW = nw
-            }
-            if (d.includes('top') || d.includes('bottom')) {
-                vo._pendH = nh
-            }
-            if (!vo._raf) {
-                vo._raf = window.requestAnimationFrame(() => {
-                    vo._raf = null
-                    let el = vo.$el
-                    if (el && el.style) {
-                        el.style.width = vo._pendW + 'px'
-                        el.style.height = vo._pendH + 'px'
-                    }
-                })
-            }
+            let st = vo.dragState
+            if (st === null) return //已因關閉縮放而結束, 指標尚未放開
+            if (st.kx !== 0) st.w = Math.max(st.w0 + (msg.clientX - st.x) * st.kx, vo.minWidth)
+            if (st.ky !== 0) st.h = Math.max(st.h0 + (msg.clientY - st.y) * st.ky, vo.minHeight)
+            if (st.raf !== null) return //直接寫 DOM, 每幀至多一次
+            st.raf = window.requestAnimationFrame(() => {
+                st.raf = null
+                if (vo.dragState === st) vo.applySize(st)
+            })
         },
 
-        stopResize: function() {
+        applySize: function({ w, h }) {
+            this.$el.style.width = `${w}px`
+            this.$el.style.height = `${h}px`
+        },
+
+        //結束拖曳而不提交, 回傳其暫存; 未在拖曳者為 null
+        stopDrag: function() {
+            let st = this.dragState
+            this.dragState = null
+            if (st !== null && st.raf !== null) window.cancelAnimationFrame(st.raf)
+            return st
+        },
+
+        finishDrag: function() {
             let vo = this
-            if (vo._raf) {
-                window.cancelAnimationFrame(vo._raf)
-                vo._raf = null
-            }
-            //拖曳結束才提交到響應式 state(尺寸持久, 與拖曳中直接寫入的 DOM 尺寸一致)
-            vo.w = vo._pendW
-            vo.h = vo._pendH
-            if (vo.w || vo.h) {
-                vo.$emit('resize', { width: vo.useWidth, height: vo.useHeight })
-            }
-            vo.startStats = null
-            vo.dragAction = null
+            let st = vo.stopDrag()
+            if (st === null) return
+            if (vo.resizable) vo.applySize(st) //最後一幀可能尚未寫入, 而提交之尺寸與前次相同者不會重繪
+            vo.w = st.w
+            vo.h = st.h
+            vo.$emit('resize', { width: st.w, height: st.h })
             vo.$emit('resizing-change', false)
-            window.removeEventListener('mousemove', vo.onResize)
-            window.removeEventListener('mouseup', vo.stopResize)
         },
 
     },
     beforeDestroy: function() {
         let vo = this
-        if (vo._raf) {
-            window.cancelAnimationFrame(vo._raf)
-            vo._raf = null
-        }
-        window.removeEventListener('mousemove', vo.onResize)
-        window.removeEventListener('mouseup', vo.stopResize)
+        if (vo.dragPointer) vo.dragPointer.clear() //未掛載即銷毀者沒有監聽
+        if (vo.stopDrag() !== null) vo.$emit('resizing-change', false) //clear 不補發 free, 外層須恢復翻轉
     },
 }
 </script>
@@ -171,9 +169,16 @@ export default {
     z-index: 1000;
     transition: opacity 0.2s;
     opacity: 0;
+    touch-action: none; /* 瀏覽器不接手捲動, 觸控才拖得動 */
+    user-select: none;
+    -webkit-touch-callout: none;
 }
 .rpf-handle:hover,
 .rpf-handle:active { opacity: 1; }
+/* 無法停留之裝置(手機、平板): 常態顯示 */
+@media (hover: none) {
+    .rpf-handle { opacity: 1; }
+}
 .rpf-handle.top { top: 0; left: 0; width: 100%; height: 12px; cursor: ns-resize; transform: translateY(-6px); }
 .rpf-handle.bottom { bottom: 0; left: 0; width: 100%; height: 12px; cursor: ns-resize; transform: translateY(6px); }
 .rpf-handle.left { top: 0; left: 0; height: 100%; width: 12px; cursor: ew-resize; transform: translateX(-6px); }

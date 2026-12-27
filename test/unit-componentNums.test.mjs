@@ -104,6 +104,10 @@ describe('unit-componentNums', function() {
             checkKey({ key: 'order', accessor: false, run: (o) => normalize('changePointSets', [merge({ points: [pt()] }, o)])[0].order, def: null, ok: [[0, 0], [-2, -2], ['3', 3]] })
             checkKey({ key: 'lineWidth', accessor: false, run: (o) => normalize('changePointSets', [merge({ points: [pt()] }, o)])[0].points[0].lineWidth, def: 1, ok: [[2, 2], [2.5, 2.5], ['4', 4]], bad: [-1] })
 
+            describe('集合自身之 lineWidth(點擊回呼與插槽之 pointSet)', function() {
+                checkKey({ key: 'lineWidth', accessor: false, run: (o) => normalize('changePointSets', [merge({ points: [pt()] }, o)])[0].lineWidth, def: 1, ok: [[0, 0], [2.5, 2.5], ['5', 5]], bad: [-1, '-1', 'abc'] })
+            })
+
             it('點之 lineWidth 覆寫集合值; 無效或 0 者沿用集合值', function() {
                 let run = (v) => normalize('changePointSets', [{ lineWidth: '5', points: [{ ...pt(), lineWidth: v }] }])[0].points[0].lineWidth
                 assert.strictEqual(run(2), 2)
@@ -730,7 +734,7 @@ describe('unit-componentNums', function() {
         let types = ['pointSets', 'polylineSets', 'polygonSets', 'geojsonSets', 'contourSets', 'imageSets']
         let run = (opt, done) => {
             let calls = []
-            let vm = { opt }
+            let vm = { opt, runStep: C.methods.runStep }
             types.forEach((t) => {
                 vm[t] = done.includes(t) ? [{ title: 'a' }] : null
                 vm[`change${t[0].toUpperCase()}${t.slice(1)}`] = () => calls.push(t)

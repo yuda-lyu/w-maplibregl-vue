@@ -497,6 +497,85 @@ export function readPopupGap(gap) {
 }
 
 
+const LAT_MAX = 90
+
+
+/**
+ * 座標之單一判定(R25): 陣列之前兩個元素為 [緯度, 經度], 皆為有效數字(數字或數字字串)且緯度在 ±90 內; 經度不限範圍(跨換日線者合法), 其後之元素忽略
+ * @param {*} v
+ * @returns {Array|null} 兩個數字之新陣列, 無效者為 null
+ */
+export function readLatLng(v) {
+    if (!isarr(v) || !isenum(v[0]) || !isenum(v[1])) return null
+    let lat = Number(v[0])
+    return Math.abs(lat) <= LAT_MAX ? [lat, Number(v[1])] : null
+}
+
+
+/**
+ * 緯度限於 ±90(平移之偏移量由本套件算出者)
+ * @param {Number} lat 有限數
+ * @returns {Number}
+ */
+export function clampLat(lat) {
+    return Math.min(Math.max(lat, -LAT_MAX), LAT_MAX)
+}
+
+
+//折線與多邊形座標之層數: 2 為單一線或環, 3 為多線或多環, 4 為再包一層者
+const LATLNGS_LEVEL_MIN = 2
+const LATLNGS_LEVEL_MAX = 4
+
+
+//是否沒有任何內容: 只由空陣列構成, 其內至多再有 n 層
+function isBlank(v, n = LATLNGS_LEVEL_MAX) {
+    return n >= 0 && isarr(v) && v.every((c) => isBlank(c, n - 1))
+}
+
+
+//層數: 逐層取第一個有內容之陣列子元素, 沒有者即為頂點(1 層); 只數到上限之次一層, 循環參照者亦止於此
+function countLevel(v, n = 1) {
+    let c = n > LATLNGS_LEVEL_MAX ? undefined : v.find((c) => isarr(c) && !isBlank(c))
+    return c === undefined ? n : countLevel(c, n + 1)
+}
+
+
+//level 層之座標轉為數字: 線、環以上各層略去沒有內容之子元素(線、環內之空陣列為無效頂點); 任一頂點無效、層數不一或多邊形之環不足 3 點(首尾同點者尾點不計)者回 null
+function toLatLngs(v, level, isPolygon) {
+    if (level === 1) return readLatLng(v)
+    if (!isarr(v)) return null
+    let r = []
+    for (let c of v) {
+        if (isBlank(c, level - 3)) continue
+        let t = toLatLngs(c, level - 1, isPolygon)
+        if (t === null) return null
+        r.push(t)
+    }
+    if (isPolygon && level === 2) {
+        let p = r[0]
+        let q = r[r.length - 1]
+        let closed = p[0] === q[0] && p[1] === q[1]
+        if (r.length - (closed ? 1 : 0) < 3) return null
+    }
+    return r
+}
+
+
+/**
+ * 折線與多邊形之座標(polylineSets[i].latLngs、polygonSets[i].latLngs 與等值線之剔除、保留多邊形): 各頂點依 readLatLng 判定並轉為數字
+ * @param {*} v 2 至 4 層之陣列; 折線之 4 層者只取第一個有內容之多折線, 其餘不讀不判
+ * @param {String} kind 'polyline' 或 'polygon'(各環須至少 3 點)
+ * @returns {Array|null} 層數不變之新陣列(折線 4 層者為 3 層); 沒有內容者(未給、非陣列、只由空陣列構成)為 [], 無效者為 null
+ */
+export function readLatLngs(v, kind) {
+    if (!isarr(v) || isBlank(v)) return []
+    let level = countLevel(v)
+    if (level < LATLNGS_LEVEL_MIN || level > LATLNGS_LEVEL_MAX) return null
+    if (kind === 'polygon') return toLatLngs(v, level, true)
+    return level === LATLNGS_LEVEL_MAX ? toLatLngs(v.find((c) => !isBlank(c, level - 3)), level - 1, false) : toLatLngs(v, level, false)
+}
+
+
 /**
  * 圖徵 id 之索引尾段('polylineSet-<n>'之 n): 非負整數之字串回索引, 其餘回 null
  * @param {String} s

@@ -150,13 +150,16 @@ describe('unit-zoomRange', function() {
         assert.ok(msgs.length >= 1, '拋錯時應 console.warn')
     })
 
-    it('U30 J-ctr center 兩值皆須為有限數且緯度在±90內, 否則視為未給用預設', function() {
-        for (let bad of [[91, 121], [-90.0001, 0], [NaN, NaN], [25, NaN], [Infinity, 121], [25, Infinity], ['25', '121'], [25], [25, 121, 5], 'abc', null, undefined, {}, 25]) {
+    it('U30 J-ctr center 恰兩值, 皆須為有效數字(數字字串轉為數字)且緯度在±90內, 否則視為未給用預設', function() {
+        for (let bad of [[91, 121], [-90.0001, 0], [NaN, NaN], [25, NaN], [Infinity, 121], [25, Infinity], [25], [25, 121, 5], 'abc', null, undefined, {}, 25, ['0x10', 121], [25, '0x10'], [null, 121], [25, null], ['', 121], [25, ''], [true, 121], ['91', '121'], ['25', '121', '5']]) {
             assert.deepStrictEqual(computeBasicOpt({ center: bad }).center, DEF_CENTER, `輸入 ${JSON.stringify(bad)}`)
         }
         //合法(含邊界值、經度不限)原樣保留
         for (let ok of [[0, 0], [-90, 180], [90, -180], [25.06, 121.5153], [0, 540]]) {
             assert.deepStrictEqual(computeBasicOpt({ center: ok }).center, ok, `輸入 ${JSON.stringify(ok)}`)
+        }
+        for (let [v, exp] of [[['25', '121'], [25, 121]], [[' -90 ', '5.4e2'], [-90, 540]], [[25, '121'], [25, 121]]]) {
+            assert.deepStrictEqual(computeBasicOpt({ center: v }).center, exp, `輸入 ${JSON.stringify(v)}`)
         }
         //回傳為複本(不與 opt.center 同一參考, 免後續就地修改污染父層)
         let c = [25, 121]

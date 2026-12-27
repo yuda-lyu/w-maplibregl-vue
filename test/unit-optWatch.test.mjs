@@ -701,6 +701,27 @@ describe('unit-optWatch', function() {
         vm.$destroy()
     })
 
+    it('opt.center 為數字字串: 建圖即以其為中心; 執行期改給者, 與地圖中心相同即不平移也不改寫, 不同則只平移一次, 停下後寫回數字而不再平移(R12)', async function() {
+        let vm = await T.mount({ ...mkOpt('pointSets', [mkSet('pointSets', 0)]), center: ['24', '121'] })
+        let pans = () => vm.map.st.calls.filter((v) => v[0] !== 'setZoom').map((v) => v[1])
+        assert.deepStrictEqual([vm.map.st.center, pans(), [...vm.opt.center]], [[24, 121], [], ['24', '121']])
+        vm.map.userMove([24, 121]) //移動停下後之寫回照寫數字
+        await T.settle()
+        assert.deepStrictEqual([pans(), [...vm.opt.center]], [[], [24, 121]])
+        vm.opt.center = ['24', '121']
+        await T.settle()
+        assert.deepStrictEqual([pans(), [...vm.opt.center]], [[], ['24', '121']])
+        vm.opt.center = ['25', '122']
+        await T.settle()
+        assert.deepStrictEqual([pans(), [...vm.opt.center]], [[[122, 25]], ['25', '122']])
+        vm.map.endPan()
+        let n = vm.nChangeOpt
+        await T.settle()
+        assert.deepStrictEqual([pans(), [...vm.opt.center], vm.nChangeOpt - n], [[[122, 25]], [25, 122], 1])
+        assert.deepStrictEqual(vm.showLoc, { lat: dig(25, 7), lng: dig(122, 7) })
+        vm.$destroy()
+    })
+
     it('panelsOrder: 陣列者照用其副本, 其餘為預設順序; 內容未變者不更換', async function() {
         let vm = await T.mount({ ...mkOpt('pointSets', [mkSet('pointSets', 0)]), panelsOrder: ['panelZoom', 'panelScale'] })
         let p = vm.panelsOrder

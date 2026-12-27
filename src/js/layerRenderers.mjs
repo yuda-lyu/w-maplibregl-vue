@@ -32,7 +32,7 @@ import invCoordMultiPolygonOrMultiPolyline from 'w-gis/src/invCoordMultiPolygonO
 import splitAndProcGeoJSON from 'w-gis/src/splitAndProcGeoJSON.mjs'
 import { offDelegatedListenersByLayer } from './layerVisibility.mjs'
 import { dropIconImage } from './iconImages.mjs'
-import { optReader, readPointSet, getPointDraws, readGradient, readImageBounds, readImageOpacity, readLegendNumDig } from './numOpts.mjs'
+import { optReader, readPointSet, getPointDraws, readGradient, readImageBounds, readImageOpacity, readLegendNumDig, readLatLng, readLatLngs } from './numOpts.mjs'
 
 
 // ===== 工具函式 =====
@@ -407,6 +407,28 @@ export function buildPolygonGeometry(lls) {
 }
 
 
+//多邊形座標無效之說明(polygonSets 與等值線之剔除、保留多邊形共用), 固定詞彙而不含傳入值
+const INVALID_POLYGON = '之頂點須皆為有效之 [緯度, 經度] 且各環至少 3 點'
+
+
+//一組多邊形之幾何; 沒有座標者為 null, 座標無效或構不成面(如頂點重複、折返、兩環相同)者亦為 null 並警告
+function readPolygonGeometry(latLngs, k) {
+    let skip = (why) => {
+        console.warn(`[WMaplibreglVue] polygonSets[${k}].latLngs ${why}, 略過該多邊形`)
+        return null
+    }
+    let lls = readLatLngs(latLngs, 'polygon')
+    if (lls === null) return skip(INVALID_POLYGON)
+    if (lls.length === 0) return null
+    try {
+        return buildPolygonGeometry(lls)
+    }
+    catch (err) {
+        return skip('無法構成有效之面')
+    }
+}
+
+
 /**
  * 計算等值線色彩（基於 gradient 內插）
  */
@@ -461,6 +483,43 @@ export function buildContourLegend(data, contourSet) {
         return { ...getText(k, v.range), textExt, color: v.color, arrow: false, index: k }
     })
     return reverse(legend)
+}
+
+
+//等值線之剔除與保留多邊形: 設定鍵與 calcContours 之對應鍵
+const CONTOUR_CLIPS = [['polygonsContainInner', 'containInner'], ['polygonsClipInner', 'clipInner'], ['polygonClipOuter', 'clipOuter']]
+
+
+//一組等值線之色帶與圖例; 沒有點資料者為 null, 剔除或保留多邊形無效、算不出等值線、使用端函數拋錯者亦為 null 並警告
+function buildContourSet(cs, kcs) {
+    let skip = (why, ...errs) => {
+        console.warn(`[WMaplibreglVue] contourSets[${kcs}]${why}, 略過該等值線`, ...errs)
+        return null
+    }
+
+    let points = get(cs, 'points', null); if (!isarr(points) || points.length === 0) return null
+    let calcOpt = { thresholds: get(cs, 'thresholds', null) }
+    for (let [key, keyCalc] of CONTOUR_CLIPS) {
+        let lls = readLatLngs(get(cs, key, null), 'polygon') //保留原層數: 3 層在此為各自獨立之多邊形, 補成 4 層會變成含洞之面
+        if (lls === null) return skip(`.${key} ${INVALID_POLYGON}`)
+        calcOpt[keyCalc] = lls.length > 0 ? lls : null
+    }
+    let bands = calcContours(points, calcOpt)
+    if (bands.err) return skip(` 無法產生等值線(${bands.err})`)
+
+    try {
+        let n = bands.length - 1
+        let gradient = readGradient(cs) //無法解析者為 null, 用預設色(元件正規化時已警告)
+        let polygonSets = lmap(bands, (ps, k) => {
+            let color = getContourColor(k, n, gradient, cs.getColor, ps)
+            let lineColor = isestr(cs.lineColor) ? cs.lineColor : color
+            return { ...ps, color, lineColor, fillColor: color }
+        })
+        return { polygonSets, legend: buildContourLegend({ polygonSets }, cs) }
+    }
+    catch (err) {
+        return skip(' 之 getColor、legendTextFormater 或 legendTextExtra 拋錯', err)
+    }
 }
 
 
@@ -585,9 +644,15 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
             return key
         }
 
+        let nBad = 0 //有給座標而無效之點數
         each(draws, (d, kpt) => {
             let pt = ps.points[kpt]
-            let ll = get(pt, 'latLng', null); if (!isarr(ll) || size(ll) < 2) return
+            let llRaw = get(pt, 'latLng', null)
+            let ll = readLatLng(llRaw)
+            if (ll === null) {
+                if (llRaw !== null && !(isarr(llRaw) && llRaw.length === 0)) nBad++
+                return
+            }
             let ptype = d.type
             //_kid 為主要識別(事件時查最新資料); _kps 僅作 kidToIndex 查無時的 fallback, 位移後即過期, 勿當主要索引使用
             let props = { _kid: kid, _kps: kps, _kpt: kpt, _ptype: ptype, _id: pt.id || '' }
@@ -623,6 +688,7 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
             //feature id 交由 source 的 generateId 產生(generateId 開啟時顯式 id 會被忽略)
             features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: props })
         })
+        if (nBad > 0) console.warn(`[WMaplibreglVue] pointSets[${kps}] 有 ${nBad} 個點之 latLng 須為有效之 [緯度, 經度], 略過該等點`) //點可達數萬, 每組合計一次
 
         let geojsonData = { type: 'FeatureCollection', features }
 
@@ -856,17 +922,15 @@ export function renderPolylineSets(map, polylineSets, tracked, callbacks) {
     let features = []
     each(polylineSets, (pls, k) => {
         if (!pls.visible) return
-        let lls = get(pls, 'latLngs', []); if (!isearr(lls)) return
-        let geomType, coords
-        if (isarr(lls[0]) && isNumber(lls[0][0])) {
-            geomType = 'LineString'; coords = lmap(lls, (ll) => [ll[1], ll[0]])
+        let lls = readLatLngs(get(pls, 'latLngs', null), 'polyline')
+        if (lls === null) {
+            console.warn(`[WMaplibreglVue] polylineSets[${k}].latLngs 之頂點須皆為有效之 [緯度, 經度], 略過該折線`)
+            return
         }
-        else {
-            //lls[0][0][0]為數字才是線陣列層, 否則多包一層(depth-4)須鑽 lls[0]
-            let ml = (isarr(lls[0]) && isarr(lls[0][0]) && isNumber(lls[0][0][0])) ? lls : lls[0]
-            geomType = 'MultiLineString'; coords = lmap(ml, (seg) => lmap(seg, (ll) => [ll[1], ll[0]]))
-        }
-        features.push({ type: 'Feature', geometry: { type: geomType, coordinates: coords }, properties: { _kpl: k, __lineColor: pls.lineColor, __lineWidth: pls.lineWidth } })
+        if (lls.length === 0) return
+        let inv = (line) => lmap(line, (ll) => [ll[1], ll[0]])
+        let geometry = isNumber(lls[0][0]) ? { type: 'LineString', coordinates: inv(lls) } : { type: 'MultiLineString', coordinates: lmap(lls, inv) }
+        features.push({ type: 'Feature', geometry, properties: { _kpl: k, __lineColor: pls.lineColor, __lineWidth: pls.lineWidth } })
     })
 
     if (features.length === 0) {
@@ -963,9 +1027,9 @@ export function renderPolygonSets(map, polygonSets, tracked, callbacks) {
     let features = []
     each(polygonSets, (pg, k) => {
         if (!pg.visible) return
-        let lls = get(pg, 'latLngs', []); if (!isearr(lls)) return
+        let lls = get(pg, 'latLngs', null) //快取之鍵為使用端所給之內容, 命中者不再判定
         let prev = geomPrev[k]
-        let geometry = (prev && isEqual(prev.lls, lls)) ? prev.geometry : buildPolygonGeometry(lls)
+        let geometry = (prev && isEqual(prev.lls, lls)) ? prev.geometry : readPolygonGeometry(lls, k)
         if (!geometry) return
         geomNow[k] = { lls, geometry }
         features.push({ type: 'Feature', geometry, properties: { _kpg: k, __fillColor: pg.fillColor, __lineColor: pg.lineColor, __lineWidth: pg.lineWidth } })
@@ -1310,33 +1374,14 @@ export function renderContourSets(map, contourSets, tracked, callbacks) {
     let features = []
     let ord = 0
     each(contourSets, (cs, kcs) => {
-        if (!cs.visible) {
-            delete store.contourBands[kcs]
-            return
-        }
-        let points = get(cs, 'points', [])
-        if (!isearr(points)) return
+        delete store.contourBands[kcs]
+        if (!cs.visible) return
+        let { polygonSets = null, legend = [] } = buildContourSet(cs, kcs) || {}
 
-        let calcOpt = {
-            containInner: get(cs, 'polygonsContainInner', null),
-            clipInner: get(cs, 'polygonsClipInner', null),
-            clipOuter: get(cs, 'polygonClipOuter', null),
-            thresholds: get(cs, 'thresholds', null),
-        }
-        let polygonSets = calcContours(points, calcOpt)
-        if (!isarr(polygonSets) || polygonSets.err) return
-
-        let n = polygonSets.length - 1
-        let gradient = readGradient(cs) //無法解析者為 null, 用預設色(元件正規化時已警告)
-        polygonSets = lmap(polygonSets, (ps, k) => {
-            let color = getContourColor(k, n, gradient, cs.getColor, ps)
-            let lineColor = isestr(cs.lineColor) ? cs.lineColor : color
-            return { ...ps, color, lineColor, fillColor: color }
-        })
-
-        // 更新圖例(渲染期寫回正規化資料: legend 需進 reactive 供圖例面板讀取, 屬刻意設計。
+        // 更新圖例, 未繪出者清空(渲染期寫回正規化資料: legend 需進 reactive 供圖例面板讀取, 屬刻意設計。
         // 注意: 若未來將 kid 逐組差異跳過推廣到等值線, 此 mutate 會使 isEqual 恆不相等, 屆時 legend 須改走獨立 store)
-        cs.legend = buildContourLegend({ polygonSets }, cs)
+        cs.legend = legend
+        if (polygonSets === null) return
 
         store.contourBands[kcs] = polygonSets //最新色帶資料, 供 handler 於事件時查詢
 

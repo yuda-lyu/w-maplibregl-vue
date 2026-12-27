@@ -287,7 +287,7 @@ describe('unit-numOpts', function() {
 
         it('其餘各鍵: 有效者照用, 無效者視為未給, 不讀繼承鍵, 讀取拋錯不影響其他鍵', function() {
             for (let [key, def, oks, bads] of [
-                ['center', [23.5, 121.1], [[24, 120], [-90, 200]], [null, 'abc', [1], [91, 0], [NaN, 1], ['24', '120']]],
+                ['center', [23.5, 121.1], [[24, 120], [-90, 200]], [null, 'abc', [1], [91, 0], [NaN, 1], ['24', '0x10'], [null, 120], ['', 120], [24, 120, 5]]],
                 ['panelBackgroundColor', 'rgba(255,255,255,0.95)', ['red', ''], [null, 5, {}]],
                 ['displayOrderByType', true, [false, true], [null, 0, 'false']],
                 ['popupPosition', 'top', ['top', 'bottom', 'left', 'right'], [null, 'abc', 'Top', '', 5, ['top']]],
@@ -428,7 +428,7 @@ describe('unit-numOpts', function() {
             }
             assert.deepStrictEqual(calcPanToCenter(map, latLng, { funLatLng }), [1, 2])
             let { ll, bds, latLngNew, ...box } = got
-            assert.strictEqual(ll, latLng)
+            assert.deepStrictEqual([ll, ll !== latLng], [[1, 2], true]) //為轉換後之副本, 函數改寫之亦不影響傳入者
             assert.deepStrictEqual([bds.getNorthEast(), latLngNew], [{ lng: 10, lat: 10 }, [1, 2]])
             assert.deepStrictEqual(box, { lngRange: 20, latRange: 20, lngMin: -8, lngMax: 12, latMin: -9, latMax: 11, ratioHorizontal: undefined, ratioVertical: undefined })
             assert.deepStrictEqual([calcPanToCenter(map, latLng, { ratioHorizontal: 0.25, ratioVertical: 0.25 }), latLng], [[3.5, -0.5], [1, 2]])

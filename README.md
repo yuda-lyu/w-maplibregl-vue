@@ -251,7 +251,7 @@ slider.addEventListener('change', (e) => {
 | T1 | 使用者平移後,父層以**新物件**取代 `opt`,新 `opt` 帶有 `center`、`zoom` | 地圖跳到新 `opt` 的位姿(實測:自平移後的 24.5°N、122°E、z9 跳回 23.5°N、121.1°E、z7) | 要保留使用者視角:就地修改既有 `opt` 的欄位而不換物件(實測位姿不變);必須換整個物件時,新物件帶入目前的 `opt.center`、`opt.zoom`(實測位姿不變);要回到初始視角,就是這個行為 |
 | T2 | 同 T1,但新 `opt` 不帶 `center`、`zoom` | 跳到預設位姿(實測:`center` 為 `[23.5, 121.1]`、`zoom` 為 6);未給的鍵用預設(見 `opt.center`、`opt.zoom` 的 JSDoc 說明) | 同 T1:帶入目前的 `opt.center`、`opt.zoom` |
 | T3 | 父層 deep watch 整個 `opt` | 每次平移或縮放結束都觸發一次(實測:5 次 `jumpTo` 觸發 5 次;真滑鼠一次拖曳、一次滾輪各觸發 1 次) | 只 watch 需要的欄位(實測 watch `opt.panelLabels`,5 次平移觸發 0 次);要追蹤視角就 watch `opt.zoom`、`opt.center` |
-| T4 | `opt` 被 `Object.freeze` | 位姿寫回時拋出錯誤(實測 Chromium 訊息:`Cannot assign to read only property 'center'`);`opt.center` 與元件內部記錄的中心停在舊值,地圖卻已移動 | 不要凍結 `opt`;大資料只凍結資料集內的陣列(見下節) |
+| T4 | `opt` 被 `Object.freeze` | 位姿寫不回:`opt.center`、`opt.zoom` 停在舊值,地圖卻已移動(晚於 1.0.148 的版本起不拋錯;1.0.148 與更早的版本拋出 `Cannot assign to read only property 'center'`) | 不要凍結 `opt`;大資料只凍結資料集內的陣列(見下節) |
 | T5 | 兩個元件實例共用同一個 `opt` | 平移其中一個,另一個跟著移動(寫回改了共用的 `opt`,另一個再依 `opt` 推地圖) | 每個實例各用自己的 `opt` |
 | T6 | 把 `opt.center`、`opt.zoom` 當讀值,並賦值重設視角 | **可依賴的行為**:賦值後地圖移到該位姿,`opt` 同步為新值(實測:平移後同時賦回初始 `center`、`zoom`,地圖回到初始位姿);同一次賦值 `center` 與 `zoom` 兩者皆生效(`e2e-zoomrange` 的 E2E-Z8 保護就地賦值,E2E-Z8b 保護整個換新 `opt`);只賦 `center` 以平移動畫移動,只賦 `zoom` 不經動畫(實測賦值後 30 ms:前者仍在移動、後者已靜止) | 這是支援的用法,不需改 |
 | T7 | `opt` 沒有預先宣告 `zoom`、`center` 鍵 | 位姿仍會寫進 `opt`,但不是響應式:父層 watcher 不觸發(實測 0 次),其後賦值 `opt.zoom = 12` 無效(地圖仍在 z9) | 在 `opt` 預先宣告 `zoom`、`center`(實測:宣告後平移會觸發 watcher,賦值 `opt.zoom = 12` 地圖到 z12) |
@@ -349,6 +349,28 @@ export default {
 
 ## Breaking changes
 
+Versions later than 1.0.149 check every coordinate by one rule. A coordinate is an array whose first two elements are a latitude from -90 to 90 and a longitude, both finite numbers or numeric strings (`'24.5'`). The longitude is not limited, so a shape may cross the antimeridian. Feature data with an invalid coordinate is skipped with a warning; methods throw or return `null`. The result for valid numbers stays the same.
+
+Changes relative to 1.0.149:
+
+| Option / method | Before | Now |
+| --- | --- | --- |
+| `pointSets[i].points[j].latLng` | a `null` or `''` latitude was drawn on the equator | the point is skipped, one warning per set |
+| `polylineSets[i].latLngs` | numeric strings drew nothing; a `null` or `''` latitude was drawn on the equator; a `null` vertex stopped all polylines | numeric strings are drawn; a set with an invalid vertex is skipped with a warning, other sets are drawn |
+| `polygonSets[i].latLngs` | numeric strings, an invalid vertex or fewer than 3 points stopped all polygons and, at the start, the layers added after them; an extra ring with fewer than 3 points was ignored | numeric strings are drawn; a set with an invalid vertex, any ring of fewer than 3 points, or rings that form no polygon is skipped with a warning |
+| Empty arrays inside `latLngs`, for example `[[], ring]` | stopped all polygons; a polyline set was not drawn | ignored, the rest of the set is drawn |
+| `contourSets[i].polygonClipOuter`, `polygonsClipInner`, `polygonsContainInner` | with numeric strings or an invalid vertex the set was not drawn, without a message (up to 1.0.148 all contours stopped) | numeric strings are accepted; a set with an invalid polygon is skipped with a warning and its legend is cleared |
+| `contourSets[i].getColor`, `legendTextFormater`, `legendTextExtra` that throw an error | stopped all contours | the set is skipped with a warning, other sets are drawn |
+| `opt.center` | numeric strings were ignored and the default center was used | numeric strings are accepted |
+| An error while the first layers are added | the layers after it were not added | the error is logged and the remaining layers are added |
+| `panTo(latLng, opt)`, `centerTo(latLng)`, `getMapObject().panTo([lat, lng])` | invalid values moved to latitude 0, were ignored, or threw messages of maplibre | throws `invalid latLng: must be an array of a latitude between -90 and 90 and a longitude`; still does nothing before the map exists |
+| `panTo` option `funLatLng` | the return value was not checked; returning nothing cancelled the move | the return value is checked in the same way; returning nothing throws |
+| `panTo` ratios | an offset beyond a pole threw | the latitude is limited to ±90 |
+| `popupPoint(obj)` | opened on the equator for a `null` latitude; returned the array as given | returns `null` and opens nothing; otherwise returns numbers |
+| `popupFeatureById(id)` | threw for polygons with numeric strings or with a third value in a vertex; a `null` latitude was taken as 0 | returns the center as numbers, or `null` for invalid coordinates |
+| `pointSet.lineWidth` in callbacks and slots | the value as given | the number in use (`1` when not given or invalid) |
+| Popup resize handles | any mouse button resized; touch did nothing | primary button, touch and pen only; the handles stay visible on devices without hover |
+
 Versions later than 1.0.148 apply the rule introduced after 1.0.143 (see below) to the remaining options: sizes, anchors, tile sizes, the arrays of the cluster levels, colors, texts and options with a fixed list of values. An invalid value is treated as not given: a point then uses the value of its point set, everything else uses the default. An array of numbers or colors is valid only when all of its elements are valid; otherwise the whole array is treated as not given. The settings are read from their own properties only, so the fields of class instances (a point set, `terrainSource`, `hillshadeSource`, a panel setting) are treated as not given. The result for valid values stays the same, except for the rows below the line "Changes for valid values".
 
 Changes relative to 1.0.148:
@@ -442,6 +464,8 @@ Changes relative to 1.0.143:
 | feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
 
 ## Changes
+
+Versions later than 1.0.149 check every coordinate by one rule, so that one invalid point or shape no longer affects the others (see [Breaking changes](#breaking-changes)). The handles of a resizable popup (`opt.popupResize`) also work with touch and pen. The resizing ends when the button is released outside of the window, is not disturbed by the other mouse buttons, and keeps the current size when the page is updated during the drag.
 
 Versions later than 1.0.148 add the event `attrib-note-height`, which reports the space taken above the info bar by a source text that may not be collapsed and does not fit in the bar (see [above](#自有面板的層級與讓位)). Invalid options are handled differently (see [Breaking changes](#breaking-changes)), an option whose getter throws no longer stops the rest of `opt` from taking effect, and icon images that no point uses any more are removed from the map.
 
