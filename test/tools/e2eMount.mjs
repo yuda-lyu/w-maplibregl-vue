@@ -14,7 +14,7 @@ import { waitBaseMapReady } from './e2eBaseMapLocal.mjs'
  *   waitPanel 為 false 時不等面板(供 loading 尚未結束即須操作之案);
  *   onHome 為首頁圖台之圖磚全部載完而尚未掛載時呼叫之函數(供只計本實例之對外請求者自此起計; 樣式檔晚到者, 圖層加入時 state 早已為 idle 而圖磚尚未請求, 故另等載完)
  *
- * window.__d.log 依序記下 { k, v, t(毫秒), state(當下之 vm.state) }: k 為元件事件 'loading'、'attrib-height'(v 為其值),
+ * window.__d.log 依序記下 { k, v, t(毫秒), state(當下之 vm.state) }: k 為元件事件 'loading'、'attrib-height'、'attrib-note-height'(v 為其值),
  *   'attr'(根節點 loading、state 屬性改變, v 為兩者之現值, 無該屬性者為 null), 'load'(地圖發出 load 之當下, 早於元件之處理)
  */
 export async function mountHost(page, opt, { width = 900, height = 600, waitBaseMap = true, pointPopup = null, waitPanel = true, onHome = null } = {}) {
@@ -43,7 +43,7 @@ export async function mountHost(page, opt, { width = 900, height = 600, waitBase
         let vm = null
         let log = []
         let add = (k, v) => log.push({ k, v, t: performance.now(), state: vm ? vm.state : null })
-        let on = Object.fromEntries(['loading', 'attrib-height'].map((k) => [k, (v) => add(k, v)]))
+        let on = Object.fromEntries(['loading', 'attrib-height', 'attrib-note-height'].map((k) => [k, (v) => add(k, v)]))
         let parent = new Vue({
             data: { opt: opt2 },
             render(h) {

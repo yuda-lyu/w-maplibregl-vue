@@ -12,8 +12,15 @@ import isobj from 'wsemi/src/isobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import { optReader, clampUnit, readOverlayOpacity, SPEC_NONNEG, SPEC_RATIO } from './numOpts.mjs'
+import { optReader, readText, isBaseMapShown, clampUnit, readOverlayOpacity, readDemTileSize, SPEC_NONNEG, SPEC_RATIO } from './numOpts.mjs'
 import { getBaseMapStyle, needBaseMapStyle, setBaseMapSprite, haltBaseMapSprite, isBaseMapSpriteHalted } from './baseMapStyles.mjs'
+
+
+// vector 型底圖之圖層型別(layerType), 其餘值視為未給 → fill
+const LAYER_TYPES = ['fill', 'line', 'fill-extrusion']
+function getLayerType(bm) {
+    return optReader(bm).enum('layerType', 'fill', LAYER_TYPES)
+}
 
 
 // 圖磚層級欄位正規化: 數字或數字字串; 非有限數、負數、非數值回 null(視為未給)。
@@ -59,34 +66,47 @@ function assignSourceAttribution(spec, cfg) {
  * @returns {Number|null}
  */
 export function getBaseMapOpacity(bm) {
-    let type = get(bm, 'type', '')
+    let rd = optReader(bm)
+    let type = rd.read('type')
     if (type === 'style') return null
     let def = type === 'vector' ? 0.8 : 1
-    let v = optReader(bm).num('opacity', null, undefined, 'a number')
+    let v = rd.num('opacity', null, undefined, 'a number')
     return v === null ? def : clampUnit(v) //超出 0~1 夾限(文件載明)
 }
 
 
-// fill-extrusion 建物色: 帶 colorFillExtrusion 則統一上色, 否則回退資料 colour 屬性(向後相容)
+// fill-extrusion 建物色: 有效之 colorFillExtrusion(有內容之字串)則統一上色, 否則回退資料 colour 屬性(向後相容)
 function fxColorExpr(bm) {
-    return bm.colorFillExtrusion || ['coalesce', ['get', 'colour'], '#aaaaaa']
+    return readText(optReader(bm), 'colorFillExtrusion', ['coalesce', ['get', 'colour'], '#aaaaaa'])
 }
 
 
 // 底圖/疊加層的穩定身分 key: 由內容(type/url/layer/layerType/colorShade/layers)衍生, 不綁陣列索引,
 // 使重排時同一份內容的圖層 ID 不變 → 可用 moveLayer 增量重排, 免整批重抓圖磚.
+// 無法加入地圖之條目(非物件、url 無效、任一欄位無法轉為文字)回 null, 不拋錯: 其他條目不受影響
 function baseMapKey(bm) {
-    let raw = [bm.type, bm.url, bm.layer, bm.layerType, bm.colorShade, bm.layers].map((v) => v == null ? '' : String(v)).join('|')
-    return raw.replace(/[^a-zA-Z0-9]/g, '_')
+    let rd = optReader(bm)
+    if (!isestr(rd.read('url'))) return null
+    try {
+        let raw = ['type', 'url', 'layer', 'layerType', 'colorShade', 'layers'].map((k) => {
+            let v = rd.read(k)
+            return v == null ? '' : String(v)
+        }).join('|')
+        return raw.replace(/[^a-zA-Z0-9]/g, '_')
+    }
+    catch (err) {
+        return null
+    }
 }
 
 
-// 全陣列的 key 串列(與陣列同序); 內容完全相同者(罕見)以出現序加尾碼去重
+// 全陣列的 key 串列(與陣列同序, 無法加入地圖之條目為 null); 內容完全相同者(罕見)以出現序加尾碼去重
 function baseMapKeys(baseMaps) {
     let seen = {}
     let arr = isarr(baseMaps) ? baseMaps : []
     return arr.map((bm) => {
         let k = baseMapKey(bm)
+        if (k === null) return null
         seen[k] = (seen[k] || 0) + 1
         return seen[k] > 1 ? `${k}__${seen[k]}` : k
     })
@@ -128,17 +148,23 @@ function useStyleAssets(map, st) {
 }
 
 
+// 條目之圖層顯隱(layout 之 visibility)
+function getVisibility(bm) {
+    return isBaseMapShown(bm) ? 'visible' : 'none'
+}
+
+
 // 依條目之 visible 設定其全部圖層之顯隱(圖層尚未加入者不動作);
 // style 型由隱藏轉為可見者, 字型與圖示之來源一併改回該份之設定(期間可能已改為他份者)
 function applyBaseMapVisible(map, baseMaps, idx) {
     let bm = baseMaps[idx]
     let ids = baseMapLayerIds(map, baseMaps, idx)
-    if (bm.type === 'style' && bm.visible && ids.length > 0 && map.getLayoutProperty(ids[0], 'visibility') === 'none') {
+    if (needBaseMapStyle(bm) && ids.length > 0 && map.getLayoutProperty(ids[0], 'visibility') === 'none') {
         let st = getBaseMapStyle(bm.url)
         if (st) useStyleAssets(map, st)
     }
     each(ids, (id) => {
-        map.setLayoutProperty(id, 'visibility', bm.visible ? 'visible' : 'none')
+        map.setLayoutProperty(id, 'visibility', getVisibility(bm))
     })
 }
 
@@ -201,7 +227,7 @@ export function addBaseMapStyles(map, baseMaps) {
     let order = [...idxs.filter(isBase), ...idxs.filter((k) => !isBase(k))] //由下而上之疊序
     each(order, (k, n) => {
         let bm = baseMaps[k]
-        if (!needBaseMapStyle(bm) || !getBaseMapStyle(bm.url) || bads.includes(bm.url)) return
+        if (keys[k] === null || !needBaseMapStyle(bm) || !getBaseMapStyle(bm.url) || bads.includes(bm.url)) return
         if (baseMapLayerIds(map, baseMaps, k).length > 0) return //已在地圖上
         //插入點: 疊序在前之條目(與地圖自有之背景層)中最上層者之上一層; 其上無圖層者加於最上
         let ids = map.getStyle().layers.map((l) => l.id)
@@ -221,6 +247,7 @@ export function addBaseMapStyles(map, baseMaps) {
  */
 export function applyBaseMaps(map, baseMaps) {
     if (!map) return
+    let keys = baseMapKeys(baseMaps) //須先於移除既有圖層: 其後才拋錯者, 既有底圖已移除而新的未加入
     //先掃除既有全部 basemap 圖層/來源: 結構性重套時, 被刪除或 key 變更(如換 url)的舊條目不得殘留——
     //否則舊圖層持續顯示且面板已無項目可控制, 反覆變更會累積 source/layer
     let style = map.getStyle ? (map.getStyle() || {}) : {}
@@ -230,11 +257,14 @@ export function applyBaseMaps(map, baseMaps) {
     each(Object.keys(style.sources || {}), (id) => {
         if (id.indexOf('basemap-src-') === 0 && map.getSource(id)) map.removeSource(id)
     })
-    let keys = baseMapKeys(baseMaps)
     let addBaseMapLayer = (bm, k) => {
-        //url 無效之條目略過(與地形/陰影之 isestr 檢查對稱): 否則各分支之 url 字串操作拋例外, 中斷整個套用(舊條目此時已全移除)
-        if (!isestr(bm.url)) {
-            console.warn(`[basemapManager] baseMaps[${k}](${bm.name}) url 無效, 略過`)
+        let rd = optReader(bm)
+        if (!isestr(rd.read('url'))) {
+            console.warn(`[basemapManager] baseMaps[${k}](${rd.read('name')}) url 無效, 略過`)
+            return
+        }
+        if (keys[k] === null) {
+            console.warn(`[basemapManager] baseMaps[${k}] 有欄位無法轉為文字, 略過`)
             return
         }
         if (bm.type === 'style') {
@@ -247,7 +277,7 @@ export function applyBaseMaps(map, baseMaps) {
         if (bm.type === 'vector') {
             let u = bm.url; if (u.startsWith('//')) u = 'https:' + u
             map.addSource(srcId, assignSourceAttribution(assignSourceZoomRange({ type: 'vector', url: u }, bm, `baseMaps[${k}]`), bm)) //明給之 minzoom/maxzoom、attribution 優先於 TileJSON
-            let layerType = bm.layerType || 'fill'
+            let layerType = getLayerType(bm)
             let sourceLayer = bm.layer || ''
             let op = getBaseMapOpacity(bm)
             let paint = {}
@@ -267,7 +297,7 @@ export function applyBaseMaps(map, baseMaps) {
                 //初始即套用 opacity(與 setOverlayOpacity/updateBaseMapPaint 之更新路徑一致, 不可漏掉初建)
                 paint = { 'line-opacity': op, 'line-opacity-transition': { duration: 0, delay: 0 } }
             }
-            map.addLayer({ 'id': layerId, 'type': layerType, 'source': srcId, 'source-layer': sourceLayer, paint, 'layout': { visibility: bm.visible ? 'visible' : 'none' } })
+            map.addLayer({ 'id': layerId, 'type': layerType, 'source': srcId, 'source-layer': sourceLayer, paint, 'layout': { visibility: getVisibility(bm) } })
             return
         }
         let tiles = []
@@ -286,15 +316,25 @@ export function applyBaseMaps(map, baseMaps) {
         let op = getBaseMapOpacity(bm)
         //maxzoom(選填): 服務之最大圖磚層級, 超出時以該級圖磚放大顯示; 未給時 256px 圖磚於地圖層級 z 請求 round(z+1) 級, 服務沒有即空白並報錯
         map.addSource(srcId, assignSourceAttribution(assignSourceZoomRange({ type: 'raster', tiles, tileSize: 256 }, bm, `baseMaps[${k}]`), bm))
-        map.addLayer({ id: layerId, type: 'raster', source: srcId, paint: { 'raster-opacity': op, 'raster-opacity-transition': { duration: 0, delay: 0 } }, layout: { visibility: bm.visible ? 'visible' : 'none' } })
+        map.addLayer({ id: layerId, type: 'raster', source: srcId, paint: { 'raster-opacity': op, 'raster-opacity-transition': { duration: 0, delay: 0 } }, layout: { visibility: getVisibility(bm) } })
     }
+    //任一條目拋錯(欄位無法轉為字串等)者只略過該條目, 其他底圖照常加入
+    let tryAddBaseMapLayer = (bm, k) => {
+        try {
+            addBaseMapLayer(bm, k)
+        }
+        catch (e) {
+            console.warn(`[basemapManager] baseMaps[${k}] 無法加入地圖, 略過:`, e)
+        }
+    }
+    let isBase = (bm) => isestr(optReader(bm).read('colorShade'))
     // 第一輪：底圖（colorShade 非空），確保先渲染在下方
     each(baseMaps, (bm, k) => {
-        if (isestr(bm.colorShade)) addBaseMapLayer(bm, k)
+        if (isBase(bm)) tryAddBaseMapLayer(bm, k)
     })
     // 第二輪：疊加圖層（colorShade 空字串），後渲染在底圖上方
     each(baseMaps, (bm, k) => {
-        if (!isestr(bm.colorShade)) addBaseMapLayer(bm, k)
+        if (!isBase(bm)) tryAddBaseMapLayer(bm, k)
     })
 }
 
@@ -302,6 +342,20 @@ export function applyBaseMaps(map, baseMaps) {
 // 地形高度誇張倍率之單一解讀(整組重套與就地更新共用): 大於等於 0 之有效數字(或數字字串)取其值, 其餘視為未給 → 預設 1.5
 function getTerrainExaggeration(tm) {
     return optReader(tm).num('exaggeration', 1.5, SPEC_NONNEG, 'a non-negative number')
+}
+
+
+// 地形與陰影之 DEM 來源 spec; encoding 限 terrarium、mapbox, 其餘值視為未給 → terrarium
+const DEM_ENCODINGS = ['terrarium', 'mapbox']
+function getDemSourceSpec(url, src, label) {
+    let spec = {
+        type: 'raster-dem',
+        tiles: [url],
+        tileSize: readDemTileSize(src),
+        encoding: optReader(src).enum('encoding', 'terrarium', DEM_ENCODINGS),
+    }
+    assignSourceZoomRange(spec, src, label, false)
+    return assignSourceAttribution(spec, src)
 }
 
 
@@ -344,47 +398,30 @@ export function applyTerrain(map, terrainMap, trackedLayerIds) {
     if (map.getSource('terrain-hillshade-src')) map.removeSource('terrain-hillshade-src')
     if (map.getSource('terrain-src')) map.removeSource('terrain-src')
 
-    let tm = terrainMap
-    if (!isobj(tm)) return
-    let tsrc = get(tm, 'terrainSource', null)
-    if (!isobj(tsrc) || !isestr(tsrc.url)) return
-
-    let tu = tsrc.url; if (tu.startsWith('//')) tu = 'https:' + tu
-    let terrainSrcSpec = {
-        type: 'raster-dem',
-        tiles: [tu],
-        tileSize: tsrc.tileSize || 256,
-        encoding: tsrc.encoding || 'terrarium',
-    }
-    assignSourceZoomRange(terrainSrcSpec, tsrc, 'terrainSource', false)
-    assignSourceAttribution(terrainSrcSpec, tsrc)
+    let rd = optReader(terrainMap)
+    let tsrc = rd.read('terrainSource')
+    let tu = optReader(tsrc).read('url'); if (!isestr(tu)) return
+    if (tu.startsWith('//')) tu = 'https:' + tu
     try {
-        map.addSource('terrain-src', terrainSrcSpec)
+        map.addSource('terrain-src', getDemSourceSpec(tu, tsrc, 'terrainSource'))
     }
     catch (e) {
         console.error('[basemapManager] applyTerrain addSource error:', e); return
     }
     try {
-        map.setTerrain({ source: 'terrain-src', exaggeration: getTerrainExaggeration(tm) })
+        map.setTerrain({ source: 'terrain-src', exaggeration: getTerrainExaggeration(terrainMap) })
     }
     catch (e) {
         console.error('[basemapManager] applyTerrain setTerrain error:', e)
     }
 
-    let hsrc = get(tm, 'hillshadeSource', null)
-    if (isobj(hsrc) && isestr(hsrc.url)) {
-        let hu = hsrc.url; if (hu.startsWith('//')) hu = 'https:' + hu
+    let hsrc = rd.read('hillshadeSource')
+    let hu = optReader(hsrc).read('url')
+    if (isestr(hu)) {
+        if (hu.startsWith('//')) hu = 'https:' + hu
         let hillshadeSourceId = 'terrain-src'
         if (hu !== tu) {
-            let hillshadeSrcSpec = {
-                type: 'raster-dem',
-                tiles: [hu],
-                tileSize: hsrc.tileSize || 256,
-                encoding: hsrc.encoding || 'terrarium',
-            }
-            assignSourceZoomRange(hillshadeSrcSpec, hsrc, 'hillshadeSource', false)
-            assignSourceAttribution(hillshadeSrcSpec, hsrc)
-            map.addSource('terrain-hillshade-src', hillshadeSrcSpec)
+            map.addSource('terrain-hillshade-src', getDemSourceSpec(hu, hsrc, 'hillshadeSource'))
             hillshadeSourceId = 'terrain-hillshade-src'
         }
         //以「實際 style 疊序」找最底層的資料圖層作為插入點: tracked 為插入序, 與 displayOrderByType
@@ -406,7 +443,7 @@ export function applyTerrain(map, terrainMap, trackedLayerIds) {
             source: hillshadeSourceId,
             paint: {
                 'hillshade-shadow-color': '#473B24',
-                'hillshade-exaggeration': optReader(tm).num('hillshadeExaggeration', 0.5, SPEC_RATIO, 'a number from 0 to 1'),
+                'hillshade-exaggeration': rd.num('hillshadeExaggeration', 0.5, SPEC_RATIO, 'a number from 0 to 1'),
             },
         }
         if (insertBefore && map.getLayer(insertBefore)) map.addLayer(hillshadeSpec, insertBefore)
@@ -438,7 +475,7 @@ export function switchBaseMap(map, baseMaps, idx) {
  */
 export function toggleOverlayVisible(map, baseMaps, idx) {
     let bm = get(baseMaps, idx, null); if (!bm) return
-    bm.visible = !bm.visible
+    bm.visible = !isBaseMapShown(bm)
     applyBaseMapVisible(map, baseMaps, idx)
 }
 
@@ -459,7 +496,7 @@ export function setOverlayOpacity(map, baseMaps, idx, val) {
     let id = `basemap-layer-${baseMapKeys(baseMaps)[idx]}`
     if (!map || !map.getLayer(id)) return true
     if (bm.type === 'vector') {
-        let lt = bm.layerType || 'fill'
+        let lt = getLayerType(bm)
         if (lt === 'fill-extrusion') map.setPaintProperty(id, 'fill-extrusion-opacity', bm.opacity)
         else if (lt === 'line') map.setPaintProperty(id, 'line-opacity', bm.opacity)
         else map.setPaintProperty(id, 'fill-opacity', bm.opacity)
@@ -476,7 +513,7 @@ export function setOverlayOpacity(map, baseMaps, idx, val) {
  * 不改 baseMaps(元件內部值與 opt 皆不變)、不取 style、不改版面, 可逐幀呼叫; 調整結束後由呼叫端以 setOverlayOpacity 提交。
  * 預覽值不寫入 baseMaps, 故底圖被增量更新或重套(updateBaseMapPaint/applyBaseMaps)時, 圖層回到已提交值。
  * 回傳 true 表已套用; 以下皆回傳 false 且不改繪製、不拋錯:
- * map 缺、baseMaps 非陣列(或含 null/undefined 元素)、name 非非空字串、查無名稱、名稱對到多個條目(收嚴, 不擇一; 含疊加層與底圖同名)、
+ * map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對到多個條目(收嚴, 不擇一; 含疊加層與底圖同名)、
  * 對到底圖(colorShade 非空字串)、type 為 'style'(各層自帶 opacity)、圖層尚未加入(如 url 無效而被略過)、val 非有效數字或超出 0~1、地圖方法拋錯。
  * @param {Object} map - MapLibre 地圖實例
  * @param {Array} baseMaps - panelBaseMaps.baseMaps
@@ -502,7 +539,7 @@ export function previewOverlayOpacity(map, baseMaps, name, val) {
         if (!map.getLayer(id)) return false //圖層尚未加入
         let prop = 'raster-opacity'
         if (bm.type === 'vector') {
-            let lt = bm.layerType || 'fill'
+            let lt = getLayerType(bm)
             prop = lt === 'fill-extrusion' ? 'fill-extrusion-opacity' : (lt === 'line' ? 'line-opacity' : 'fill-opacity')
         }
         map.setPaintProperty(id, prop, v)
@@ -528,7 +565,7 @@ export function updateBaseMapPaint(map, baseMaps, idx) {
     let layerId = `basemap-layer-${baseMapKeys(baseMaps)[idx]}`
     if (!map.getLayer(layerId)) return
     if (bm.type === 'vector') {
-        let lt = bm.layerType || 'fill'
+        let lt = getLayerType(bm)
         let op = getBaseMapOpacity(bm)
         if (lt === 'fill-extrusion') {
             map.setPaintProperty(layerId, 'fill-extrusion-color', fxColorExpr(bm))
@@ -587,6 +624,7 @@ export function isBaseMapsStructuralDiff(prev, next) {
     let mp = new Map()
     each(prev, (e, i) => mp.set(kp[i], e))
     for (let i = 0; i < next.length; i++) {
+        if (kn[i] === null) continue //無法加入地圖者無圖層可重建
         let p = mp.get(kn[i]); if (!p) return true
         if (!isEqual(omit(p, BASEMAP_PAINT_STATE), omit(next[i], BASEMAP_PAINT_STATE))) return true //同 key 但其餘結構欄位有變 → 需重建
     }

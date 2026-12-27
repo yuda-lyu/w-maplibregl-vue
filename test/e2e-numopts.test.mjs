@@ -5,9 +5,19 @@
 //   J-setop  setOverlayOpacity(idx, val): val 須為 0~1 之有效數字(數字或數字字串), 無效或超界不改動任何資料並回 false
 //   J-zoom   opt.zoom 非有限數、'0x10' 等無效值視為未給(取預設 6); 初始設定與執行期變更一致
 //   J-level  clusterPointsLevelNum 為 1~16 之整數, 否則取預設 3(極大值不卡頁面)
+//   J-size   pointSets[i].size 為 0 以上之數字或數字字串(字串轉為數字), 無效取預設 10; 為圓點之半徑(px)
+//   J-lvarr  clusterPointsLevelRadius 各元素為 0 以上之數字或數字字串, 長度等於級數; 任一元素無效者整個取預設 [10,15,20]
+//   J-tile   terrainMap 之 terrainSource.tileSize 為 16 以上之數字或數字字串, 無效取預設 256
+//   J-anchor pointSets[i].popupAnchor 為兩個有限數(可為數字字串), 彈窗位置由該點之座標位移 [x,y](正x右移, 正y下移)
+//   J-icon   iconSize 兩元素皆大於 0、iconAnchor 兩元素皆為有限數(可為數字字串); iconAnchor 為圖片內對到該點座標之位置(由左上角起算);
+//            點只給 iconSize 與 iconAnchor 而沿用集合之圖片者, 以點之尺寸繪製, 同集合其他點之尺寸不變
+//   J-free   沒有任何點使用之圖標圖片自地圖移除, 集合移除時一併移除; 他集合仍使用者保留(sgud/rule/rulebook_opts.md 之 R21)
+//   J-copy   設定內讀取拋錯之鍵視為未給, 其餘設定與資料照常生效(同上)
+//   J-same   初始設定與執行期變更之結果一致(J-size、J-lvarr、J-tile、J-anchor、J-icon 各案皆驗)
 //
-// 真實 user path(使用端): 使用端以響應式 opt 掛載元件、改 opt、呼叫公開方法 setOverlayOpacity; 觀察地圖來源與圖層、繪製屬性、回傳值與 console 警告。
-//   第二個元件實例以 Vue 父層持有響應式 opt 掛載(同使用端用法); 圖磚與影像以 route 回應(永不連外)。
+// 真實 user path(使用端): 使用端以響應式 opt 掛載元件、改 opt、呼叫公開方法 setOverlayOpacity; 觀察地圖來源與圖層、繪製屬性、回傳值與 console 警告;
+//   圖徵以真滑鼠點擊, 觀察 pointSetsClick 所收之點與彈窗位置。
+//   第二個元件實例以 Vue 父層持有響應式 opt 掛載(同使用端用法); 圖磚、影像與 DEM 以 route 回應(永不連外)。
 //
 // 標準圖政策: 無標準圖(語意斷言)。無 i18n, 單一變體。每個 it() 各自 new browser。
 //
@@ -16,13 +26,23 @@
 //   - E2E-N2 setOverlayOpacity: 'abc'、2、'0.5abc'、NaN 回 false, 實繪與 opt、元件資料不變; '0.35' 回 true, 三處皆 0.35
 //   - E2E-N3 opt.zoom: 初始給 '0x10' 為 6; 改 10 為 10; 改 '0x10' 回 6 並寫回 opt
 //   - E2E-N4 clusterPointsLevelNum: 初始 Infinity 可掛載且為 3 級; 改 5 為 5 級; 改 Infinity 回 3 級
+//   - E2E-N5 圓點 size '20': 距中心 15px 可點到、25px 點不到; 改 6 後 15px 點不到; 改回 '20' 同初始; 改 'abc' 為半徑 10
+//   - E2E-N6 clusterPointsLevelRadius ['12',15,20]: 叢集圓與數量兩圖層皆存在、可命中叢集且半徑為 12; 改 ['18','20','24'] 為 18; 改 ['abc',15,20] 取預設 10; 改回同初始
+//   - E2E-N7 terrainSource.tileSize '256': 地形來源存在、其 tileSize 為 256 且地形生效; 依序改 512、'abc'、'512'、15、'512'、'256' 皆有地形, tileSize 為 512、256、512、256、512、256
+//   - E2E-N8 popupAnchor ['3','-7'] 與 [3,-7] 之彈窗位置差 1px 內, 與 [0,0] 者差 (3,-7); 執行期變更同初始
+//   - E2E-N9 iconSize ['20','30']、iconAnchor ['10','30']: 圖標內可點到、圖標外點不到; 點自給 [40,60]/[20,60] 而沿用集合圖片者依其尺寸命中; 執行期變更同初始
+//   - E2E-N10 點之 iconSize 依序 30、31、32: 地圖上只留現行尺寸之圖片; 兩集合共用預設圖標者移除其一, 另一仍點得到; 全部移除後沒有圖標圖片; 期間 console 無找不到圖片之警告
+//   - E2E-N11 設定六處之鍵讀取拋錯: 圖台照常載入, 圓點可點到且彈窗為該點, 改中心照常生效, 無 pageerror
 import assert from 'assert'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
 import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { gotoApp, startServer, waitUntilExist } from './tools/e2e-setup.mjs'
 import { routeCdnLocal } from './tools/e2eCdnLocal.mjs'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==', 'base64')
+const DEM = fs.readFileSync(fileURLToPath(new URL('../public/e2e-dem.png', import.meta.url)))
 const CORS = { 'access-control-allow-origin': '*', 'content-type': 'image/png' }
 
 //第二個實例之 opt; NaN、Infinity 經 page.evaluate 引數照傳
@@ -63,9 +83,10 @@ describe('e2e-numopts', function() {
     beforeEach(async function() {
         browser = await launchE2eBrowser({ headless: true })
         let ctx = await browser.newContext({ viewport: { width: 1000, height: 700 } })
-        //先掛「非本機一律中止、tile.local 回 1x1 圖」, 後掛 routeCdnLocal(後掛者優先), 首頁之外部 script 仍由本機副本供應
+        //先掛「非本機一律中止、tile.local 回 1x1 圖(DEM 回本機替身)」, 後掛 routeCdnLocal(後掛者優先), 首頁之外部 script 仍由本機副本供應
         await ctx.route('**/*', (route) => {
             let u = route.request().url()
+            if (u.startsWith('http://tile.local/dem')) return route.fulfill({ body: DEM, headers: CORS })
             if (u.startsWith('http://tile.local/')) return route.fulfill({ body: PNG, headers: CORS })
             if (u.startsWith('http://127.0.0.1') || u.startsWith('data:') || u.startsWith('blob:')) return route.continue()
             return route.abort()
@@ -89,10 +110,23 @@ describe('e2e-numopts', function() {
     let ev = (fn, arg) => page.evaluate(fn, arg)
 
     //開首頁(取其元件建構子), 於頁內掛載第二個元件實例(父層持有響應式 opt), 等載入完成且靜止
-    let mount = async (opt) => {
+    //有 pointSets 者於頁內補上 pointSetsClick(函數不可經 evaluate 之引數傳入), 所收之點依序記於 window.__hits; 另給插槽 point-popup, 其寬高固定
+    //bombs 為讀取即拋錯之鍵, 如 'panelLabels.title'(存取器不可經 evaluate 之引數傳入)
+    let mount = async (opt, bombs = []) => {
         await gotoApp(page)
         await waitUntilExist(page, 'map canvas', () => !!document.querySelector('.maplibregl-canvas'), { timeout: 60000 })
-        await ev((opt2) => {
+        await ev(([opt2, paths]) => {
+            paths.forEach((path) => {
+                let ks = path.split('.')
+                let k = ks.pop()
+                Object.defineProperty(ks.reduce((o, v) => o[v], opt2), k, {
+                    enumerable: true,
+                    configurable: true,
+                    get() {
+                        throw new Error('boom ' + path)
+                    }
+                })
+            })
             let el = document.querySelector('.maplibregl-canvas')
             while (el && !(el.__vue__ && el.__vue__.getMapObject)) el = el.parentElement
             let Ctor = el.__vue__.constructor
@@ -102,15 +136,46 @@ describe('e2e-numopts', function() {
             document.body.appendChild(host)
             let holder = document.createElement('div')
             host.appendChild(holder)
+            window.__hits = []
+            window.__clicks = 0
+            if (opt2.pointSets) opt2.pointSetsClick = (msg) => window.__hits.push(msg.point.title)
             let parent = new Vue({
                 data: { opt: opt2 },
                 render(h) {
-                    return h('div', { style: 'width:800px;height:500px' }, [h(Ctor, { props: { opt: this.opt }, ref: 'wm' })])
+                    let scopedSlots = opt2.pointSets ? { 'point-popup': ({ point }) => h('div', { style: 'width:60px;height:20px' }, [point.title]) } : {}
+                    return h('div', { style: 'width:800px;height:500px' }, [h(Ctor, { props: { opt: this.opt }, style: { width: '800px', height: '500px' }, scopedSlots, ref: 'wm' })])
                 },
             }).$mount(holder)
-            window.__d = { parent, vm: parent.$refs.wm }
-        }, opt)
+            window.__d = { parent, vm: parent.$refs.wm, host }
+        }, [opt, bombs])
         await waitUntilExist(page, '第二個實例載入完成且靜止', () => window.__d.vm.mapLoaded === true && window.__d.vm.state === 'idle', { timeout: 60000 })
+        let rect = await ev(() => {
+            let { vm } = window.__d
+            let map = vm.getMapObject()
+            map.on('click', () => window.__clicks++)
+            window.__idle = () => (vm.state === 'idle' && map.loaded() ? map : null)
+            let r = map.getCanvas().getBoundingClientRect()
+            return [r.x, r.y, r.width, r.height]
+        })
+        assert.deepStrictEqual(rect, [0, 0, 800, 500], '前提: 圖台佔滿頁面左上之 800x500(各案以頁面座標取樣)')
+    }
+
+    //圖徵各案之設定: 圖台 800x500、中心 [0,0]、固定平面投影, 故 [0,0] 之點在頁面座標 (400,250)
+    let featOpt = (extra) => ({
+        zoom: 6,
+        center: [0, 0],
+        projection: 'mercator',
+        panelBaseMaps: { terrainMap: {}, baseMaps: [{ name: 'base', url: 'http://tile.local/base/{z}/{x}/{y}.png', colorShade: 'x', visible: true }] },
+        ...extra,
+    })
+    //等條件成立; 各條件以 window.__idle(圖台靜止者回地圖, 否則回 null)起首, 使來源與圖磚皆已處理完才判定
+    let ready = (label, fn, arg) => waitUntilExist(page, label, fn, { timeout: 30000, arg })
+    //以真滑鼠點圖台中心旁 [dx,dy] 處, 回該次點擊由 pointSetsClick 收到之點(未點到者為空陣列; 地圖確有收到該次點擊)
+    let click = async (dx, dy) => {
+        let n = await ev(() => ({ clicks: window.__clicks, hits: window.__hits.length }))
+        await page.mouse.click(400 + dx, 250 + dy)
+        await waitUntilExist(page, `地圖收到點擊 [${dx},${dy}]`, (k) => window.__clicks > k, { timeout: 10000, arg: n.clicks })
+        return ev((k) => window.__hits.slice(k), n.hits)
     }
 
     //以圖磚路徑找底圖之 raster 圖層, 回其繪製透明度
@@ -188,6 +253,251 @@ describe('e2e-numopts', function() {
             window.__d.parent.opt.clusterPointsLevelNum = Infinity
         })
         await waitUntilExist(page, '回 3 級', () => window.__d.vm.clusterOpts.levelRadius.length === 3, { timeout: 30000 }) //J-level 變更
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N5 圓點 size 給數字字串者依其數值命中, 無效取預設 10, 初始與執行期變更一致', async function() {
+        await mount(featOpt({ pointSets: [{ title: 's', type: 'circle', size: '20', points: [{ latLng: [0, 0], title: 'p' }] }] }))
+        let drawn = (r) => ready(`半徑 ${r} 已繪出`, (a) => {
+            let map = window.__idle()
+            return !!map && map.queryRenderedFeatures({ layers: ['point-0-circle'] }).some((f) => f.properties._radius === a)
+        }, r)
+        let setSize = (v) => ev((v2) => {
+            window.__d.parent.opt.pointSets[0].size = v2
+        }, v)
+        await drawn(20)
+        assert.deepStrictEqual([await click(15, 0), await click(25, 0)], [['p'], []]) //J-size 初始
+        await setSize(6)
+        await drawn(6)
+        assert.deepStrictEqual([await click(4, 0), await click(15, 0)], [['p'], []]) //J-size 有效數字
+        await setSize('20')
+        await drawn(20)
+        assert.deepStrictEqual([await click(15, 0), await click(25, 0)], [['p'], []]) //J-same
+        await setSize('abc')
+        await drawn(10)
+        assert.deepStrictEqual([await click(8, 0), await click(15, 0)], [['p'], []]) //J-size 無效取預設
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N6 clusterPointsLevelRadius 含數字字串者叢集兩圖層皆存在且可命中, 含無效元素者整個取預設', async function() {
+        let d = 0.01 //四點對稱於 [0,0], 叢集之中心即圖台中心
+        await mount(featOpt({
+            clusterPoints: true,
+            clusterPointsLevelRadius: ['12', 15, 20],
+            pointSets: [{ title: 's', type: 'circle', size: 6, points: [[d, d], [d, -d], [-d, d], [-d, -d]].map((latLng, i) => ({ latLng, title: `p${i}` })) }],
+        }))
+        //叢集圓之外緣為半徑加線寬 2; 於圖台中心旁 dx 處查詢是否命中叢集
+        let hits = (dxs) => ev((vs) => {
+            let map = window.__d.vm.getMapObject()
+            return {
+                layers: ['point-0-cluster-circle', 'point-0-cluster-count'].map((id) => !!map.getLayer(id)),
+                counts: vs.map((dx) => map.queryRenderedFeatures([400 + dx, 250], { layers: ['point-0-cluster-circle'] }).map((f) => f.properties.point_count)),
+            }
+        }, dxs)
+        let drawn = (r) => ready(`叢集半徑 ${r} 已繪出`, (a) => {
+            let map = window.__idle()
+            return !!map && window.__d.vm.clusterOpts.levelRadius[0] === a && !!map.getLayer('point-0-cluster-circle') && map.queryRenderedFeatures([400, 250], { layers: ['point-0-cluster-circle'] }).length > 0
+        }, r)
+        let setRadius = (v) => ev((v2) => {
+            window.__d.parent.opt.clusterPointsLevelRadius = v2
+        }, v)
+        await drawn(12)
+        let r12 = { layers: [true, true], counts: [[4], []] }
+        assert.deepStrictEqual(await hits([11, 17]), r12) //J-lvarr 初始
+        await setRadius(['18', '20', '24'])
+        await drawn(18)
+        assert.deepStrictEqual(await hits([17, 23]), r12) //J-lvarr 執行期
+        await setRadius(['abc', 15, 20])
+        await drawn(10)
+        assert.deepStrictEqual(await hits([9, 15]), r12) //J-lvarr 任一元素無效
+        await setRadius(['12', 15, 20])
+        await drawn(12)
+        assert.deepStrictEqual(await hits([11, 17]), r12) //J-same
+        //真滑鼠移入叢集, 游標改為可點
+        await page.mouse.move(400, 400)
+        await page.mouse.move(400, 250, { steps: 5 })
+        await waitUntilExist(page, '移入叢集之游標', () => window.__d.vm.getMapObject().getCanvas().style.cursor === 'pointer', { timeout: 10000 })
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N7 terrainSource.tileSize 給數字字串或無效值者地形皆生效', async function() {
+        let opt = featOpt({})
+        opt.panelBaseMaps.terrainMap = {
+            terrainSource: { url: 'http://tile.local/dem/{z}/{x}/{y}.png', encoding: 'terrarium', tileSize: '256', maxzoom: 0 },
+            exaggeration: 1.5,
+        }
+        await mount(opt)
+        let applied = (v) => ready(`地形來源之 tileSize 為 ${v}`, (a) => {
+            let map = window.__idle()
+            return !!map && !!map.getSource('terrain-src') && map.getSource('terrain-src').tileSize === a && !!map.getTerrain()
+        }, v)
+        await applied(256) //J-tile 初始
+        assert.deepStrictEqual(await ev(() => window.__d.vm.getMapObject().getTerrain()), { source: 'terrain-src', exaggeration: 1.5 })
+        //相鄰兩次之結果值不同, 每次等到新值即證明該次變更已套用
+        for (let [v, exp] of [[512, 512], ['abc', 256], ['512', 512], [15, 256], ['512', 512], ['256', 256]]) {
+            await ev((v2) => {
+                window.__d.parent.opt.panelBaseMaps.terrainMap.terrainSource.tileSize = v2
+            }, v)
+            await applied(exp) //J-tile 執行期、J-same
+        }
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N8 popupAnchor 給數字字串者彈窗位置同數字', async function() {
+        await mount(featOpt({ pointSets: [{ title: 's', type: 'circle', size: 20, popupAnchor: ['3', '-7'], points: [{ latLng: [0, 0], title: 'p' }] }] }))
+        //點圓點下半部(彈窗在上方, 不遮住點擊處), 回新開彈窗之左上角
+        let popupPos = async (anchor) => {
+            await ready(`popupAnchor ${JSON.stringify(anchor)} 已套用`, (a) => {
+                let map = window.__idle()
+                return !!map && JSON.stringify(window.__d.vm.pointSets[0].popupAnchor) === a && map.queryRenderedFeatures([400, 262], { layers: ['point-0-circle'] }).length > 0
+            }, JSON.stringify(anchor))
+            await ev(() => window.__d.host.querySelectorAll('.maplibregl-popup').forEach((el) => el.setAttribute('data-old', '')))
+            assert.deepStrictEqual(await click(0, 12), ['p'])
+            await waitUntilExist(page, '新開之彈窗', () => !!window.__d.host.querySelector('.maplibregl-popup:not([data-old])'), { timeout: 10000 })
+            return ev(() => {
+                let r = window.__d.host.querySelector('.maplibregl-popup:not([data-old])').getBoundingClientRect()
+                return [r.x, r.y, r.width]
+            })
+        }
+        let setAnchor = (v) => ev((v2) => {
+            window.__d.parent.opt.pointSets[0].popupAnchor = v2
+        }, v)
+        let near = (a, b, label) => assert.ok(Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1, `${label}: ${JSON.stringify([a, b])}`)
+        let str = await popupPos(['3', '-7'])
+        assert.ok(str[2] >= 60, `彈窗已有內容, 寬 ${str[2]}`)
+        await setAnchor([0, 0])
+        let zero = await popupPos([0, 0])
+        await setAnchor([3, -7])
+        let num = await popupPos([3, -7])
+        await setAnchor(['3', '-7'])
+        let str2 = await popupPos(['3', '-7'])
+        near(str, num, '數字字串同數字') //J-anchor
+        near(str, [zero[0] + 3, zero[1] - 7], '由 [0,0] 位移 (3,-7)') //J-anchor
+        near(str2, str, '執行期變更同初始') //J-same
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N9 iconSize、iconAnchor 給數字字串者依其數值命中, 點自給尺寸而沿用集合圖片者依點之尺寸', async function() {
+        let icon = `data:image/png;base64,${PNG.toString('base64')}`
+        let x = 1.5 * 512 * 64 / 360 //層級 6 時經度 1.5 度之像素數
+        await mount(featOpt({
+            pointSets: [{
+                title: 's',
+                type: 'icon',
+                iconSrc: icon,
+                iconSize: ['20', '30'],
+                iconAnchor: ['10', '30'],
+                points: [
+                    { latLng: [0, -1.5], title: 'a' },
+                    { latLng: [0, 1.5], title: 'b', iconSize: ['40', '60'], iconAnchor: ['20', '60'] },
+                ],
+            }],
+        }))
+        //圖片換新後另等一次 idle 事件: 圖標之命中範圍於引擎下一次放置完成才換新, map.loaded() 不含放置是否完成
+        let drawn = async (w) => {
+            await ready(`集合圖片寬 ${w} 已繪出`, (a) => {
+                let map = window.__idle()
+                let img = map ? map.getImage('point-icon-ps-0') : null
+                return !!img && img.data.width === a && map.queryRenderedFeatures({ layers: ['point-0-symbol'] }).length >= 2
+            }, w)
+            await ev(() => new Promise((resolve) => {
+                let map = window.__d.vm.getMapObject()
+                map.once('idle', () => resolve())
+                map.triggerRepaint()
+            }))
+        }
+        //先點空白處關閉前一輪之彈窗, 其後先點不到之處、再點得到之處(彈窗在圖標上方, 會遮住其後之點擊)
+        let probe = async (cx, misses, hits) => {
+            assert.deepStrictEqual(await click(0, 150), [])
+            let r = { misses: [], hits: [] }
+            for (let [dx, dy] of misses) r.misses.push(...await click(cx + dx, dy))
+            for (let [dx, dy] of hits) {
+                r.hits.push(...await click(cx + dx, dy))
+                await click(0, 150)
+            }
+            return r
+        }
+        let small = [[[0, -50], [18, -15], [0, 8]], [[0, -25], [7, -4]]] //圖標佔座標左右各 10、其上 30
+        let large = [[[0, -72], [27, -30], [0, 8]], [[0, -50], [17, -4]]] //圖標佔座標左右各 20、其上 60
+        await drawn(20)
+        assert.deepStrictEqual(await probe(-x, ...small), { misses: [], hits: ['a', 'a'] }) //J-icon 初始
+        assert.deepStrictEqual(await probe(x, ...large), { misses: [], hits: ['b', 'b'] }) //J-icon 點自給尺寸
+        await ev(() => {
+            Object.assign(window.__d.parent.opt.pointSets[0], { iconSize: ['40', 60], iconAnchor: [20, '60'] })
+        })
+        await drawn(40)
+        assert.deepStrictEqual(await probe(-x, ...large), { misses: [], hits: ['a', 'a'] }) //J-icon 執行期
+        await ev(() => {
+            Object.assign(window.__d.parent.opt.pointSets[0], { iconSize: ['20', '30'], iconAnchor: ['10', '30'] })
+        })
+        await drawn(20)
+        assert.deepStrictEqual(await probe(-x, ...small), { misses: [], hits: ['a', 'a'] }) //J-same
+        assert.deepStrictEqual(await probe(x, ...large), { misses: [], hits: ['b', 'b'] }) //J-same
+        assert.deepStrictEqual(errs, [])
+    })
+
+    it('E2E-N10 圖標圖片之回收: 只留現行使用者, 共用者不受另一集合移除影響, 全部移除後為 0', async function() {
+        let icon = `data:image/png;base64,${PNG.toString('base64')}`
+        let sized = (w) => ({ key: 'sized', type: 'icon', iconSrc: icon, iconSize: [20, 20], iconAnchor: [10, 20], points: [{ latLng: [2, 0], title: 's', iconSize: [w, 20] }] })
+        let def = (key, lng) => ({ key, type: 'icon', points: [{ latLng: [0, lng], title: key }] })
+        let a = def('a', -1.5)
+        let b = def('b', 1.5)
+        await mount(featOpt({ pointSets: [sized(30), a, b] }))
+        let set = (sets) => ev((v) => {
+            window.__d.parent.opt.pointSets = v
+        }, sets)
+        //圖片鍵恰為 keys 且圖台靜止
+        let waitKeys = (keys) => ready(`圖標圖片為 ${JSON.stringify(keys)}`, (ks) => {
+            let map = window.__idle()
+            return !!map && JSON.stringify(map.listImages().filter((k) => k.startsWith('point-icon-')).sort()) === JSON.stringify(ks)
+        }, keys)
+        let count = (kid) => ev((k) => {
+            let map = window.__d.vm.getMapObject()
+            return map.getLayer(`point-k-${k}-symbol`) ? map.queryRenderedFeatures({ layers: [`point-k-${k}-symbol`] }).length : 0
+        }, kid)
+        let waitCount = (kid, n) => ready(`集合 ${kid} 繪出 ${n} 點`, ([k, m]) => {
+            let map = window.__idle()
+            return !!map && !!map.getLayer(`point-k-${k}-symbol`) && map.queryRenderedFeatures({ layers: [`point-k-${k}-symbol`] }).length === m
+        }, [kid, n])
+        await waitKeys(['point-icon-default', 'point-icon-psz-30x20-k-sized'])
+        for (let w of [31, 32]) {
+            await set([sized(w), a, b])
+            await waitKeys(['point-icon-default', `point-icon-psz-${w}x20-k-sized`]) //J-free
+            await waitCount('sized', 1)
+        }
+        await set([b])
+        await waitKeys(['point-icon-default']) //J-free
+        await waitCount('b', 1)
+        assert.deepStrictEqual([await count('a'), await count('sized')], [0, 0])
+        let x = await ev(() => window.__d.vm.getMapObject().project([1.5, 0]).x - 400)
+        assert.deepStrictEqual(await click(x, -15), ['b']) //J-free
+        await set([])
+        await waitKeys([]) //J-free
+        assert.deepStrictEqual([errs, warns.filter((s) => /could not be loaded/.test(s))], [[], []])
+    })
+
+    it('E2E-N11 設定內有讀取拋錯之鍵: 圖台、其餘設定與資料照常', async function() {
+        await mount(featOpt({
+            panelLabels: { title: 'T' },
+            panelItems: {},
+            popupResize: { resizable: true },
+            clusterPoints: false,
+            pointSets: [{ title: 's', size: 20, points: [{ latLng: [0, 0], title: 'a' }, { latLng: [0, 1.5], title: 'b' }] }],
+        }), ['panelLabels.title', 'panelItems.position', 'popupResize.width', 'popupPosition', 'pointSets.0.msg', 'pointSets.0.points.1.fillColor'])
+        await ready('兩點已繪出', () => {
+            let map = window.__idle()
+            return !!map && !!map.getLayer('point-0-circle') && map.queryRenderedFeatures({ layers: ['point-0-circle'] }).length === 2
+        })
+        assert.deepStrictEqual(await click(0, 0), ['a']) //J-copy
+        await waitUntilExist(page, '彈窗', () => /a/.test((document.querySelector('.maplibregl-popup') || {}).textContent || ''))
+        await ev(() => {
+            window.__d.parent.opt.center = [0, 1.5]
+        })
+        await ready('中心已改', () => {
+            let map = window.__idle()
+            return !!map && Math.abs(map.getCenter().lng - 1.5) < 1e-6
+        })
+        assert.deepStrictEqual(await click(0, 0), ['b']) //J-copy
         assert.deepStrictEqual(errs, [])
     })
 })

@@ -5,7 +5,6 @@
  *       仍保留於 Vue 元件中，此處僅提取純邏輯計算。
  */
 import get from 'lodash-es/get.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
 import each from 'lodash-es/each.js'
 import size from 'lodash-es/size.js'
 import isarr from 'wsemi/src/isarr.mjs'
@@ -13,6 +12,7 @@ import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import getCentroidMultiPolygon from 'w-gis/src/getCentroidMultiPolygon.mjs'
+import { copyOpt } from './copyOpt.mjs'
 import { optReader, readSetIndex } from './numOpts.mjs'
 
 
@@ -54,15 +54,15 @@ export function calcPanToCenter(map, latLng, opt) {
     let rd = optReader(opt)
     let ratioHorizontal = rd.num('ratioHorizontal', undefined, undefined, 'a number') //非有限數等視為未給(不偏移)
     let ratioVertical = rd.num('ratioVertical', undefined, undefined, 'a number')
-    let funLatLng = get(opt, 'funLatLng')
+    let funLatLng = rd('funLatLng', null, isfun, 'a function')
 
     let bds = map.getBounds()
     let ne = bds.getNorthEast(); let sw = bds.getSouthWest()
     let lngRange = ne.lng - sw.lng; let latRange = ne.lat - sw.lat
-    let lngMin = latLng[1] - lngRange / 2; let lngMax = latLng[1] + lngRange / 2
-    let latMin = latLng[0] - latRange / 2; let latMax = latLng[0] + latRange / 2
+    let latLngNew = copyOpt(latLng)
+    let lngMin = latLngNew[1] - lngRange / 2; let lngMax = latLngNew[1] + lngRange / 2
+    let latMin = latLngNew[0] - latRange / 2; let latMax = latLngNew[0] + latRange / 2
 
-    let latLngNew = cloneDeep(latLng)
     if (ratioVertical !== undefined) {
         let latMinNew = latMin + latRange * ratioVertical; latLngNew[0] = (latMinNew + latMax) / 2
     }
@@ -70,7 +70,7 @@ export function calcPanToCenter(map, latLng, opt) {
         let lngMaxNew = lngMax - lngRange * ratioHorizontal; latLngNew[1] = (lngMin + lngMaxNew) / 2
     }
 
-    if (isfun(funLatLng)) {
+    if (funLatLng !== null) {
         latLngNew = funLatLng(latLng, { bds, lngRange, latRange, lngMin, lngMax, latMin, latMax, ratioHorizontal, ratioVertical, latLngNew })
     }
     return latLngNew

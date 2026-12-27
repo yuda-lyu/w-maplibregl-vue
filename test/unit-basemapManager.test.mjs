@@ -14,7 +14,7 @@
 //   J-diff isBaseMapsPaintOnlyDiff/isBaseMapsStructuralDiff 之函式說明(僅 paint → P1; 僅順序/可見性/paint → 增量; 其餘 → 完整重建)
 import assert from 'assert'
 import { createBaseMapStyleLoader, getBaseMapStyle } from '../src/js/baseMapStyles.mjs'
-import { applyBaseMaps, applyTerrain, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, updateBaseMapPaint } from '../src/js/basemapManager.mjs'
+import { applyBaseMaps, applyTerrain, createBaseMapFinder, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, toggleOverlayVisible, updateBaseMapPaint, updateBaseMapsIncremental } from '../src/js/basemapManager.mjs'
 import defBaseMaps from '../src/js/defBaseMaps.mjs'
 
 
@@ -231,6 +231,141 @@ describe('unit-basemapManager', function() {
         assert.strictEqual(specs.length, 1) //J-url: 不影響其他條目(有效條目照常建立), 無效條目不建 source
         assert.deepStrictEqual(specs[0].tiles, [URL_R]) //J-url: 同上
         assert.strictEqual(msgs.filter((m) => m.includes('url')).length, 3, JSON.stringify(msgs)) //J-url: 各無效條目皆 console.warn
+    })
+
+    it('U78 完整重套時夾有無效條目(非物件、欄位無法轉為文字、讀取拋錯): 略過並各警告一次, 既有與其他底圖照常顯示', function() {
+        let throwing = () => {
+            throw new Error('boom')
+        }
+        for (let [label, bad] of [
+            ['null', null],
+            ['undefined', undefined],
+            ['字串', 'x'],
+            ['url 為無原型物件', { url: Object.create(null), colorShade: '', visible: true }],
+            ['url 讀取拋錯', Object.defineProperty({ colorShade: '' }, 'url', { enumerable: true, get: throwing })],
+            ['layers 為無原型物件', wms({ layers: Object.create(null) })],
+            ['layer 轉文字拋錯', vector({ layer: { toString: throwing } })],
+        ]) {
+            for (let pos of [0, 1, 2]) {
+                let map = genMap()
+                let goods = [raster({ name: 'g0', url: 'https://g0/{z}/{y}/{x}.png' }), raster({ name: 'g1', url: 'https://g1/{z}/{y}/{x}.png' })]
+                applyBaseMaps(map, goods)
+                let before = map.layers.map((l) => l.id)
+                assert.strictEqual(before.length, 2)
+                let list = [...goods]
+                list.splice(pos, 0, bad)
+                let msgs = captureWarn(() => applyBaseMaps(map, list))
+                assert.deepStrictEqual(map.layers.map((l) => l.id), before, `${label} 位置 ${pos}`) //J-url: 不影響其他條目
+                assert.deepStrictEqual(msgs.map((m) => m.startsWith(`[basemapManager] baseMaps[${pos}]`) && m.endsWith('略過')), [true], `${label} ${JSON.stringify(msgs)}`) //J-url: 略過並警告
+                assert.strictEqual(createBaseMapFinder(list)(before[1].replace('layer', 'src')), goods[1])
+            }
+        }
+        let msgs = captureWarn(() => applyBaseMaps(genMap(), [raster({ name: '底圖甲', url: 5 })]))
+        assert.ok(msgs.length === 1 && msgs[0].includes('baseMaps[0](底圖甲) url 無效'), JSON.stringify(msgs))
+    })
+
+    it('U83 加入地圖之圖層規格: raster、wms、vector 與地形陰影之全部欄位; 透明度變更不漸變', function() {
+        let quick = { duration: 0, delay: 0 }
+        for (let [bm, type, more] of [
+            [raster({ opacity: 0.4 }), 'raster', { paint: { 'raster-opacity': 0.4, 'raster-opacity-transition': quick } }],
+            [wms({ visible: false }), 'raster', { paint: { 'raster-opacity': 1, 'raster-opacity-transition': quick } }],
+            [vector(), 'line', { 'source-layer': 'b', 'paint': { 'line-opacity': 0.8, 'line-opacity-transition': quick } }],
+            [vector({ layerType: 'fill', visible: false }), 'fill', { 'source-layer': 'b', 'paint': { 'fill-color': '#aaaaaa', 'fill-opacity': 0.8, 'fill-opacity-transition': quick } }],
+        ]) {
+            let map = genMap()
+            applyBaseMaps(map, [bm])
+            let [source] = Object.keys(map.sources)
+            assert.deepStrictEqual(map.layers, [{ id: source.replace('basemap-src-', 'basemap-layer-'), type, source, layout: { visibility: bm.visible ? 'visible' : 'none' }, ...more }], type)
+        }
+        let map = genMap()
+        let terrains = []
+        map.setTerrain = (v) => terrains.push(v)
+        applyTerrain(map, { terrainSource: { url: '//t/{z}/{x}/{y}.png' }, hillshadeSource: { url: '//h/{z}/{x}/{y}.png' } }, [])
+        assert.deepStrictEqual(terrains.at(-1), { source: 'terrain-src', exaggeration: 1.5 }) //J-tm
+        assert.deepStrictEqual(Object.values(map.sources).map((s) => s.tiles), [['https://t/{z}/{x}/{y}.png'], ['https://h/{z}/{x}/{y}.png']]) //J-tm
+        assert.deepStrictEqual(map.layers, [{ id: 'terrain-hillshade', type: 'hillshade', source: 'terrain-hillshade-src', paint: { 'hillshade-shadow-color': '#473B24', 'hillshade-exaggeration': 0.5 } }]) //J-tm
+    })
+
+    it('U82 清單內有多個無效條目: 只改其他條目之顯隱、名稱或無效條目自身之內容者不重套; 無效與有效互換者重套', function() {
+        let bads = [{ url: 5, colorShade: '' }, { colorShade: '' }, wms({ layers: Symbol('x') }), wms({ layers: Object.create(null) })]
+        let good = raster({ name: 'g', visible: true })
+        let run = (next) => isBaseMapsStructuralDiff([...bads, good], next)
+        assert.deepStrictEqual([
+            run([...bads, { ...good, visible: false }]),
+            run([...bads, { ...good, name: 'h' }]),
+            run([{ url: 6, colorShade: '' }, ...bads.slice(1), good]),
+            run([good, ...bads]),
+        ], [false, false, false, false]) //J-diff: 無圖層可重建者不列入比對
+        assert.deepStrictEqual([
+            run([raster({ url: 'https://n/{z}/{y}/{x}.png' }), ...bads.slice(1), good]),
+            run([...bads, { ...good, url: 5 }]),
+            run([...bads.slice(1), good]),
+        ], [true, true, true]) //J-diff: 其餘 → 完整重建
+    })
+
+    it('U79 visible 限布林 true: 其餘(含真值)建立時與更新時皆為不顯示; 切換疊加層以此判定', function() {
+        for (let mk of [raster, wms, vector]) {
+            for (let [v, exp] of [[true, 'visible'], [false, 'none'], ['false', 'none'], ['true', 'none'], [1, 'none'], [{}, 'none'], [undefined, 'none'], [null, 'none']]) {
+                let map = genMap()
+                map.setLayoutProperty = (id, k, x) => {
+                    map.layers.find((l) => l.id === id).layout[k] = x
+                }
+                map.moveLayer = () => {}
+                let bms = [mk({ visible: v })]
+                applyBaseMaps(map, bms)
+                let vis = () => map.layers[0].layout.visibility
+                assert.strictEqual(vis(), exp, `建立 visible=${JSON.stringify(v)}`) //R21
+                map.layers[0].layout.visibility = 'x'
+                updateBaseMapsIncremental(map, bms, bms, [])
+                assert.strictEqual(vis(), exp, `更新 visible=${JSON.stringify(v)}`) //R21
+                toggleOverlayVisible(map, bms, 0)
+                assert.deepStrictEqual([bms[0].visible, vis()], [v !== true, v === true ? 'none' : 'visible'], `切換 visible=${JSON.stringify(v)}`)
+            }
+        }
+    })
+
+    it('U80 colorFillExtrusion 限有內容之字串: 其餘用圖磚之 colour 屬性', function() {
+        let def = ['coalesce', ['get', 'colour'], '#aaaaaa']
+        for (let [v, exp] of [['red', 'red'], [undefined, def], [null, def], ['', def], [' ', def], [5, def], [{}, def], [['red'], def]]) {
+            let map = genMap()
+            let bms = [vector({ layerType: 'fill-extrusion', colorFillExtrusion: v })]
+            applyBaseMaps(map, bms)
+            assert.deepStrictEqual(map.layers[0].paint['fill-extrusion-color'], exp, JSON.stringify(v)) //R21
+            updateBaseMapPaint(map, bms, 0)
+            assert.deepStrictEqual(map.paints.find((p) => p.prop === 'fill-extrusion-color').val, exp, JSON.stringify(v)) //R21
+        }
+    })
+
+    it('U81 地形與陰影之 url 只認一般物件之自有字串: 類別實例、繼承、讀取拋錯者視為未給', function() {
+        class Src {
+            constructor(url) {
+                this.url = url
+            }
+        }
+        let url = 'https://t/{z}/{x}/{y}.png'
+        let hurl = 'https://h/{z}/{x}/{y}.png'
+        let throwing = Object.defineProperty({}, 'url', {
+            enumerable: true,
+            get() {
+                throw new Error('boom')
+            }
+        })
+        let srcs = (tm) => {
+            let map = genMap()
+            applyTerrain(map, tm, [])
+            return Object.keys(map.sources)
+        }
+        assert.deepStrictEqual(srcs({ terrainSource: { url }, hillshadeSource: { url: hurl } }), ['terrain-src', 'terrain-hillshade-src'])
+        for (let bad of [new Src(hurl), Object.create({ url: hurl }), throwing, { url: 5 }, null, 'x']) {
+            assert.deepStrictEqual(srcs({ terrainSource: bad, hillshadeSource: { url: hurl } }), []) //J-tm、R21
+            assert.deepStrictEqual(srcs({ terrainSource: { url }, hillshadeSource: bad }), ['terrain-src']) //J-tm、R21
+        }
+        assert.deepStrictEqual(srcs(Object.defineProperty({ hillshadeSource: { url: hurl } }, 'terrainSource', {
+            enumerable: true,
+            get() {
+                throw new Error('boom')
+            }
+        })), [])
     })
 
     it('U27 預設底圖 OpenStreetMap 帶 maxzoom 19 且套用至 source', function() {

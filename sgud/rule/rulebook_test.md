@@ -41,7 +41,10 @@
 | worker 載入(`maplibreWorker.mjs`、`toolg/gDistRollupWorkerFuncs.mjs`、file://) | `unit-workerClassic`、`unit-workerBuild`;`e2e-fileprotocol` |
 | e2e 啟動輔助與埠(`test/tools/e2e-setup.mjs`、`e2ePorts.mjs`;R19 見 `rulebook_e2e.md`) | `unit-e2ePortReserve`、`unit-e2eGoto`;並任選一 e2e 檔實跑 |
 | e2e 進場(`e2e-setup.mjs` 之 `gotoApp`、首頁載入條件) | `unit-e2eGoto`;經 `gotoApp` 進場之 11 檔(`e2e-attribution`、`e2e-attributionbar`、`e2e-basemapstyle`、`e2e-basemapzoom`、`e2e-displayorder`、`e2e-hover`、`e2e-numopts`、`e2e-opacity`、`e2e-ready`、`e2e-runtime`、`e2e-zoomrange`) |
-| 數值設定之檢測(`src/js/numOpts.mjs`、各讀取端;R21) | `unit-numOpts`、`unit-componentNums`、`unit-basemapManager`、`unit-previewOpacity`、`unit-zoomRange`;`e2e-numopts`、`e2e-zoomrange`、`e2e-opacity` |
+| 數值設定之檢測(`src/js/numOpts.mjs`、各讀取端;R21) | `unit-numOpts`、`unit-componentNums`、`unit-basemapManager`、`unit-diffpath`、`unit-previewOpacity`、`unit-zoomRange`;`e2e-numopts`(E2E-N1–N11)、`e2e-zoomrange`、`e2e-opacity` |
+| 使用端設定之複製、監看走訪與寫回(`src/js/copyOpt.mjs` 及其各呼叫處;R21 第 7~9 點) | `unit-copyOpt`、`unit-optWatch`、`unit-componentNums`、`unit-noBaseMaps`、`unit-zoomRange`;`e2e-numopts`(N11)、`e2e-diffpath`、`e2e-zoomrange` |
+| 圖標圖片之登錄、回收與更新次序(`src/js/iconImages.mjs`、`layerRenderers.mjs` 之 `releaseIcons`、`pointSeq`;R21) | `unit-pointIcons`、`unit-componentNums`;`e2e-numopts`(N9、N10)、`e2e-hover`、`e2e-displayorder` |
+| 點集合之繪製與彈窗(`renderPointSets`、`getPointAnchor`、`createDirectionalPopup`;R21) | `unit-numOpts`、`unit-componentNums`、`unit-diffpath`;`e2e-numopts`(N5、N8、N9)、`e2e-hover`、`e2e-runtime`、`e2e-displayorder` |
 | e2e 外部 script 本機副本(`test/tools/e2eCdnLocal.mjs`、`test/fixtures/cdn/`、`public/index.html` 之外部 script) | `unit-e2eCdnLocal`;套用之 11 個 e2e 檔(見上〈e2e 外部 script 本機副本〉)或全套 |
 | e2e 啟動點與取得瀏覽器(`test/tools/e2eLaunch.mjs`、`e2eLaunchChild.mjs`、各 e2e 檔第一個 `before` 之 `ensureE2eBrowser`)、`package.json` 之 `w-playwright` 版本、`w-playwright` 升版 | `unit-e2eLaunch`、`api-e2eLaunch`(R20);並任選一 e2e 檔實跑(改共用基礎即全套);改取得之時限或失敗行為另以空夾＋限速鏡像驗收(R20 要求 6) |
 

@@ -1,19 +1,18 @@
 /**
  * popupManager.mjs
- * 方向性 Popup/Tooltip 建立、動態翻轉偵測、Icon 圖片註冊
+ * 方向性 Popup/Tooltip 建立、動態翻轉偵測; Icon 圖片註冊見 iconImages.mjs
  */
-import isarr from 'wsemi/src/isarr.mjs'
 import * as maplibregl from 'maplibre-gl' //maplibre-gl 6.x 起為 ESM-only 且移除 default export, 須以 namespace 方式匯入
-import { readPopupGap } from './numOpts.mjs'
+import { optReader, readAnchor, readPopupGap } from './numOpts.mjs'
+import { registerIconImage } from './iconImages.mjs'
 
 
-//方向 → maplibre Popup anchor/offset 對照(gap 為與錨點間距, anchorOffset 為額外偏移 [dx,dy], 正x=右移/正y=下移)。
+export { registerIconImage }
+
+
+//方向 → maplibre Popup anchor/offset 對照(gap 為與錨點間距, [aoX,aoY] 為額外偏移, 正x=右移/正y=下移)。
 //createDirectionalPopup 與 recheckSinglePopupDir 共用同一份規則, 避免翻轉邏輯雙份漂移
-function buildPosMap(gap, anchorOffset) {
-    let aoX = 0; let aoY = 0
-    if (isarr(anchorOffset) && anchorOffset.length >= 2) {
-        aoX = anchorOffset[0] || 0; aoY = anchorOffset[1] || 0
-    }
+function buildPosMap(gap, [aoX, aoY]) {
     return {
         'top': { anchor: 'bottom', offset: [aoX, -gap + aoY] },
         'bottom': { anchor: 'top', offset: [aoX, gap + aoY] },
@@ -23,13 +22,9 @@ function buildPosMap(gap, anchorOffset) {
 }
 const flipMap = { 'top': 'bottom', 'bottom': 'top', 'left': 'right', 'right': 'left' }
 //指定方向放置尺寸 elW×elH 的彈窗是否超出容器範圍。
-//anchorOffset 會實際位移彈窗(如 icon 點預設 popupAnchor 之 -iconHeight), 溢出判斷須一併計入,
+//[aoX,aoY] 會實際位移彈窗(如 icon 點預設 popupAnchor 之 -iconHeight), 溢出判斷須一併計入,
 //否則靠緣時判定未溢出不翻轉, 實際 DOM 已被位移出容器而遭裁切; 各方向公式與 buildPosMap 的實際擺放一致
-function checkOverflow(dir, proj, cw, ch, elW, elH, gap, anchorOffset) {
-    let aoX = 0; let aoY = 0
-    if (isarr(anchorOffset) && anchorOffset.length >= 2) {
-        aoX = anchorOffset[0] || 0; aoY = anchorOffset[1] || 0
-    }
+function checkOverflow(dir, proj, cw, ch, elW, elH, gap, [aoX, aoY]) {
     if (dir === 'top') return proj.y - gap + aoY - elH < 0
     if (dir === 'bottom') return proj.y + gap + aoY + elH > ch
     if (dir === 'left') return proj.x - gap + aoX - elW < 0
@@ -46,12 +41,13 @@ function checkOverflow(dir, proj, cw, ch, elW, elH, gap, anchorOffset) {
  * @param {String} position - 'top'|'bottom'|'left'|'right'
  * @param {Number} gap - 與錨點的間距（px）
  * @param {Object} extraOpts - 其他 Popup 選項
- * @param {Array} [anchorOffset=[0,0]] - 額外偏移 [dx, dy]（正x=右移，正y=下移）
+ * @param {Array} [anchorOffset=[0,0]] - 額外偏移 [dx, dy]（正x=右移，正y=下移）, 只用前兩個元素, 任一非有效數字者為 [0,0]
  * @returns {maplibregl.Popup|null}
  */
 export function createDirectionalPopup(map, lngLat, content, position, gap, extraOpts, anchorOffset) {
     if (!map) return null
     gap = readPopupGap(gap)
+    anchorOffset = readAnchor(optReader({ anchorOffset }), 'anchorOffset') || [0, 0] //其後一律用轉換後之兩個數字
     let posMap = buildPosMap(gap, anchorOffset)
 
     // 第一階段：以預估尺寸決定初始方向
@@ -98,7 +94,7 @@ export function createDirectionalPopup(map, lngLat, content, position, gap, extr
         chosenDir: chosenPos,
         gap,
         extraOpts,
-        anchorOffset: anchorOffset || null,
+        anchorOffset,
         contentEl: content, // 存「活的 DOM 元素參考」, 翻轉/recheck 時沿用同一元素(非靜態 innerHTML 複製)
     }
     return popup
@@ -148,76 +144,4 @@ export function recheckSinglePopupDir(map, popup) {
     catch (e) {
         return popup
     }
-}
-
-
-/**
- * 將 base64/URL 圖片載入並以指定大小註冊到地圖 sprite atlas
- * @param {Object} map - MapLibre 地圖實例
- * @param {String} key - sprite key
- * @param {String} src - 圖片來源（URL 或 base64）
- * @param {Number} tw - 目標寬度
- * @param {Number} th - 目標高度
- * @returns {Promise}
- */
-const KEY_ICON_FP = '__wmlgvIconFp'
-const KEY_ICON_PENDING = '__wmlgvIconPending'
-const KEY_ICON_LATEST = '__wmlgvIconLatest'
-export function registerIconImage(map, key, src, tw, th) {
-    if (!map) return Promise.resolve()
-    let fps = map[KEY_ICON_FP]
-    if (!fps) {
-        fps = {}; map[KEY_ICON_FP] = fps
-    }
-    let pend = map[KEY_ICON_PENDING]
-    if (!pend) {
-        pend = {}; map[KEY_ICON_PENDING] = pend
-    }
-    let latest = map[KEY_ICON_LATEST]
-    if (!latest) {
-        latest = {}; map[KEY_ICON_LATEST] = latest
-    }
-    //內容指紋 = 長度 + 頭尾片段 + 目標尺寸(避免整串 base64 常駐記憶體):
-    //同 key 同內容直接沿用; 內容變更則載入後 removeImage 再 addImage 正確替換(免呼叫端先清光 icon 的 workaround)
-    let s = String(src || '')
-    let fp = `${s.length}:${s.slice(0, 64)}:${s.slice(-64)}:${tw}x${th}`
-    latest[key] = fp //本次呼叫成為該 key 的最新內容意圖(載入完成時據此棄置較舊之並發載入)
-    if (map.hasImage(key) && fps[key] === fp) return Promise.resolve()
-    //同 key 同內容「載入中」共用同一 Promise: 首次渲染多點同用一張圖(如預設 icon)時
-    //免重複建立 Image/解碼/繪 canvas; 鍵含指紋, 同 key 不同內容(更新場景)仍各自載入
-    let pk = `${key}|${fp}`
-    if (pend[pk]) return pend[pk]
-    let pm = new Promise((resolve) => {
-        let img = new Image()
-        img.crossOrigin = 'anonymous' //跨域圖片須帶 CORS 載入, 否則 canvas 被污染後 getImageData 會 throw
-        img.onload = () => {
-            if (!map || latest[key] !== fp) { //已有更新的內容意圖: 本輪(較舊)載入完成較晚, 棄置不得覆寫新圖
-                resolve(); return
-            }
-            //所有 map 操作皆入 try: 元件卸載後 map.remove() 會清掉 style, 待載回呼再碰 map 必 throw,
-            //不得成為未捕捉例外(且無論如何須 resolve, 使 pending 表可清)
-            try {
-                if (map.hasImage(key) && fps[key] === fp) { //並發同內容載入: 先完成者已註冊
-                    resolve(); return
-                }
-                let c = document.createElement('canvas'); c.width = tw; c.height = th
-                let ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, tw, th)
-                let d = ctx.getImageData(0, 0, tw, th)
-                if (map.hasImage(key)) map.removeImage(key) //同 key 內容變更: 移除舊圖再註冊
-                map.addImage(key, { width: tw, height: th, data: new Uint8Array(d.data.buffer) })
-                fps[key] = fp
-            }
-            catch (e) {
-                console.warn('[popupManager] registerIconImage error:', e) //單顆 icon 失敗不可卡住整組渲染
-            }
-            resolve()
-        }
-        img.onerror = () => resolve()
-        img.src = src
-    })
-    pend[pk] = pm
-    pm.then(() => {
-        delete pend[pk]
-    })
-    return pm
 }

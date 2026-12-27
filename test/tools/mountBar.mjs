@@ -185,6 +185,10 @@ export async function loadBar(nameTmp) {
                 vm.sizeObserver.cb([])
                 await settle()
             },
+            //浮動文字之尺寸改變(折行等)
+            resizeNote() {
+                vm.noteSizer.cb([])
+            },
             //浮動文字之可見比例改變
             async see(ratio, target = vm.$refs.note) {
                 vm.noteObserver.cb([{ target, intersectionRatio: ratio }])

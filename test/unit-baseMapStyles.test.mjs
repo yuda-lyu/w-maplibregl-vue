@@ -1314,10 +1314,10 @@ describe('unit-baseMapStyles', function() {
 
         it('SC11 字型與圖示來源隨可見者: 切回已在地圖上之底圖時改為該份之設定(面板、opt、疊加層三種入口); 與現值相同或未給者不動作', async function() {
             let [a, b, c, o] = [genUrl('ga'), genUrl('gb'), genUrl('gc'), genUrl('go')]
-            let st = (k) => ({ ...genStyle(), glyphs: `https://${k}.example/{fontstack}/{range}.pbf`, sprite: `https://${k}.example/sprite` })
+            let st = (k, n = 2) => ({ ...genStyle(), layers: genStyle().layers.slice(0, n), glyphs: `https://${k}.example/{fontstack}/{range}.pbf`, sprite: `https://${k}.example/sprite` })
             let { vm, opt } = await open({ baseMaps: [bmStyle('A', a), bmStyle('B', b, { visible: false }), bmStyle('C', c, { visible: false }), bmRaster('ra'), bmStyle('O', o, { colorShade: '', visible: false })] })
             let now = () => [/https:..(\w)/.exec(map.glyphs)[1], /https:..(\w)/.exec(map.sprite)[1]].join('')
-            await last().ok(st('a'))
+            await last().ok(st('a', 1)) //只有一層之樣式檔亦同
             assert.equal(now(), 'aa')
             vm.switchBaseMap(1)
             await last().ok(st('b'))

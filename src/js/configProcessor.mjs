@@ -2,39 +2,54 @@
  * configProcessor.mjs
  * 負責將傳入的 opt prop 正規化為各面板配置，全部為純函式（無副作用）
  */
-import each from 'lodash-es/each.js'
-import get from 'lodash-es/get.js'
-import cloneDeep from 'lodash-es/cloneDeep.js'
 import size from 'lodash-es/size.js'
 import isNumber from 'lodash-es/isNumber.js'
 import isEqual from 'lodash-es/isEqual.js'
 import omit from 'lodash-es/omit.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isstr from 'wsemi/src/isstr.mjs'
-import isestr from 'wsemi/src/isestr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
-import { optReader, SPEC_NONNEG, SPEC_POSITIVE, CLUSTER_LEVEL_NUM_MAX, TIMER_MAX } from './numOpts.mjs'
+import { optReader, readText, readLevelNums, readLevelColors, SPEC_NONNEG, SPEC_POSITIVE, CLUSTER_LEVEL_NUM_MAX, TIMER_MAX } from './numOpts.mjs'
+import { copyOpt, listOpt } from './copyOpt.mjs'
 import { ATTRIBUTION_KINDS } from './attributionItems.mjs'
 
 
 const PANEL_SIZE_KEYS = ['width', 'maxWidth', 'height', 'maxHeight']
 
+const PANEL_POSITIONS = ['topleft', 'topright', 'bottomleft', 'bottomright']
+
+const POPUP_POSITIONS = ['top', 'bottom', 'left', 'right']
+
 //底部資訊列之預設文字
 const ATTRIBUTION_TEXT = { title: '圖資來源', close: '關閉', baseMap: '底圖', overlay: '套圖', terrain: '地形', other: '其他' }
 
 
-//取使用端面板設定中 keys 以外之各鍵; 不讀取 keys 所列者(其存取器可能拋錯, 由呼叫端另以讀取器讀)
-function getRest(user, keys) {
-    return isobj(user) ? Object.fromEntries(Object.keys(user).filter((k) => !keys.includes(k)).map((k) => [k, user[k]])) : {}
+//使用端一個面板設定之讀取器: 一次計算只建一個, 供該面板之各鍵共用
+function readPanel(opt, name) {
+    return optReader(optReader(opt).read(name))
 }
 
 
-//合併面板設定: 數值鍵另以讀取器讀(無效或未給者沿用 def 之值, def 無該鍵者結果亦無), 其餘鍵原樣覆蓋 def;
-//不以展開運算子整份合併, 因展開會觸發存取器, 讀取拋錯之數值鍵即使整個面板失敗
-function mergePanel(def, user, numKeys) {
-    let p = { ...def, ...getRest(user, numKeys) }
-    let rd = optReader(user)
+//讀取面板之一鍵, 有效與否依鍵名與 def 之種類而定: position 限四角, 布林限布林, 陣列限陣列, 其餘(文字, 可為空字串)限字串; 無效或未給者用 def
+function readPanelKey(rd, k, def) {
+    if (k === 'position') return rd.enum(k, def, PANEL_POSITIONS)
+    if (isbol(def)) return rd(k, def, isbol, 'a boolean')
+    if (isarr(def)) return rd(k, def, isarr, 'an array')
+    return rd(k, def, isstr, 'a string')
+}
+
+
+//讀取使用端之面板設定(rd 為其讀取器): numKeys 為數值鍵(def 無該鍵者, 無效或未給時結果亦無), def 所列之其他鍵見 readPanelKey, 兩者皆未列者原樣帶入。
+//逐鍵經讀取器, 不以展開運算子整份合併: 展開會觸發存取器, 任一鍵讀取拋錯即使整個面板失敗
+function mergePanel(def, rd, numKeys = []) {
+    let keys = Object.keys(def).filter((k) => !numKeys.includes(k))
+    let others = Object.keys(rd.rest([...keys, ...numKeys]))
+    let p = {
+        ...def,
+        ...Object.fromEntries(others.map((k) => [k, rd.read(k)])),
+        ...Object.fromEntries(keys.map((k) => [k, readPanelKey(rd, k, def[k])])),
+    }
     numKeys.forEach((k) => {
         let v = rd.num(k, null, SPEC_NONNEG, 'a non-negative number') //無效或未給者不覆蓋, 沿用 p 內展開自 def 之值
         if (v !== null) p[k] = v
@@ -43,43 +58,38 @@ function mergePanel(def, user, numKeys) {
 }
 
 
-//讀取 def 所列之各文字鍵(顏色、標題等): 須為有內容之字串, 未給、讀取拋錯與其餘(null、數字、空白字串等)一律用 def 之值
+//讀取 def 所列之各文字鍵(顏色、標題等): 須為有內容之字串, 其餘一律用 def 之值
 function readTexts(rd, def) {
-    return Object.fromEntries(Object.keys(def).map((k) => [k, rd(k, def[k], (v) => isestr(v) && v.trim() !== '', 'a non-empty string')]))
+    return Object.fromEntries(Object.keys(def).map((k) => [k, readText(rd, k, def[k])]))
 }
 
 
-/** 面板尺寸樣式輔助（純函式）: p 之 width、maxWidth、height、maxHeight 須大於等於 0(單位 px), 無效者不寫樣式 */
-export function buildPanelStyle(p) {
-    let s = {}
-    let rd = optReader(p)
-    PANEL_SIZE_KEYS.forEach((k) => {
-        let v = rd.num(k, null, SPEC_NONNEG, 'a non-negative number')
-        if (v !== null) s[k] = `${v}px`
-    })
-    return s
+//面板尺寸樣式(單位 px): p 為 mergePanel 之結果, 其自有之 width、maxWidth、height、maxHeight 即為有效數字
+function buildPanelStyle(p) {
+    return Object.fromEntries(Object.keys(p).filter((k) => PANEL_SIZE_KEYS.includes(k)).map((k) => [k, `${p[k]}px`]))
 }
 
 
 /**
  * 取得使用端所給之底圖清單, 全套件只由此取得(R22): 只認 panelBaseMaps 之自有鍵 baseMaps 且為陣列者, 其內非物件之元素略過
- * @param {Object} opt - Vue component 的 opt prop
+ * @param {Function} rd - panelBaseMaps 之讀取器
  * @returns {Array|null} 使用端之各條目(原物件, 非副本); 未給或非陣列者為 null
  */
-function getOptBaseMaps(opt) {
-    let p = get(opt, 'panelBaseMaps', null)
-    let baseMaps = isobj(p) && Object.keys(p).includes('baseMaps') ? p.baseMaps : null
-    return isarr(baseMaps) ? baseMaps.filter(isobj) : null
+function getOptBaseMaps(rd) {
+    let baseMaps = listOpt(rd.read('baseMaps'))
+    return baseMaps === null ? null : baseMaps.filter(isobj)
 }
 
 
-//底圖清單之正規化(回傳副本): colorShade 未給時補文件預設 ''(疊加層), 使面板分類(radio/checkbox)、switchBaseMap 與渲染端 isestr 判斷一致
+//底圖清單之正規化(回傳副本, 類別實例之欄位視為未給): colorShade 未給時補文件預設 ''(疊加層), 使面板分類(radio/checkbox)、switchBaseMap 與渲染端 isestr 判斷一致;
+//visible 限布林, 給了其他值者為不顯示(面板之勾選與地圖一致)
 function normBaseMaps(baseMaps) {
-    let r = cloneDeep(baseMaps)
-    each(r, (bm) => {
+    return baseMaps.map((v) => {
+        let bm = copyOpt(optReader(v).rest([]))
         if (!isstr(bm.colorShade)) bm.colorShade = ''
+        if (bm.visible && !isbol(bm.visible)) bm.visible = false
+        return bm
     })
-    return r
 }
 
 
@@ -91,7 +101,7 @@ function normBaseMaps(baseMaps) {
  * @returns {Boolean}
  */
 export function isOptBaseMapsChanged(opt, optBaseMaps, baseMapsDataTemp) {
-    let now = getOptBaseMaps(opt)
+    let now = getOptBaseMaps(readPanel(opt, 'panelBaseMaps'))
     if (now === null || optBaseMaps === null) return now !== optBaseMaps
     return now.some((bm, k) => bm !== optBaseMaps[k]) || !isEqual(normBaseMaps(now), baseMapsDataTemp)
 }
@@ -109,14 +119,13 @@ export function isOptBaseMapsChanged(opt, optBaseMaps, baseMapsDataTemp) {
  * @returns {{ panelBaseMaps, optBaseMaps, terrainMap, baseMapsChanged, terrainChanged, terrainExaggerationOnly }} optBaseMaps 為 panelBaseMaps.baseMaps 所由來之使用端各條目(索引一致), 供寫回; 使用端未給清單者為 null
  */
 export function computePanelBaseMaps(opt, currentBaseMaps, currentTerrainMapTemp, currentBaseMapsDataTemp, defBaseMapsData, defTerrainMapData) {
-    let def = { show: true, position: 'topleft', baseMaps: null, stopWheel: false }
-    let p = mergePanel(def, get(opt, 'panelBaseMaps', null), PANEL_SIZE_KEYS)
-    let optBaseMaps = getOptBaseMaps(opt)
-    p = cloneDeep({ ...p, baseMaps: null }); p.style = buildPanelStyle(p)
+    let def = { show: true, position: 'topleft', stopWheel: false }
+    let rd = readPanel(opt, 'panelBaseMaps')
+    let optBaseMaps = getOptBaseMaps(rd)
+    let p = copyOpt({ ...mergePanel(def, rd, PANEL_SIZE_KEYS), baseMaps: null }); p.style = buildPanelStyle(p)
     p.baseMaps = normBaseMaps(optBaseMaps || (isarr(currentBaseMapsDataTemp) ? currentBaseMaps : defBaseMapsData).filter(isobj))
 
-    let tm = get(p, 'terrainMap', null)
-    if (!isobj(tm)) tm = cloneDeep(defTerrainMapData)
+    let tm = isobj(p.terrainMap) ? p.terrainMap : copyOpt(defTerrainMapData)
     let terrainChanged = !isEqual(currentTerrainMapTemp, tm)
     //僅 exaggeration 變更(其餘欄位完全相同): 呼叫端可同來源就地更新倍率, 不整組重套(不重抓 DEM); 首次(無上次快照)或其餘欄位有變者為 false
     let terrainExaggerationOnly = terrainChanged && isobj(currentTerrainMapTemp) && isEqual(omit(currentTerrainMapTemp, 'exaggeration'), omit(tm, 'exaggeration'))
@@ -143,21 +152,21 @@ export function computePanelCompassRose(opt, uiResData) {
         iconSrcLight: uiResData.iconCompassRoseLight,
         iconSrcDark: uiResData.iconCompassRoseDark,
     }
-    return cloneDeep(mergePanel(def, get(opt, 'panelCompassRose', null), ['size']))
+    return copyOpt(mergePanel(def, readPanel(opt, 'panelCompassRose'), ['size']))
 }
 
 
 /** 計算 3D 指北針面板配置 */
 export function computePanelCompass3d(opt) {
     let def = { show: true, position: 'topright', size: 44 }
-    return cloneDeep(mergePanel(def, get(opt, 'panelCompass3d', null), ['size']))
+    return copyOpt(mergePanel(def, readPanel(opt, 'panelCompass3d'), ['size']))
 }
 
 
 /** 計算地圖資訊面板配置 */
 export function computePanelLabels(opt) {
     let def = { show: true, title: '', useItems: ['lng', 'lat', 'zoom'], lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', position: 'topright' }
-    let p = cloneDeep(mergePanel(def, get(opt, 'panelLabels', null), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
+    let p = copyOpt(mergePanel(def, readPanel(opt, 'panelLabels'), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
     return p
 }
 
@@ -165,7 +174,7 @@ export function computePanelLabels(opt) {
 /** 計算圖層顯隱面板配置 */
 export function computePanelItems(opt) {
     let def = { show: true, position: 'topleft', stopWheel: false }
-    let p = cloneDeep(mergePanel(def, get(opt, 'panelItems', null), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
+    let p = copyOpt(mergePanel(def, readPanel(opt, 'panelItems'), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
     return p
 }
 
@@ -180,16 +189,15 @@ export function computePanelZoom(opt) {
         iconColorHover: '#000',
         lineColor: '#ccc',
     }
-    let p = get(opt, 'panelZoom', null)
-    return cloneDeep({ ...def, ...getRest(p, Object.keys(defColors)), ...readTexts(optReader(p), defColors) })
+    let rd = readPanel(opt, 'panelZoom')
+    return copyOpt({ ...mergePanel(def, rd), ...readTexts(rd, defColors) })
 }
 
 
 /** 計算比例尺面板配置 */
 export function computePanelScale(opt) {
     let def = { show: true, position: 'bottomright' }
-    let p = get(opt, 'panelScale', null); if (!isobj(p)) p = {}
-    return cloneDeep({ ...def, ...p })
+    return copyOpt(mergePanel(def, readPanel(opt, 'panelScale')))
 }
 
 
@@ -199,11 +207,11 @@ export function computePanelScale(opt) {
  * @returns {{ type, inlineKinds, showMs, height, maxWidth, maxHeight, backgroundColor, lineColor, textColor, textColorSecondary, iconColorActive, text }}
  */
 export function computePanelAttribution(opt) {
-    let rd = optReader(optReader(opt).read('panelAttribution'))
+    let rd = readPanel(opt, 'panelAttribution')
     //種類全數無效者視為未給; 明給空陣列者為全不直接列出
-    let kinds = rd.read('inlineKinds')
-    let inlineKinds = isarr(kinds) ? ATTRIBUTION_KINDS.filter((k) => kinds.includes(k)) : []
-    if (inlineKinds.length === 0 && !(isarr(kinds) && kinds.length === 0)) inlineKinds = [...ATTRIBUTION_KINDS]
+    let kinds = listOpt(rd.read('inlineKinds')) || ATTRIBUTION_KINDS
+    let inlineKinds = ATTRIBUTION_KINDS.filter((k) => kinds.includes(k))
+    if (inlineKinds.length === 0 && kinds.length > 0) inlineKinds = [...ATTRIBUTION_KINDS]
     return {
         type: rd.enum('type', 'strip', ['strip', 'bar']),
         inlineKinds,
@@ -226,7 +234,7 @@ export function computePanelAttribution(opt) {
 /** 計算圖例面板配置 */
 export function computePanelLegends(opt) {
     let def = { show: true, position: 'bottomright', maxWidth: 300, stopWheel: false }
-    let p = cloneDeep(mergePanel(def, get(opt, 'panelLegends', null), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
+    let p = copyOpt(mergePanel(def, readPanel(opt, 'panelLegends'), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
     return p
 }
 
@@ -238,9 +246,8 @@ export function computePanelLegends(opt) {
  *             levelFillColors, levelLineColors, levelLineWidths, levelTextSizes, levelTextColors, key }}
  */
 export function computeClusterOpts(opt) {
-    let cpEnabled = get(opt, 'clusterPoints', null)
-    if (!isbol(cpEnabled)) cpEnabled = false
     let rd = optReader(opt)
+    let cpEnabled = rd('clusterPoints', false, isbol, 'a boolean')
     let cpRadius = rd.num('clusterPointsRadius', 50, SPEC_POSITIVE, 'a number greater than 0')
     let cpMaxZoom = rd.num('clusterPointsMaxZoom', 14, { min: 0, max: LIM_ZOOM }, 'a number from 0 to 24')
     let cpLevelNum = rd.int('clusterPointsLevelNum', 3, { min: 1, max: CLUSTER_LEVEL_NUM_MAX }, `an integer from 1 to ${CLUSTER_LEVEL_NUM_MAX}`)
@@ -250,20 +257,15 @@ export function computeClusterOpts(opt) {
         while (r.length < n) r.push(fnNext(r[r.length - 1]))
         return r
     }
-    let cpLevelValues = get(opt, 'clusterPointsLevelValues', null)
-    if (!isarr(cpLevelValues) || cpLevelValues.length !== cpLevelNum - 1) cpLevelValues = padArr([10, 100], cpLevelNum - 1, (last) => last * 10)
-    let cpLevelRadius = get(opt, 'clusterPointsLevelRadius', null)
-    if (!isarr(cpLevelRadius) || cpLevelRadius.length !== cpLevelNum) cpLevelRadius = padArr([10, 15, 20], cpLevelNum, (last) => last + 5)
-    let cpLevelFillColors = get(opt, 'clusterPointsLevelFillColors', null)
-    if (!isarr(cpLevelFillColors) || cpLevelFillColors.length !== cpLevelNum) cpLevelFillColors = padArr(['rgba(140, 40, 25, 0.75)', 'rgba(255, 125, 50, 0.75)', 'rgba(255, 50, 100, 0.75)'], cpLevelNum, (last) => last)
-    let cpLevelLineColors = get(opt, 'clusterPointsLevelLineColors', null)
-    if (!isarr(cpLevelLineColors) || cpLevelLineColors.length !== cpLevelNum) cpLevelLineColors = padArr(['#fff', '#fff', '#fff'], cpLevelNum, (last) => last)
-    let cpLevelLineWidths = get(opt, 'clusterPointsLevelLineWidths', null)
-    if (!isarr(cpLevelLineWidths) || cpLevelLineWidths.length !== cpLevelNum) cpLevelLineWidths = padArr([2, 2, 2], cpLevelNum, (last) => last)
-    let cpLevelTextSizes = get(opt, 'clusterPointsLevelTextSizes', null)
-    if (!isarr(cpLevelTextSizes) || cpLevelTextSizes.length !== cpLevelNum) cpLevelTextSizes = padArr([12, 12, 12], cpLevelNum, (last) => last)
-    let cpLevelTextColors = get(opt, 'clusterPointsLevelTextColors', null)
-    if (!isarr(cpLevelTextColors) || cpLevelTextColors.length !== cpLevelNum) cpLevelTextColors = padArr(['#fff', '#fff', '#fff'], cpLevelNum, (last) => last)
+    //各級陣列: 長度不符或任一元素無效者整個用預設
+    let same = (last) => last
+    let cpLevelValues = readLevelNums(rd, 'clusterPointsLevelValues', cpLevelNum - 1, true) || padArr([10, 100], cpLevelNum - 1, (last) => last * 10)
+    let cpLevelRadius = readLevelNums(rd, 'clusterPointsLevelRadius', cpLevelNum) || padArr([10, 15, 20], cpLevelNum, (last) => last + 5)
+    let cpLevelLineWidths = readLevelNums(rd, 'clusterPointsLevelLineWidths', cpLevelNum) || padArr([2, 2, 2], cpLevelNum, same)
+    let cpLevelTextSizes = readLevelNums(rd, 'clusterPointsLevelTextSizes', cpLevelNum) || padArr([12, 12, 12], cpLevelNum, same)
+    let cpLevelFillColors = readLevelColors(rd, 'clusterPointsLevelFillColors', cpLevelNum) || padArr(['rgba(140, 40, 25, 0.75)', 'rgba(255, 125, 50, 0.75)', 'rgba(255, 50, 100, 0.75)'], cpLevelNum, same)
+    let cpLevelLineColors = readLevelColors(rd, 'clusterPointsLevelLineColors', cpLevelNum) || padArr(['#fff', '#fff', '#fff'], cpLevelNum, same)
+    let cpLevelTextColors = readLevelColors(rd, 'clusterPointsLevelTextColors', cpLevelNum) || padArr(['#fff', '#fff', '#fff'], cpLevelNum, same)
 
     let key = JSON.stringify({
         cpEnabled,
@@ -338,37 +340,33 @@ function isValidCenter(c) {
  * @param {Object} opt
  * @param {Number} currentZoom
  * @param {Array} currentCenter
- * @returns {{ zoom, minZoom, maxZoom, ignoredMin, center, panelBackgroundColor, displayPopupOnlyone, displayOrderByType, popupPosition, tooltipPosition, projection }}
+ * @returns {{ zoom, minZoom, maxZoom, ignoredMin, center, panelBackgroundColor, displayOrderByType, popupPosition, tooltipPosition, projection }}
  */
 export function computeBasicOpt(opt, currentZoom, currentCenter) {
-    let pbc = get(opt, 'panelBackgroundColor', null)
-    if (!isstr(pbc)) pbc = 'rgba(255,255,255,0.95)'
-
+    let rd = optReader(opt)
     let zr = computeZoomRange(opt)
 
     //zoom 不在此夾值: 層級範圍只由地圖之 minZoom/maxZoom 把關(地圖實際可達層級另受投影影響, 如 globe 之下限隨緯度而略低於 minZoom,
     //元件側另夾一次必與地圖實際值不一致而拉回); 超出範圍之值交 map.setZoom/jumpTo, 由 changeOpt 以地圖實際值回寫;
     //非有限數、'0x10' 等非有效數字視為未給(預設 6)
-    let zoom = optReader(opt).num('zoom', 6, undefined, 'a number')
+    let zoom = rd.num('zoom', 6, undefined, 'a number')
 
-    let center = get(opt, 'center', null)
-    if (!isValidCenter(center)) center = [23.5, 121.1]
-    center = cloneDeep(center)
+    let center = [23.5, 121.1]
+    rd('center', center, (v) => {
+        let c = copyOpt(v) //檢測之值即使用之值
+        if (!isValidCenter(c)) return false
+        center = c
+        return true
+    }, 'an array of 2 finite numbers with latitude from -90 to 90')
 
-    let displayPopupOnlyone = get(opt, 'displayPopupOnlyone', null)
-    if (!isbol(displayPopupOnlyone)) displayPopupOnlyone = true
-
-    let displayOrderByType = get(opt, 'displayOrderByType', null)
-    if (!isbol(displayOrderByType)) displayOrderByType = true
-
-    let pp = get(opt, 'popupPosition', null)
-    let popupPosition = (isestr(pp) && ['top', 'bottom', 'left', 'right'].includes(pp)) ? pp : null
-
-    let tp = get(opt, 'tooltipPosition', null)
-    let tooltipPosition = (isestr(tp) && ['top', 'bottom', 'left', 'right'].includes(tp)) ? tp : null
-
-    let projection = get(opt, 'projection', null)
-    if (!isstr(projection) || !['globe', 'mercator'].includes(projection)) projection = ''
-
-    return { zoom, minZoom: zr.minZoom, maxZoom: zr.maxZoom, ignoredMin: zr.ignoredMin, center, panelBackgroundColor: pbc, displayPopupOnlyone, displayOrderByType, popupPosition, tooltipPosition, projection }
+    return {
+        zoom,
+        ...zr,
+        center,
+        panelBackgroundColor: rd('panelBackgroundColor', 'rgba(255,255,255,0.95)', isstr, 'a string'),
+        displayOrderByType: rd('displayOrderByType', true, isbol, 'a boolean'),
+        popupPosition: rd.enum('popupPosition', 'top', POPUP_POSITIONS),
+        tooltipPosition: rd.enum('tooltipPosition', 'left', POPUP_POSITIONS),
+        projection: rd.enum('projection', '', ['globe', 'mercator']),
+    }
 }

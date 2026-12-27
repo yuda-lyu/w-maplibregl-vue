@@ -23,6 +23,8 @@
                 :scale="panelScale.show ? scaleBar : null"
                 :getRoot="getRootEl"
                 :panelsOrder="panelsOrder"
+                ref="attribBar"
+                @note-size="onAttribNoteSize"
                 v-if="useBar"
             ></CmpAttributionBar>
 
@@ -400,7 +402,6 @@ import each from 'lodash-es/each.js'
 import omit from 'lodash-es/omit.js'
 import get from 'lodash-es/get.js'
 import set from 'lodash-es/set.js'
-import isNumber from 'lodash-es/isNumber.js'
 import isEqual from 'lodash-es/isEqual.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import isfun from 'wsemi/src/isfun.mjs'
@@ -411,6 +412,7 @@ import isbol from 'wsemi/src/isbol.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import dig from 'wsemi/src/dig.mjs'
 import debounce from 'wsemi/src/debounce.mjs'
+import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import defBaseMaps from '../js/defBaseMaps.mjs'
 import defTerrainMap from '../js/defTerrainMap.mjs'
@@ -426,7 +428,8 @@ import { clearTrackedByPrefix, buildItemsList, countVisible } from '../js/layerV
 import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage } from '../js/popupManager.mjs'
 import { renderPointSets as renderPointSetsImpl, renderPolylineSets as renderPolylineSetsImpl, renderPolygonSets as renderPolygonSetsImpl, renderGeojsonSets as renderGeojsonSetsImpl, renderImageSets as renderImageSetsImpl, renderContourSets as renderContourSetsImpl } from '../js/layerRenderers.mjs'
 import { getMapObject as _getMapObject, calcPanToCenter, findPointById, resolveFeatureById } from '../js/publicApi.mjs'
-import { optReader, readPopupSizes, readSetNums, readPointLineWidth, readImageSetNums, readContourNums } from '../js/numOpts.mjs'
+import { copyOpt, touchOpt, readOptItem, writeOpt } from '../js/copyOpt.mjs'
+import { optReader, readText, readPopupSizes, readSetBase, getSetFields, readSetNums, readPointSet, readPointType, readPointNum, readPointCircle, readPointDraw, keepPointDraws, getPointAnchor, readImageSetNums, readContourNums, readGradient } from '../js/numOpts.mjs'
 import CmpPopupResizable from './CmpPopupResizable.vue'
 import CmpAttributionBar from './CmpAttributionBar.vue'
 
@@ -457,7 +460,7 @@ const defPanelsOrder = ['panelBaseMaps', 'panelLabels', 'panelScale', 'panelComp
  * 僅可用於「套件內外皆唯讀」之座標欄位:
  *   - 組物件本身不可凍結: syncSetsVisible / toggleItemVisible / modifyItemsVisible 會回寫 visible
  *   - contourSets 不可凍結: renderContourSets 會回寫 cs.legend
- * 座標欄位來源為 processSetsChange 內 cloneDeep 之私有副本, 凍結不影響呼叫端原資料。
+ * 座標欄位來源為 processSetsChange 內 copyOpt 之私有副本, 凍結不影響呼叫端原資料。
  */
 function freezeCoordField(v) {
     if (isarr(v)) {
@@ -471,6 +474,31 @@ function freezeCoordField(v) {
     }
     return v //數值/字串/函數等原生值不處理
 }
+
+//讀取全域 click 函數(opt.xxxSetsClick), 非函數者為 null
+function readClick(opt, key) {
+    return optReader(opt)(key, null, isfun, 'a function')
+}
+
+
+//集合之穩定識別碼 kid: 使用者給 key(字串, 需於陣列內唯一)則陣列位移時組身分不變(可走逐組差異跳過); 未給則為索引字串
+function getKid(set, k) {
+    let key = optReader(set).read('key')
+    return isestr(key) ? `k-${key}` : String(k)
+}
+
+
+//圓點之半徑(恆為有限數)、顏色與線寬寫入點 p(元件內部之副本), 供插槽、回呼與彈窗取用。
+//圖標之繪製不用此四值: 圖標點有給其一者才判定, 其餘直接取集合之值 vSet
+function fillPoint(p, draw, st, vSet) {
+    let v = draw
+    if (draw.type !== 'circle') {
+        let isGiven = (k) => p[k] !== undefined && p[k] !== null
+        v = isGiven('size') || isGiven('fillColor') || isGiven('lineColor') || isGiven('lineWidth') ? readPointCircle(optReader(p), st) : vSet
+    }
+    p.radius = v.radius; p.fillColor = v.fillColor; p.lineColor = v.lineColor; p.lineWidth = v.lineWidth
+}
+
 
 //移除元件之地圖; 引擎移除時只中止其欄位現有之圖示檔下載, 連續切換後欄位已清空, 故先行中止
 function removeMap(vo) {
@@ -499,19 +527,18 @@ function removeMap(vo) {
  * 公開方法 setOverlayOpacity(idx, val)：以索引定位疊加層、寫入 val 並套用；val 須為 0~1 之有效數字(數字或數字字串)，無效或超界不改動任何資料；回傳 true 表已寫入、false 表未寫入。
  *
  * 數值欄位之判定：以下各數值選項以有效數字(數字或數字字串)判定，NaN、±Infinity、'0x10'、'12abc'、空字串、布林、null、陣列與物件等無效值及超出各鍵範圍者一律視為未給而取預設(註明夾限者除外；影像四至為必要值，無效即略過該影像)；
- * 設定物件(各 *Sets 元素與各面板設定)只讀自有屬性且須為一般物件(物件字面值或 JSON 解析結果)，類別實例之欄位視為未給。
+ * 設定物件(各 *Sets 元素與各面板設定)只讀自有屬性且須為一般物件(物件字面值或 JSON 解析結果)，類別實例之欄位視為未給(*Sets元素之圖形資料與自訂欄位仍保留)，讀取時拋錯之欄位亦視為未給。
  *
  * @vue-prop {Object} opt 輸入資料設定物件
  * @vue-prop {Array} [opt.center=[23.5, 121.1]] 輸入地圖顯示中點陣列，陣列為WGS84[緯度,經度]，兩值皆須為有限數(數字字串視為非法)且緯度在±90內，否則視為未給(用預設)，預設[23.5, 121.1]
  * @vue-prop {Number} [opt.zoom=6] 輸入地圖顯示層級數字，可給數字或數字字串，非有效數字(含NaN、±Infinity、'0x10')視為未給(用預設6)，範圍由opt.minZoom與opt.maxZoom決定(元件不另夾值)，超出範圍者由地圖拉入範圍，使用者縮放、縮放按鈕或API縮放後會把地圖實際層級寫回本欄位(地球投影下實際下限隨緯度略低於minZoom，墨卡托投影下受容器高度限制而略高於minZoom，皆以實際層級為準；地球投影下僅改center時地圖亦會依緯度差調整層級並寫回本欄位)，欲於執行期變更或接收寫回須於opt預先宣告此鍵，預設6
  * @vue-prop {Number} [opt.minZoom=0] 輸入地圖可縮小至之最小顯示層級數字，使用者縮放、縮放按鈕、opt.zoom與API皆受此限制，可給數字或數字字串，夾在0~24，非數值或非有限數視為未給，大於maxZoom時忽略minZoom並console.warn，可於執行期變更(須於opt預先宣告此鍵)，預設0
  * @vue-prop {Number} [opt.maxZoom=22] 輸入地圖可放大至之最大顯示層級數字，給法同minZoom(夾在0~24)，可於執行期變更(須於opt預先宣告此鍵)，預設22；此為地圖顯示層級上限，與圖磚層級不同(256px圖磚於地圖層級z約請求z+1級)，各底圖服務之層級上限請以baseMaps[i].maxzoom設定(超過時改以該級圖磚放大顯示)，勿以本欄位遷就單一圖資；欲還原舊版上限18可給18
- * @vue-prop {String} [opt.panelBackgroundColor='rgba(255,255,255,0.95)'] 輸入各顯示資訊區背景顏色字串，預設'rgba(255,255,255,0.95)'
- * @vue-prop {String} [opt.projection=''] 輸入地圖投影方式字串，''代表自動(顯示層級≤8用球面globe、以上用平面mercator)，可選'globe'、'mercator'，預設''
- * @vue-prop {Boolean} [opt.displayPopupOnlyone=true] 輸入是否同時只顯示一個popup布林值，開啟時點擊新圖徵會關閉其他已開的popup，預設true
- * @vue-prop {Boolean} [opt.displayOrderByType=true] 輸入是否依圖徵型別面積序堆疊布林值，開啟時圖層由上而下為點>線>面>等值線>影像，且點擊命中最上層型別(小面積優先)，預設true
- * @vue-prop {String} [opt.popupPosition='top'] 輸入popup預設彈出方向字串，可選'top'、'bottom'、'left'、'right'，靠近地圖邊緣時會自動翻轉，預設'top'
- * @vue-prop {String} [opt.tooltipPosition='left'] 輸入tooltip預設彈出方向字串，可選'top'、'bottom'、'left'、'right'，預設'left'
+ * @vue-prop {String} [opt.panelBackgroundColor='rgba(255,255,255,0.95)'] 輸入各顯示資訊區背景顏色字串，非字串視為未給，預設'rgba(255,255,255,0.95)'
+ * @vue-prop {String} [opt.projection=''] 輸入地圖投影方式字串，''代表自動(顯示層級≤8用球面globe、以上用平面mercator)，可選'globe'、'mercator'，其餘值視為''，預設''
+ * @vue-prop {Boolean} [opt.displayOrderByType=true] 輸入是否依圖徵型別面積序堆疊布林值，開啟時圖層由上而下為點>線>面>等值線>影像，且點擊命中最上層型別(小面積優先)，非布林視為未給，預設true
+ * @vue-prop {String} [opt.popupPosition='top'] 輸入popup預設彈出方向字串，可選'top'、'bottom'、'left'、'right'，其餘值視為未給，靠近地圖邊緣時會自動翻轉，預設'top'
+ * @vue-prop {String} [opt.tooltipPosition='left'] 輸入tooltip預設彈出方向字串，可選'top'、'bottom'、'left'、'right'，其餘值視為未給，預設'left'
  * @vue-prop {Array} [opt.panelsOrder=詳見程式碼] 輸入各角落內面板的堆疊順序陣列，預設值詳見程式碼的defPanelsOrder
  * @vue-prop {Object} [opt.popupResize={}] 輸入popup可拖曳調整大小的設定物件，預設{}
  * @vue-prop {Boolean} [opt.popupResize.resizable=false] 輸入是否開啟popup四邊/四角拖曳調整大小布林值，false時為純穿透、行為與未啟用一致，預設false
@@ -520,26 +547,26 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.popupResize.minHeight=200] 輸入popup可調整的最小高度數字，單位px，預設200，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.popupResize.width=400] 輸入popup初始寬度數字，單位px，預設400，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.popupResize.height=300] 輸入popup初始高度數字，單位px，預設300，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {Boolean} [opt.clusterPoints=false] 輸入是否啟用點叢集布林值，預設false
+ * @vue-prop {Boolean} [opt.clusterPoints=false] 輸入是否啟用點叢集布林值，非布林視為未給，預設false
  * @vue-prop {Number} [opt.clusterPointsRadius=50] 輸入點叢集半徑數字，單位px，預設50，須大於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.clusterPointsMaxZoom=14] 輸入點叢集套用的最大顯示層級數字，預設14，須為0~24之有效數字(數字或數字字串)，超出範圍與無效視為未給
  * @vue-prop {Number} [opt.clusterPointsLevelNum=3] 輸入點叢集分級數量整數，須為1~16之整數(數字或數字字串)，0、負數、小數、超過16與無效值視為未給(上限理由：預設門檻逐級乘10，16級時最末門檻10^15仍為可精確表示之整數，且超過約9~12級即難以目視分辨)，預設3
- * @vue-prop {Array} [opt.clusterPointsLevelValues=[10,100]] 輸入點叢集各級的點數門檻陣列，長度需為分級數量-1，預設[10,100]
- * @vue-prop {Array} [opt.clusterPointsLevelRadius=[10,15,20]] 輸入點叢集各級的圓半徑陣列，單位px，長度需為分級數量，預設[10,15,20]
- * @vue-prop {Array} [opt.clusterPointsLevelFillColors=詳見程式碼] 輸入點叢集各級的填充顏色陣列，長度需為分級數量，預設值詳見程式碼
- * @vue-prop {Array} [opt.clusterPointsLevelLineColors=['#fff','#fff','#fff']] 輸入點叢集各級的框線顏色陣列，預設['#fff','#fff','#fff']
- * @vue-prop {Array} [opt.clusterPointsLevelLineWidths=[2,2,2]] 輸入點叢集各級的框線寬度陣列，單位px，預設[2,2,2]
- * @vue-prop {Array} [opt.clusterPointsLevelTextSizes=[12,12,12]] 輸入點叢集各級的計數文字大小陣列，單位px，預設[12,12,12]
- * @vue-prop {Array} [opt.clusterPointsLevelTextColors=['#fff','#fff','#fff']] 輸入點叢集各級的計數文字顏色陣列，預設['#fff','#fff','#fff']
- * @vue-prop {Boolean} [opt.panelBaseMaps.show=true] 輸入是否顯示底圖選擇區布林值，預設true
+ * @vue-prop {Array} [opt.clusterPointsLevelValues=[10,100]] 輸入點叢集各級的點數門檻陣列，長度須為分級數量-1，各元素須為有效數字(數字或數字字串)且嚴格遞增，長度不符、任一元素無效或未嚴格遞增時整個陣列用預設，預設[10,100]，分級數量大於3時其後逐級乘10
+ * @vue-prop {Array} [opt.clusterPointsLevelRadius=[10,15,20]] 輸入點叢集各級的圓半徑陣列，單位px，長度須為分級數量，各元素須為大於等於0之有效數字(數字或數字字串)，長度不符或任一元素無效時整個陣列用預設，預設[10,15,20]，分級數量大於3時其後逐級加5
+ * @vue-prop {Array} [opt.clusterPointsLevelFillColors=詳見程式碼] 輸入點叢集各級的填充顏色陣列，長度須為分級數量，各元素須為非空白之字串，長度不符或任一元素無效時整個陣列用預設；不檢測顏色是否可解析，無法解析者由MapLibre拒絕，叢集不顯示，預設值詳見程式碼，分級數量大於3時其後沿用末值
+ * @vue-prop {Array} [opt.clusterPointsLevelLineColors=['#fff','#fff','#fff']] 輸入點叢集各級的框線顏色陣列，長度須為分級數量，各元素須為非空白之字串，長度不符或任一元素無效時整個陣列用預設；不檢測顏色是否可解析，無法解析者由MapLibre拒絕，叢集不顯示，預設['#fff','#fff','#fff']，分級數量大於3時其後沿用末值
+ * @vue-prop {Array} [opt.clusterPointsLevelLineWidths=[2,2,2]] 輸入點叢集各級的框線寬度陣列，單位px，長度須為分級數量，各元素須為大於等於0之有效數字(數字或數字字串)，長度不符或任一元素無效時整個陣列用預設，預設[2,2,2]，分級數量大於3時其後沿用末值
+ * @vue-prop {Array} [opt.clusterPointsLevelTextSizes=[12,12,12]] 輸入點叢集各級的計數文字大小陣列，單位px，長度須為分級數量，各元素須為大於等於0之有效數字(數字或數字字串)，長度不符或任一元素無效時整個陣列用預設，預設[12,12,12]，分級數量大於3時其後沿用末值
+ * @vue-prop {Array} [opt.clusterPointsLevelTextColors=['#fff','#fff','#fff']] 輸入點叢集各級的計數文字顏色陣列，長度須為分級數量，各元素須為非空白之字串，長度不符或任一元素無效時整個陣列用預設；不檢測顏色是否可解析，無法解析者由MapLibre拒絕，叢集不顯示，預設['#fff','#fff','#fff']，分級數量大於3時其後沿用末值
+ * @vue-prop {Boolean} [opt.panelBaseMaps.show=true] 輸入是否顯示底圖選擇區布林值，非布林視為未給，預設true
  * @vue-prop {Array} [opt.panelBaseMaps.baseMaps=詳見程式碼] 輸入底圖選擇清單陣列，各元素為底圖設定物件(欄位見下)，預設值詳見程式碼的defBaseMaps(免金鑰之公開服務，預設顯示OpenFreeMap(淺灰)；需權杖之服務由使用端自行申請並給網址)。給陣列即照用：空陣列為無底圖，只有地圖底色，不顯示底圖面板，不請求任何底圖資源，執行期可給空陣列移除底圖，再給非空陣列恢復；未給或非陣列視為未給，首次用預設清單，其後沿用現行清單(現行為空清單者維持無底圖)；非物件之元素略過，面板與公開方法之索引以略過後之清單為準；面板操作與公開方法皆以執行當下之清單為準，同一輪內先改清單再呼叫者亦然。空陣列不影響地形，完全不對外連線須另給terrainMap為{}
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].name=詳見程式碼] 輸入第i個底圖的名稱字串，供面板清單顯示
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].url=詳見程式碼] 輸入第i個底圖的連結字串，依type而異：raster為圖磚網址樣板，支援{s}(子網域a/b/c)、{z}/{x}/{y}、//(自動補https)，maplibre原生之{quadkey}、{bbox-epsg-3857}等佔位符原樣支援；wms為服務端點(自動附加GetMap參數)；vector為TileJSON網址(支援//自動補https，不支援圖磚樣板與{s})；style為MapLibre style JSON網址。url非有效字串之條目會被略過(console.warn)且不影響其他條目
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].type=raster] 輸入第i個底圖的來源類型字串，省略代表raster圖磚，可為'wms'、'vector'、'style'(url指向完整MapLibre style JSON，於該底圖首次顯示時才下載，整組sources/layers注入現有地圖，glyphs/sprite為全圖台單例，由最後變為可見者決定；下載失敗、單次下載滿30秒未完成或內容無法套用時console.warn一則，並於3、10、30秒後各自動重新下載一次，其後再次點選該底圖或變更底圖清單之結構〔增刪條目或改網址等欄位〕時重新下載)，預設raster
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].colorShade=''] 輸入第i個底圖的色調字串，非空(如'light'/'dark')代表底圖(radio單選)，空字串''代表疊加層(checkbox多選並有透明度滑桿)，預設''
- * @vue-prop {Boolean} [opt.panelBaseMaps.baseMaps[i].visible=false] 輸入是否顯示第i個底圖布林值，預設false
+ * @vue-prop {Boolean} [opt.panelBaseMaps.baseMaps[i].visible=false] 輸入是否顯示第i個底圖布林值，非布林者視為未給，預設false
  * @vue-prop {Number} [opt.panelBaseMaps.baseMaps[i].opacity=1] 輸入第i個底圖的透明度數字(0~1)，可給數字或數字字串，超出範圍夾限、非有效數字(含NaN、±Infinity、'0x10')視為未給，raster與wms預設1、vector預設0.8(疊加層面板滑桿與實繪一致)，type為'style'時不支援(各層自帶opacity，面板亦不顯示滑桿)
- * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layerType='fill'] 輸入第i個底圖(type為vector時)的圖層類型字串，可選'fill'、'line'、'fill-extrusion'，預設'fill'
+ * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layerType='fill'] 輸入第i個底圖(type為vector時)的圖層類型字串，可選'fill'、'line'、'fill-extrusion'，其餘值視為未給，預設'fill'
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layer=''] 輸入第i個底圖(type為vector時)的source-layer名稱字串，預設''
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layers=''] 輸入第i個底圖(type為wms時)的LAYERS參數字串，預設''
  * @vue-prop {Number} [opt.panelBaseMaps.baseMaps[i].maxzoom=null] 輸入第i個底圖(type為raster、wms、vector時)的圖磚來源最大層級整數，即服務實際提供圖磚之最深「圖磚層級」(非地圖顯示層級：256px圖磚於地圖層級z時約請求z+1級)，超過時改以該級圖磚放大顯示，避免請求不存在之層級致圖層空白並報錯，圖台可放大至opt.maxZoom(預設22，此時請求之圖磚層級可達23)，故服務層級未達該值之圖磚服務須給本欄位，可給數字或數字字串，小數無條件捨去，負數、非有限數或非數值視為未給，不給則沿用maplibre預設(raster與wms為22，vector依其TileJSON)，vector僅宜往內限縮TileJSON之範圍(大於TileJSON者會請求不存在之層級)，type為'style'時不適用(由style JSON自帶)，預設null
@@ -554,51 +581,51 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].logo.href=''] 輸入標誌連結字串，只收http或https之絕對網址(以//開頭者自動補https)，未給或無效者標誌不帶連結，預設''
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].logo.title=''] 輸入標誌提示文字字串，預設''
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].colorFillExtrusion=null] 輸入第i個底圖(layerType為fill-extrusion時)的統一建物顏色字串，不傳則回退用資料colour屬性，預設null
- * @vue-prop {String} [opt.panelBaseMaps.position='topleft'] 輸入底圖選擇區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，預設'topleft'
+ * @vue-prop {String} [opt.panelBaseMaps.position='topleft'] 輸入底圖選擇區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topleft'
  * @vue-prop {Number} [opt.panelBaseMaps.width=null] 輸入底圖選擇區寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelBaseMaps.maxWidth=null] 輸入底圖選擇區最大寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelBaseMaps.height=null] 輸入底圖選擇區高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelBaseMaps.maxHeight=null] 輸入底圖選擇區最大高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {Boolean} [opt.panelBaseMaps.stopWheel=false] 輸入底圖選擇區當過高出現垂直捲軸時，是否可接收捲軸布林值，預設false
+ * @vue-prop {Boolean} [opt.panelBaseMaps.stopWheel=false] 輸入底圖選擇區當過高出現垂直捲軸時，是否可接收捲軸布林值，非布林視為未給，預設false
  * @vue-prop {Object} [opt.panelBaseMaps.terrainMap=詳見程式碼] 輸入3D地形設定物件，不給則使用程式碼的defTerrainMap(遠端DEM)，給物件即整組取代預設(未給之欄位不繼承預設，例如只給exaggeration則無地形)，給{}則不套用地形，預設值詳見程式碼的defTerrainMap
  * @vue-prop {String} [opt.panelBaseMaps.terrainMap.terrainSource.url] 輸入地形DEM圖磚網址樣板字串，支援{z}/{x}/{y}、//(自動補https)，未給則不套用地形(陰影亦不套用)
- * @vue-prop {String} [opt.panelBaseMaps.terrainMap.terrainSource.encoding='terrarium'] 輸入地形DEM編碼字串，可選'terrarium'、'mapbox'，預設'terrarium'
- * @vue-prop {Number} [opt.panelBaseMaps.terrainMap.terrainSource.tileSize=256] 輸入地形DEM圖磚尺寸數字，單位px，預設256
+ * @vue-prop {String} [opt.panelBaseMaps.terrainMap.terrainSource.encoding='terrarium'] 輸入地形DEM編碼字串，可選'terrarium'、'mapbox'，其餘值視為未給，預設'terrarium'
+ * @vue-prop {Number} [opt.panelBaseMaps.terrainMap.terrainSource.tileSize=256] 輸入地形DEM圖磚尺寸數字，單位px，須為大於等於16之有效數字(數字或數字字串)，16為MapLibre之下限，無效視為未給，預設256
  * @vue-prop {Number} [opt.panelBaseMaps.terrainMap.terrainSource.maxzoom=null] 輸入地形DEM圖磚來源最大層級整數，給法同baseMaps[i].maxzoom，預設null(defTerrainMap給13)
  * @vue-prop {String} [opt.panelBaseMaps.terrainMap.terrainSource.attribution=null] 輸入地形DEM的來源標示字串，給法同baseMaps[i].attribution，地形啟用時列於地圖右下角，預設null(defTerrainMap給其來源連結)
  * @vue-prop {Number} [opt.panelBaseMaps.terrainMap.exaggeration=1.5] 輸入地形高度誇張倍率數字，預設1.5，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Object} [opt.panelBaseMaps.terrainMap.hillshadeSource=null] 輸入陰影DEM來源設定物件，欄位同terrainSource(url、encoding、tileSize、maxzoom、attribution)，須同時給有效之terrainSource才生效，url與terrainSource.url相同時共用地形來源(encoding、tileSize、maxzoom、attribution以terrainSource為準)，不給則不顯示陰影，預設null
  * @vue-prop {Number} [opt.panelBaseMaps.terrainMap.hillshadeExaggeration=0.5] 輸入陰影強度數字，預設0.5，須為0~1之有效數字(數字或數字字串)，超出範圍與無效視為未給
- * @vue-prop {Boolean} [opt.panelLabels.show=true] 輸入是否顯示地圖資訊區布林值，預設true
- * @vue-prop {String} [opt.panelLabels.position='topright'] 輸入地圖資訊區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，預設'topright'
- * @vue-prop {String} [opt.panelLabels.title=''] 輸入地圖資訊區內標題字串，預設''
- * @vue-prop {String} [opt.panelLabels.lng='Longitude'] 輸入地圖資訊區內標注經度字串，預設'Longitude'
- * @vue-prop {String} [opt.panelLabels.lat='Latitude'] 輸入地圖資訊區內標注緯度字串，預設'Latitude'
- * @vue-prop {String} [opt.panelLabels.zoom='Zoom'] 輸入地圖資訊區內標注顯示層級字串，預設'Zoom'
- * @vue-prop {Array} [opt.panelLabels.useItems=['lng','lat','zoom']] 輸入地圖資訊區內呈現項目陣列，各元素給字串，'lng'代表經度，'lat'代表緯度，'zoom'代表顯示層級，預設['lng','lat','zoom']
+ * @vue-prop {Boolean} [opt.panelLabels.show=true] 輸入是否顯示地圖資訊區布林值，非布林視為未給，預設true
+ * @vue-prop {String} [opt.panelLabels.position='topright'] 輸入地圖資訊區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topright'
+ * @vue-prop {String} [opt.panelLabels.title=''] 輸入地圖資訊區內標題字串，非字串視為未給，預設''
+ * @vue-prop {String} [opt.panelLabels.lng='Longitude'] 輸入地圖資訊區內標注經度字串，非字串視為未給，預設'Longitude'
+ * @vue-prop {String} [opt.panelLabels.lat='Latitude'] 輸入地圖資訊區內標注緯度字串，非字串視為未給，預設'Latitude'
+ * @vue-prop {String} [opt.panelLabels.zoom='Zoom'] 輸入地圖資訊區內標注顯示層級字串，非字串視為未給，預設'Zoom'
+ * @vue-prop {Array} [opt.panelLabels.useItems=['lng','lat','zoom']] 輸入地圖資訊區內呈現項目陣列，各元素給字串，'lng'代表經度，'lat'代表緯度，'zoom'代表顯示層級，非陣列視為未給，預設['lng','lat','zoom']
  * @vue-prop {Number} [opt.panelLabels.width=null] 輸入地圖資訊區寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLabels.maxWidth=null] 輸入地圖資訊區最大寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLabels.height=null] 輸入地圖資訊區高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLabels.maxHeight=null] 輸入地圖資訊區最大高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {Boolean} [opt.panelCompassRose.show=false] 輸入是否顯示玫瑰羅盤區布林值，預設false
- * @vue-prop {String} [opt.panelCompassRose.position='topright'] 輸入玫瑰羅盤區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，預設'topright'
+ * @vue-prop {Boolean} [opt.panelCompassRose.show=false] 輸入是否顯示玫瑰羅盤區布林值，非布林視為未給，預設false
+ * @vue-prop {String} [opt.panelCompassRose.position='topright'] 輸入玫瑰羅盤區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topright'
  * @vue-prop {Number} [opt.panelCompassRose.size=120] 輸入玫瑰羅盤區尺寸(長寬)數字，單位px，預設120，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {Boolean} [opt.panelCompassRose.withPanel=false] 輸入是否顯示玫瑰羅盤區底部面板布林值，預設false
- * @vue-prop {String} [opt.panelCompassRose.iconSrcLight=詳見程式碼] 輸入淺色系玫瑰羅盤圖標來源字串，可使用base64格式或網址，預設值詳見程式碼
- * @vue-prop {String} [opt.panelCompassRose.iconSrcDark=詳見程式碼] 輸入深色系玫瑰羅盤圖標來源字串，可使用base64格式或網址，預設值詳見程式碼
- * @vue-prop {String} [opt.panelCompassRose.iconSrc=null] 輸入玫瑰羅盤圖標來源字串，若有則直接使用；若為null則withPanel為true時用iconSrcDark，否則自動依底圖colorShade決定(空或'light'用iconSrcDark，'dark'用iconSrcLight)，預設null
- * @vue-prop {Boolean} [opt.panelCompass3d.show=true] 輸入是否顯示3D指北針區布林值(可點擊重設正北/俯仰)，預設true
- * @vue-prop {String} [opt.panelCompass3d.position='topright'] 輸入3D指北針區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，預設'topright'
+ * @vue-prop {Boolean} [opt.panelCompassRose.withPanel=false] 輸入是否顯示玫瑰羅盤區底部面板布林值，非布林視為未給，預設false
+ * @vue-prop {String} [opt.panelCompassRose.iconSrcLight=詳見程式碼] 輸入淺色系玫瑰羅盤圖標來源字串，可使用base64格式或網址，非字串視為未給，預設值詳見程式碼
+ * @vue-prop {String} [opt.panelCompassRose.iconSrcDark=詳見程式碼] 輸入深色系玫瑰羅盤圖標來源字串，可使用base64格式或網址，非字串視為未給，預設值詳見程式碼
+ * @vue-prop {String} [opt.panelCompassRose.iconSrc=null] 輸入玫瑰羅盤圖標來源字串，若有則直接使用；若為null則withPanel為true時用iconSrcDark，否則自動依底圖colorShade決定(空或'light'用iconSrcDark，'dark'用iconSrcLight)，非字串視為未給，預設null
+ * @vue-prop {Boolean} [opt.panelCompass3d.show=true] 輸入是否顯示3D指北針區布林值(可點擊重設正北/俯仰)，非布林視為未給，預設true
+ * @vue-prop {String} [opt.panelCompass3d.position='topright'] 輸入3D指北針區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topright'
  * @vue-prop {Number} [opt.panelCompass3d.size=44] 輸入3D指北針尺寸數字，單位px，預設44，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {Boolean} [opt.panelZoom.show=true] 輸入是否顯示縮放按鈕區布林值，預設true
- * @vue-prop {String} [opt.panelZoom.position='bottomleft'] 輸入縮放按鈕區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，預設'bottomleft'
+ * @vue-prop {Boolean} [opt.panelZoom.show=true] 輸入是否顯示縮放按鈕區布林值，非布林視為未給，預設true
+ * @vue-prop {String} [opt.panelZoom.position='bottomleft'] 輸入縮放按鈕區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'bottomleft'
  * @vue-prop {String} [opt.panelZoom.backgroundColor='rgba(255,255,255,0.95)'] 輸入縮放按鈕背景顏色字串，預設'rgba(255,255,255,0.95)'，本區各顏色非字串或為空白字串者用預設
  * @vue-prop {String} [opt.panelZoom.backgroundColorHover='rgba(230,230,230,1)'] 輸入滑鼠移入時縮放按鈕背景顏色字串，預設'rgba(230,230,230,1)'
  * @vue-prop {String} [opt.panelZoom.iconColor='#000'] 輸入縮放按鈕符號顏色字串，預設'#000'
  * @vue-prop {String} [opt.panelZoom.iconColorHover='#000'] 輸入滑鼠移入時縮放按鈕符號顏色字串，預設'#000'
  * @vue-prop {String} [opt.panelZoom.lineColor='#ccc'] 輸入兩縮放按鈕間之分隔線顏色字串，預設'#ccc'
- * @vue-prop {Boolean} [opt.panelScale.show=true] 輸入是否顯示比例尺區布林值，預設true
- * @vue-prop {String} [opt.panelScale.position='bottomright'] 輸入比例尺區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，opt.panelAttribution.type為'bar'時比例尺固定於底部資訊列之左側，本欄位無作用，預設'bottomright'
+ * @vue-prop {Boolean} [opt.panelScale.show=true] 輸入是否顯示比例尺區布林值，非布林視為未給，預設true
+ * @vue-prop {String} [opt.panelScale.position='bottomright'] 輸入比例尺區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，opt.panelAttribution.type為'bar'時比例尺固定於底部資訊列之左側，本欄位無作用，預設'bottomright'
  * @vue-prop {String} [opt.panelAttribution.type='strip'] 輸入來源標示的顯示方式字串，可選'strip'(右下角之來源標示行，全部常駐，比例尺為獨立面板)、'bar'(圖台底部之資訊列，由左而右為比例尺、底圖服務之標誌、來源文字與圖資來源鈕，點該鈕開啟逐層列出來源之面板)，圖層未隱藏者即列出(含目前縮放層級下不繪製者，與底圖面板之勾選一致)，沒有任何來源標示時不出現圖資來源鈕，預設'strip'
  * @vue-prop {Array} [opt.panelAttribution.inlineKinds=['baseMap','overlay','terrain','other']] 輸入來源文字直接列於資訊列的種類陣列，可選'baseMap'(底圖)、'overlay'(疊加層)、'terrain'(地形)、'other'(使用端自行加入之來源)，未列入者只列於圖資來源面板，給空陣列則皆只列於面板，無任何有效種類者用預設；放得下即列於列內，放不下時浮於列上，經showMs或使用者操作地圖後收起，以下panelAttribution各鍵皆只於type為'bar'時有作用
  * @vue-prop {Number} [opt.panelAttribution.showMs=5000] 輸入來源文字放不下時浮於資訊列上的時間數字，單位ms，自文字真正顯示於畫面起算(圖台隱藏或捲出畫面者不計)，須為大於0且不大於2147483647之有效數字(數字或數字字串)，無效視為未給，低於5000者可能不符OpenStreetMap基金會之來源標示指引，預設5000
@@ -611,15 +638,15 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.panelAttribution.textColorSecondary='rgba(255,255,255,0.55)'] 輸入圖資來源面板內圖層名稱與捲軸顏色字串，預設'rgba(255,255,255,0.55)'
  * @vue-prop {String} [opt.panelAttribution.iconColorActive='#ff5c93'] 輸入圖資來源面板開啟時該鈕顏色字串，預設'#ff5c93'
  * @vue-prop {Object} [opt.panelAttribution.text={title:'圖資來源',close:'關閉',baseMap:'底圖',overlay:'套圖',terrain:'地形',other:'其他'}] 輸入圖資來源面板的文字物件，只給部分鍵者其餘用預設
- * @vue-prop {Boolean} [opt.panelItems.show=true] 輸入圖層顯隱切換區是否顯示布林值，預設true
- * @vue-prop {String} [opt.panelItems.position='topleft'] 輸入圖層顯隱切換區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，預設'topleft'
+ * @vue-prop {Boolean} [opt.panelItems.show=true] 輸入圖層顯隱切換區是否顯示布林值，非布林視為未給，預設true
+ * @vue-prop {String} [opt.panelItems.position='topleft'] 輸入圖層顯隱切換區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topleft'
  * @vue-prop {Number} [opt.panelItems.width=null] 輸入圖層顯隱切換區寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelItems.maxWidth=null] 輸入圖層顯隱切換區最大寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelItems.height=null] 輸入圖層顯隱切換區高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelItems.maxHeight=null] 輸入圖層顯隱切換區最大高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {Boolean} [opt.panelItems.stopWheel=false] 輸入圖層顯隱切換區當過高出現垂直捲軸時，是否可接收捲軸布林值，預設false
- * @vue-prop {Boolean} [opt.panelLegends.show=true] 輸入是否顯示圖例區布林值(僅有可見等值線時呈現)，預設true
- * @vue-prop {String} [opt.panelLegends.position='bottomright'] 輸入圖例區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，預設'bottomright'
+ * @vue-prop {Boolean} [opt.panelItems.stopWheel=false] 輸入圖層顯隱切換區當過高出現垂直捲軸時，是否可接收捲軸布林值，非布林視為未給，預設false
+ * @vue-prop {Boolean} [opt.panelLegends.show=true] 輸入是否顯示圖例區布林值(僅有可見等值線時呈現)，非布林視為未給，預設true
+ * @vue-prop {String} [opt.panelLegends.position='bottomright'] 輸入圖例區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'bottomright'
  * @vue-prop {Number} [opt.panelLegends.width=null] 輸入圖例區寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLegends.maxWidth=300] 輸入圖例區最大寬度數字，單位px，預設300，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLegends.height=null] 輸入圖例區高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
@@ -630,30 +657,30 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.pointSets[i].key=null] 輸入第i個點集合的穩定識別鍵字串，需於陣列內唯一；提供後陣列插入或重排時該組身分不變(未變更組可增量跳過不重建)，未給則以陣列索引識別，預設null
  * @vue-prop {Number} [opt.pointSets[i].order=null] 輸入第i個點集合的排序用數字，預設null，有效數字(數字或數字字串，可為負值與小數)，無效視為未給
  * @vue-prop {Boolean} [opt.pointSets[i].visible=true] 輸入是否顯示第i個點集合布林值，預設true
- * @vue-prop {String} [opt.pointSets[i].type='circle'] 輸入第i個點集合的預設呈現類型字串，可選'circle'(圓)、'icon'(圖標)，預設'circle'
- * @vue-prop {String} [opt.pointSets[i].lineColor='rgba(255,255,255,1)'] 輸入第i個點集合(circle)的框線顏色字串，預設'rgba(255,255,255,1)'
+ * @vue-prop {String} [opt.pointSets[i].type='circle'] 輸入第i個點集合的預設呈現類型字串，可選'circle'(圓)、'icon'(圖標)，其餘值視為未給，預設'circle'
+ * @vue-prop {String} [opt.pointSets[i].lineColor='rgba(255,255,255,1)'] 輸入第i個點集合(circle)的框線顏色字串，非字串與空白字串視為未給；不檢測顏色是否可解析，無法解析者MapLibre以黑色繪製，預設'rgba(255,255,255,1)'
  * @vue-prop {Number} [opt.pointSets[i].lineWidth=1] 輸入第i個點集合(circle)的框線寬度數字，預設1，須大於等於0之有效數字(數字或數字字串)，無效視為未給
- * @vue-prop {String} [opt.pointSets[i].fillColor='rgba(0,150,255,0.65)'] 輸入第i個點集合(circle)的填充顏色字串，預設'rgba(0,150,255,0.65)'
- * @vue-prop {Number} [opt.pointSets[i].size=10] 輸入第i個點集合(circle)的圓半徑數字，預設10
- * @vue-prop {String} [opt.pointSets[i].iconSrc=詳見程式碼] 輸入第i個點集合(icon)的圖標來源字串，可使用base64格式或網址，預設為內建點圖標，詳見程式碼
- * @vue-prop {Array} [opt.pointSets[i].iconSize=[24,40]] 輸入第i個點集合(icon)的圖標尺寸陣列[寬,高]，單位px，預設[24,40]
- * @vue-prop {Array} [opt.pointSets[i].iconAnchor=[iconSize[0]/2,iconSize[1]]] 輸入第i個點集合(icon)的圖標定位位置陣列，由圖標左上角起算，往左為+x、往上為+y，單位px，預設[iconSize[0]/2,iconSize[1]]
- * @vue-prop {Array} [opt.pointSets[i].popupAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示popup時的指向偏移陣列[x,y]，由實際定位點起算，往右為+x、往下為+y，單位px，未給時自動依半徑或iconSize計算
- * @vue-prop {Array} [opt.pointSets[i].tooltipAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示tooltip時的指向偏移陣列[x,y]，未給時自動依半徑或iconSize計算
+ * @vue-prop {String} [opt.pointSets[i].fillColor='rgba(0,150,255,0.65)'] 輸入第i個點集合(circle)的填充顏色字串，非字串與空白字串視為未給；不檢測顏色是否可解析，無法解析者MapLibre以黑色繪製，預設'rgba(0,150,255,0.65)'
+ * @vue-prop {Number} [opt.pointSets[i].size=10] 輸入第i個點集合(circle)的圓半徑數字，預設10，須大於等於0之有效數字(數字或數字字串)，無效視為未給
+ * @vue-prop {String} [opt.pointSets[i].iconSrc=詳見程式碼] 輸入第i個點集合(icon)的圖標來源字串，可使用base64格式或網址，須與iconAnchor一併給予才生效，非字串與空白字串視為未給，未給時顯示內建點圖標，詳見程式碼
+ * @vue-prop {Array} [opt.pointSets[i].iconSize=[25,41]] 輸入第i個點集合(icon)的圖標尺寸陣列[寬,高]，單位px，須恰為2個大於0之有效數字(數字或數字字串)，以四捨五入後之整數(至少1)登錄圖片，任一元素無效時整個陣列視為未給，預設[25,41]；顯示內建點圖標時不使用，其尺寸固定為[24,40]
+ * @vue-prop {Array} [opt.pointSets[i].iconAnchor=null] 輸入第i個點集合(icon)的圖標定位位置陣列[x,y]，為圖標上對齊座標點之位置，由圖標左上角起算，往右為+x、往下為+y，單位px，須恰為2個有效數字(數字或數字字串)，可為負值與0，任一元素無效時整個陣列視為未給；未給時顯示內建點圖標(尖端對齊座標點)而不使用iconSrc，要使用iconSrc須一併給予，如底部中央為[iconSize[0]/2,iconSize[1]]，預設null
+ * @vue-prop {Array} [opt.pointSets[i].popupAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示popup時的指向偏移陣列[x,y]，由實際定位點起算，往右為+x、往下為+y，單位px，取前2個元素，須皆為有效數字(數字或數字字串)，可為負值與0，任一無效時整個陣列視為未給，未給時自動依半徑或iconSize計算
+ * @vue-prop {Array} [opt.pointSets[i].tooltipAnchor=[0,-iconSize[1]/1.0]] 輸入第i個點集合顯示tooltip時的指向偏移陣列[x,y]，給法同popupAnchor，未給時圓點為[0,0]、圖標依iconSize計算
  * @vue-prop {Array} [opt.pointSets[i].points=[]] 輸入第i個點集合的各點數據陣列，各元素為物件或緯經度陣列(即[{p1},...]或[[lat,lng],...])，預設[]。點可帶自訂欄位(含巢狀物件)，由插槽point-popup、point-tooltip與opt.pointSetsClick以point取得；point為元件內部之副本且整體唯讀(含巢狀欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料，下次點擊或移入即得新值
  * @vue-prop {Array} [opt.pointSets[i].points[j].latLng=[]] 輸入第i個點集合第j個點的緯經度座標陣列[lat,lng]，預設[]
  * @vue-prop {String} [opt.pointSets[i].points[j].title=''] 輸入第i個點集合第j個點的標題字串，預設''
  * @vue-prop {String} [opt.pointSets[i].points[j].msg=''] 輸入第i個點集合第j個點的說明字串，預設''
- * @vue-prop {String} [opt.pointSets[i].points[j].type=繼承pointSet] 輸入第i個點集合第j個點的呈現類型字串，可選'circle'、'icon'，未給則繼承所屬點集合
- * @vue-prop {String} [opt.pointSets[i].points[j].lineColor=繼承pointSet] 輸入第i個點集合第j個點的框線顏色字串，未給則繼承所屬點集合
+ * @vue-prop {String} [opt.pointSets[i].points[j].type=繼承pointSet] 輸入第i個點集合第j個點的呈現類型字串，可選'circle'、'icon'，未給與其餘值則繼承所屬點集合
+ * @vue-prop {String} [opt.pointSets[i].points[j].lineColor=繼承pointSet] 輸入第i個點集合第j個點的框線顏色字串，未給、非字串與空白字串則繼承所屬點集合
  * @vue-prop {Number} [opt.pointSets[i].points[j].lineWidth=繼承pointSet] 輸入第i個點集合第j個點的框線寬度數字，未給則繼承所屬點集合，須大於0之有效數字(數字或數字字串)才覆蓋，0與無效值皆繼承
- * @vue-prop {String} [opt.pointSets[i].points[j].fillColor=繼承pointSet] 輸入第i個點集合第j個點的填充顏色字串，未給則繼承所屬點集合
- * @vue-prop {Number} [opt.pointSets[i].points[j].size=繼承pointSet] 輸入第i個點集合第j個點的圓半徑數字，未給則繼承所屬點集合
- * @vue-prop {String} [opt.pointSets[i].points[j].iconSrc=繼承pointSet] 輸入第i個點集合第j個點的圖標來源字串，未給則繼承所屬點集合
- * @vue-prop {Array} [opt.pointSets[i].points[j].iconSize=繼承pointSet] 輸入第i個點集合第j個點的圖標尺寸陣列[寬,高]，未給則繼承所屬點集合
- * @vue-prop {Array} [opt.pointSets[i].points[j].iconAnchor=繼承pointSet] 輸入第i個點集合第j個點的圖標定位位置陣列，未給則繼承所屬點集合
- * @vue-prop {Array} [opt.pointSets[i].points[j].popupAnchor=null] 輸入第i個點集合第j個點顯示popup時的指向偏移陣列[x,y]，預設null
- * @vue-prop {Array} [opt.pointSets[i].points[j].tooltipAnchor=null] 輸入第i個點集合第j個點顯示tooltip時的指向偏移陣列[x,y]，預設null
+ * @vue-prop {String} [opt.pointSets[i].points[j].fillColor=繼承pointSet] 輸入第i個點集合第j個點的填充顏色字串，未給、非字串與空白字串則繼承所屬點集合
+ * @vue-prop {Number} [opt.pointSets[i].points[j].size=繼承pointSet] 輸入第i個點集合第j個點的圓半徑數字，未給則繼承所屬點集合，須大於0之有效數字(數字或數字字串)才覆蓋，0與無效值皆繼承
+ * @vue-prop {String} [opt.pointSets[i].points[j].iconSrc=繼承pointSet] 輸入第i個點集合第j個點的圖標來源字串，未給、非字串與空白字串則繼承所屬點集合
+ * @vue-prop {Array} [opt.pointSets[i].points[j].iconSize=繼承pointSet] 輸入第i個點集合第j個點的圖標尺寸陣列[寬,高]，給法同點集合之iconSize，未給或無效則整個陣列繼承所屬點集合
+ * @vue-prop {Array} [opt.pointSets[i].points[j].iconAnchor=繼承pointSet] 輸入第i個點集合第j個點的圖標定位位置陣列，給法同點集合之iconAnchor，未給或無效則整個陣列繼承所屬點集合
+ * @vue-prop {Array} [opt.pointSets[i].points[j].popupAnchor=null] 輸入第i個點集合第j個點顯示popup時的指向偏移陣列[x,y]，給法同點集合之popupAnchor，未給或無效則繼承所屬點集合，預設null
+ * @vue-prop {Array} [opt.pointSets[i].points[j].tooltipAnchor=null] 輸入第i個點集合第j個點顯示tooltip時的指向偏移陣列[x,y]，給法同點集合之popupAnchor，未給或無效則繼承所屬點集合，預設null
  * @vue-prop {Function} [opt.pointSetsClick=function(){}] 輸入全域點集合的click呼叫函數，引數為{ point, pointSet, pointSets }，預設function(){}。point整體唯讀(含巢狀自訂欄位)，於嚴格模式(如ES模組)改寫即拋TypeError，要改請改opt內之原資料
  * @vue-prop {Array} [opt.polylineSets=[]] 輸入折線集合陣列，各元素為物件，預設[]
  * @vue-prop {String} [opt.polylineSets[i].title=''] 輸入第i個折線集合的標題字串，預設''
@@ -692,7 +719,7 @@ function removeMap(vo) {
  * @vue-prop {Boolean} [opt.contourSets[i].visible=false] 輸入是否顯示第i個等值線集合布林值，預設false
  * @vue-prop {Array} [opt.contourSets[i].points=[]] 輸入第i個等值線集合的數據陣列，各點座標為緯經度，自動以三角網格技術計算等值線，預設[]
  * @vue-prop {Array} [opt.contourSets[i].thresholds=[]] 輸入第i個等值線集合的門檻值陣列，給予非有效陣列則自動計算各線門檻值，預設[]
- * @vue-prop {Object} [opt.contourSets[i].gradient=詳見程式碼] 輸入第i個等值線集合的色階(color map)設定物件，鍵範圍0至1、值為對應顏色，各鍵之間採內插取色，預設值詳見程式碼
+ * @vue-prop {Object} [opt.contourSets[i].gradient=詳見程式碼] 輸入第i個等值線集合的色階(color map)設定物件，鍵須為0至1之數字字串(如'0.5')、值為對應顏色，各鍵之間採內插取色，各色須可解析且須涵蓋0與1兩端，任一項不符則整組改用預設色階並於console警告，預設值詳見程式碼
  * @vue-prop {Function} [opt.contourSets[i].getColor=null] 輸入第i個等值線集合的顏色函數，引數為{ defaultColor, k, n, polygonSet }，預設null
  * @vue-prop {String} [opt.contourSets[i].lineColor=''] 輸入第i個等值線集合的框線顏色字串，''則用填充顏色，預設''
  * @vue-prop {Number} [opt.contourSets[i].lineWidth=1] 輸入第i個等值線集合的框線寬度數字，預設1，須大於等於0之有效數字(數字或數字字串)，無效視為未給
@@ -702,7 +729,7 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.contourSets[i].fillOpacityHover=0.5] 輸入滑鼠移入時第i個等值線集合的填充透明度數字，預設0.5，須為0~1之有效數字(數字或數字字串)，超出範圍與無效視為未給
  * @vue-prop {Boolean} [opt.contourSets[i].changeStyleWhenHover=true] 輸入第i個等值線集合是否啟用滑鼠移入切換style效果布林值，預設true
  * @vue-prop {Number} [opt.contourSets[i].legendNumDig=null] 輸入第i個等值線集合對圖例內數字取的小數位數，null代表不取，預設null，須為0~100之整數(數字或數字字串)，其餘(含小數)視為未給
- * @vue-prop {Function} [opt.contourSets[i].legendTextFormater=null] 輸入第i個等值線集合對圖例各色階產生顯示文字的函數，引數為{ low, up, legends, index }，預設null
+ * @vue-prop {Function} [opt.contourSets[i].legendTextFormater=null] 輸入第i個等值線集合對圖例各色階產生顯示文字的函數，引數為{ low, up, legends, index }，回傳{ low, up, delimiter }，三者各須為字串或有限數，缺漏或其他值者各自用原文字(delimiter為'-')，預設null
  * @vue-prop {Function} [opt.contourSets[i].legendTextExtra=null] 輸入第i個等值線集合對圖例各色階附加額外文字的函數，引數為{ k, n, polygonSet }，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonClipOuter=null] 輸入第i個等值線集合剔除以外之多邊形(polygon)陣列，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonsClipInner=null] 輸入第i個等值線集合剔除以內之複數多邊形(multiPolygon)陣列，預設null
@@ -718,6 +745,7 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.imageSets[i].opacity=1] 輸入第i個影像集合的透明度數字，範圍0~1，超出範圍將夾限，非有效數字(含NaN、±Infinity)視為未給，預設1
  * @vue-event {Boolean} loading - 載入階段開始時送出true、結束時送出false，各一次，根節點之loading屬性同步出現與移除，面板於結束後才顯示。地圖load之後，maplibre首次idle事件、state轉為idle、滿3秒(仍在移動亦然)，任一先到即結束，故結束時圖磚未必已載完，要等圖磚載完者請用maplibre之idle事件。事件送出時根節點屬性與面板尚未重繪，要讀畫面者請等下一次更新($nextTick)；處理函數內可銷毀元件
  * @vue-event {Number} attrib-height - 右下角來源標示行(opt.panelAttribution.type為'bar'時為底部資訊列)之實際高度改變時送出，值為高度(px)，折行時為多行之高，該行不出現時為0(初始即不出現者不送)，供疊在圖台上之自有面板讓位；處理函數內可直接改變其他元素之位置與尺寸，使該行之高度又改變者，於下一次重繪後再送出改變後之高度，每次重繪最多送一次
+ * @vue-event {Number} attrib-note-height - opt.panelAttribution.type為'bar'，且不可收合之來源(attributionCollapsible為false)於列內放不下而一直浮於列上時，該文字於底部資訊列上方所占之高度改變時送出，值為高度(px，含與資訊列之間距10)，沒有者為0(初始即沒有者不送)；會自行收起之來源文字與圖資來源面板不計，惟與不可收合者併為一段之文字於收起前暫計在內。疊在圖台上之自有面板可與attrib-height相加後讓位；送出時機同attrib-height
  */
 export default {
     components: {
@@ -785,7 +813,6 @@ export default {
             panelLegends: { show: true, position: 'bottomright', maxWidth: 300, stopWheel: false, style: {} },
             panelLegendsTemp: {},
 
-            displayPopupOnlyone: true,
             popupPosition: 'top',
             tooltipPosition: 'left',
             showLoc: { lat: '', lng: '' },
@@ -851,10 +878,14 @@ export default {
         if (vo.destroyed) return //建圖過程中已銷毀(R16)
         window.addEventListener('resize', vo.onWindowResize)
         each(dataWatchs, (name, k) => {
-            vo.wats.push(vo.$watch(`opt.${k}`, () => {
+            //以函數走訪內容而不用 deep: 後者遇使用端之存取器拋錯即建立不成(R21); 每次回傳新物件, 內容有變即執行, 同 deep
+            vo.wats.push(vo.$watch(() => {
+                touchOpt(optReader(vo.opt).read(k))
+                return {}
+            }, () => {
                 vo.dataTick++; vo[name]()
-            }, { deep: true }))
-            if (vo.destroyed) return false //深層監看建立時即讀取 opt, 使用端之存取器於此執行
+            }))
+            if (vo.destroyed) return false //監看建立時即讀取 opt, 使用端之存取器於此執行
             vo[name]()
         })
         if (vo.destroyed) return
@@ -882,8 +913,10 @@ export default {
         if (this.attribObserver) {
             this.attribObserver.disconnect(); this.attribObserver = null
         }
-        clearTimeout(this.attribTimer)
-        if (this.attribFrame) cancelAnimationFrame(this.attribFrame)
+        each(this.attribJobs, (job) => {
+            clearTimeout(job.timer)
+            if (job.frame) cancelAnimationFrame(job.frame)
+        })
         if (this.styleLoader) {
             this.styleLoader.dispose(); this.styleLoader = null
         }
@@ -891,14 +924,14 @@ export default {
     },
     created() {
         let vo = this
-        //opt 設定之監看: 以函數逐次列出資料鍵以外之各鍵(含未宣告而後加者), 深層監看其內容
+        //opt 設定之監看: 以函數逐次列出資料鍵以外之各鍵(含未宣告而後加者), 走訪其內容(不用 deep 之理由與回傳新物件同 mounted)
         vo.wats.push(vo.$watch(() => {
-            let r = { tick: vo.optTick }
+            let rd = optReader(vo.opt)
             each(Object.keys(vo.opt || {}), (k) => {
-                if (!isestr(dataWatchs[k])) r[`opt.${k}`] = vo.opt[k]
+                if (!isestr(dataWatchs[k])) touchOpt(rd.read(k))
             })
-            return r
-        }, vo.changeOpt, { immediate: true, deep: true }))
+            return { tick: vo.optTick }
+        }, vo.changeOpt, { immediate: true }))
     },
     computed: {
 
@@ -949,10 +982,12 @@ export default {
 
         /** popup 可調大小設定(讀 opt.popupResize, 給預設) */
         popupResizeCfg() {
-            let c = get(this.opt, 'popupResize', null) || {}
+            let c = optReader(this.opt).read('popupResize')
+            let rd = optReader(c)
+            let modes = copyOpt(rd.read('resizeModes'))
             return {
-                resizable: c.resizable === true,
-                resizeModes: isearr(c.resizeModes) ? c.resizeModes : ['top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'],
+                resizable: rd.read('resizable') === true,
+                resizeModes: isearr(modes) ? modes : ['top', 'bottom', 'left', 'right', 'top-left', 'top-right', 'bottom-left', 'bottom-right'],
                 ...readPopupSizes(c), //minWidth、minHeight、width、height: 大於等於 0 之有效數字, 否則取預設
             }
         },
@@ -961,7 +996,9 @@ export default {
     watch: {
         barHeight() {
             this.$nextTick(() => { //重繪後才量: 改回來源標示行者, 該行此時才顯示
-                if (this.updateAttribHeight && !this.destroyed) this.updateAttribHeight()
+                if (!this.updateAttribHeight || this.destroyed) return
+                this.updateAttribHeight()
+                this.updateNoteHeight() //資訊列移除者, 浮動文字隨之消失
             })
         },
     },
@@ -1006,7 +1043,7 @@ export default {
             //建圖後 opt.zoom(未給/非數值者為預設 6)與地圖實際層級不同(被地圖夾入範圍)時回寫實際層級, 使 opt.zoom 與地圖一致(R12-7);
             //與地圖一致者(含未給 opt.zoom 而預設 6 落在範圍內)不回寫, 不替使用端新增鍵; 不一致卻不回寫, 日後第一次無關之 opt 變更會以過期值 setZoom 而中斷使用者手勢
             let b0 = computeBasicOpt(vo.opt)
-            if (Math.abs(b0.zoom - vo.currentZoom) > 1e-9) vo.opt.zoom = vo.currentZoom
+            if (Math.abs(b0.zoom - vo.currentZoom) > 1e-9) writeOpt(vo.opt, 'zoom', vo.currentZoom)
             if (vo.destroyed) return
             vo.zoomWarnKey = vo.getZoomWarnKey(b0) //minZoom 被忽略之警告已由 createMap 於建圖時發出一次
 
@@ -1033,7 +1070,7 @@ export default {
                 vo.showLoc = { lat: dig(e.lngLat.lat, 7), lng: dig(e.lngLat.lng, 7) }
             })
             on('zoomend', () => {
-                let z = vo.map.getZoom(); vo.currentZoom = z; if (!vo.holdWriteBack) vo.opt.zoom = z
+                let z = vo.map.getZoom(); vo.currentZoom = z; if (!vo.holdWriteBack) writeOpt(vo.opt, 'zoom', z)
                 if (vo.projection === '') vo.applyProjection()
                 vo.syncZoomFromMap() //切換投影時 maplibre 帶約束遷移 transform 且不發事件, 層級可能被改
             })
@@ -1041,7 +1078,7 @@ export default {
                 let c = vo.map.getCenter(); let nc = [c.lat, c.lng]
                 if (vo.holdWriteBack) return //範圍變更連帶之移動不回寫(尚未處理之 opt.center 不可被舊值蓋掉)
                 vo.panTarget = null //平移動畫(或被中斷之動畫)已結束
-                if (!isEqual(vo.opt.center, nc)) vo.opt.center = nc
+                if (!isEqual(copyOpt(optReader(vo.opt).read('center')), nc)) writeOpt(vo.opt, 'center', nc)
                 vo.currentCenter = nc
                 vo.syncZoomFromMap() //resize 等不發 zoomend 之層級變更
             })
@@ -1074,25 +1111,38 @@ export default {
             let vo = this
             let el = vo.map.getContainer().querySelector('.maplibregl-ctrl-bottom-right')
             let getHeight = () => vo.barHeight || el.offsetHeight //使用底部資訊列者, 右下角容器隱藏而高度為 0
-            let sent = 0 //attrib-height 事件上次送出之高度
+            vo.attribJobs = [] //各事件待執行之計時與重繪, 供銷毀時取消
             //事件延到本輪尺寸通知結束後才送出(微任務仍在其內): 處理函數改變其他受觀察元素之尺寸時, 瀏覽器才不會報 ResizeObserver loop 錯誤
-            let check = () => {
-                clearTimeout(vo.attribTimer)
-                vo.attribTimer = setTimeout(() => {
-                    let h = getHeight()
-                    if (h === sent) return
-                    sent = h
-                    vo.$emit('attrib-height', h)
-                    //處理函數使高度回到上次尺寸通知時之值者, 瀏覽器不再通知, 故送出後再讀一次; 於下一次重繪後才檢查, 每次都改變高度者每次重繪最多送一次
-                    if (!vo.destroyed && getHeight() !== h) vo.attribFrame = requestAnimationFrame(check)
-                }, 0)
+            let genCheck = (name, getH) => {
+                let sent = 0 //該事件上次送出之高度
+                let job = {}
+                vo.attribJobs.push(job)
+                let check = () => {
+                    clearTimeout(job.timer)
+                    job.timer = setTimeout(() => {
+                        let h = getH()
+                        if (h === sent) return
+                        sent = h
+                        vo.$emit(name, h)
+                        //處理函數使高度回到上次尺寸通知時之值者, 瀏覽器不再通知, 故送出後再讀一次; 於下一次重繪後才檢查, 每次都改變高度者每次重繪最多送一次
+                        if (!vo.destroyed && getH() !== h) job.frame = requestAnimationFrame(check)
+                    }, 0)
+                }
+                return check
             }
+            let check = genCheck('attrib-height', getHeight)
+            //一直浮於資訊列上之來源文字: 只送事件, 底部兩角之面板不隨之移動(R24 第 10 點)
+            vo.updateNoteHeight = genCheck('attrib-note-height', () => (vo.$refs.attribBar ? vo.$refs.attribBar.getNoteHeight() : 0))
             vo.updateAttribHeight = () => {
                 vo.attribHeight = getHeight()
                 check()
             }
             vo.attribObserver = new ResizeObserver(vo.updateAttribHeight)
             vo.attribObserver.observe(el)
+        },
+
+        onAttribNoteSize() {
+            if (this.updateNoteHeight && !this.destroyed) this.updateNoteHeight()
         },
 
         /** 四角面板容器之樣式: 底部兩角以下緣外距讓出來源標示行之高度(該行不出現時為 0, 位置同樣式之 bottom:10px) */
@@ -1124,7 +1174,7 @@ export default {
             if (!vo.map || vo.holdWriteBack) return
             let z = vo.map.getZoom()
             if (Math.abs(z - vo.currentZoom) > 1e-9) {
-                vo.currentZoom = z; vo.opt.zoom = z
+                vo.currentZoom = z; writeOpt(vo.opt, 'zoom', z)
             }
         },
 
@@ -1136,13 +1186,14 @@ export default {
             let c = vo.map.getCenter(); let nc = [c.lat, c.lng]
             let cc = vo.currentCenter
             if (!isarr(cc) || Math.abs(cc[0] - nc[0]) > 1e-9 || Math.abs(cc[1] - nc[1]) > 1e-9) {
-                vo.currentCenter = nc; vo.opt.center = nc
+                vo.currentCenter = nc; writeOpt(vo.opt, 'center', nc)
             }
         },
 
         // minZoom 被忽略(大於 maxZoom)時之警告去重鍵; 無需警告回 ''
         getZoomWarnKey(basic) {
-            return basic.ignoredMin ? `${String(this.opt.minZoom)}|${String(this.opt.maxZoom)}` : ''
+            let rd = optReader(this.opt)
+            return basic.ignoredMin ? `${rd.num('minZoom', null)}|${rd.num('maxZoom', null)}` : ''
         },
 
         // ===== 面板排序 =====
@@ -1202,8 +1253,8 @@ export default {
             let vo = this
             each(get(vo, 'panelBaseMaps.baseMaps', []), (bm, k) => {
                 let obm = get(vo.optBaseMaps, k, null); if (!obm) return //opt 未給 baseMaps 時 computePanelBaseMaps 本就沿用執行期狀態，無須寫回
-                if (obm.visible !== bm.visible) vo.$set(obm, 'visible', bm.visible)
-                if (Number.isFinite(bm.opacity)) vo.$set(obm, 'opacity', bm.opacity)
+                if (optReader(obm).read('visible') !== bm.visible) writeOpt(obm, 'visible', bm.visible, vo.$set)
+                if (Number.isFinite(bm.opacity)) writeOpt(obm, 'opacity', bm.opacity, vo.$set)
             })
         },
 
@@ -1324,15 +1375,14 @@ export default {
                 //opt.zoom 非有效數字者(含 NaN、Infinity、'0x10'、Symbol 等)一律回寫實際層級; 判準與 computeBasicOpt 相同
                 let z = vo.map.getZoom(); vo.currentZoom = z
                 let oz = optReader(vo.opt).num('zoom', null)
-                if (!(oz !== null && Math.abs(oz - z) <= 1e-9)) vo.opt.zoom = z
+                if (!(oz !== null && Math.abs(oz - z) <= 1e-9)) writeOpt(vo.opt, 'zoom', z)
             }
             //面板經緯度文字: 元件發起之平移未結束時取其目標(停下後即地圖中心)。此時 opt.center 可能是動畫被中斷當下之位置, 而未宣告 center 者於動畫結束後之寫回不觸發監看, 文字會停在該處(R12-9)
             let loc = vo.panTarget || basic.center
             vo.showLoc = { lat: dig(loc[0], 7), lng: dig(loc[1], 7) }
-            vo.displayPopupOnlyone = basic.displayPopupOnlyone
             vo.displayOrderByType = basic.displayOrderByType
-            if (basic.popupPosition) vo.popupPosition = basic.popupPosition
-            if (basic.tooltipPosition) vo.tooltipPosition = basic.tooltipPosition
+            vo.popupPosition = basic.popupPosition
+            vo.tooltipPosition = basic.tooltipPosition
 
             vo.processPanelBaseMaps()
             vo.processPanelCompassRose()
@@ -1356,9 +1406,9 @@ export default {
             }
 
             // panelsOrder
-            let panelsOrder = get(vo, 'opt.panelsOrder', null)
-            if (!isarr(panelsOrder) || panelsOrder.length === 0) panelsOrder = defPanelsOrder
-            if (!isEqual(vo.panelsOrder, panelsOrder)) vo.panelsOrder = cloneDeep(panelsOrder)
+            let panelsOrder = copyOpt(optReader(vo.opt).read('panelsOrder'))
+            if (!isearr(panelsOrder)) panelsOrder = [...defPanelsOrder]
+            if (!isEqual(vo.panelsOrder, panelsOrder)) vo.panelsOrder = panelsOrder
 
             // projection
             let projection = basic.projection
@@ -1483,12 +1533,14 @@ export default {
 
         ensureDataProcessed() {
             let vo = this
-            if (!isearr(vo.pointSets) && isearr(get(vo, 'opt.pointSets', null))) vo.changePointSets()
-            if (!isearr(vo.polylineSets) && isearr(get(vo, 'opt.polylineSets', null))) vo.changePolylineSets()
-            if (!isearr(vo.polygonSets) && isearr(get(vo, 'opt.polygonSets', null))) vo.changePolygonSets()
-            if (!isearr(vo.geojsonSets) && isearr(get(vo, 'opt.geojsonSets', null))) vo.changeGeojsonSets()
-            if (!isearr(vo.contourSets) && isearr(get(vo, 'opt.contourSets', null))) vo.changeContourSets()
-            if (!isearr(vo.imageSets) && isearr(get(vo, 'opt.imageSets', null))) vo.changeImageSets()
+            let rd = optReader(vo.opt)
+            let isWait = (k) => !isearr(vo[k]) && isearr(rd.read(k)) //有給而尚未處理
+            if (isWait('pointSets')) vo.changePointSets()
+            if (isWait('polylineSets')) vo.changePolylineSets()
+            if (isWait('polygonSets')) vo.changePolygonSets()
+            if (isWait('geojsonSets')) vo.changeGeojsonSets()
+            if (isWait('contourSets')) vo.changeContourSets()
+            if (isWait('imageSets')) vo.changeImageSets()
         },
 
         applyAllDataLayers() {
@@ -1528,7 +1580,7 @@ export default {
         },
         //點擊優先權: displayOrderByType 開啟時, 同一點若有「更高優先型別」(point>polyline>geojson>polygon>contour)的圖徵,
         //則目前型別讓位(該 click handler 直接 return, 不開 popup 也不觸發 funSetsClick), 使點擊確定命中視覺最上層型別,
-        //與 z-order 一致. 因 maplibre 各圖層 click listener 皆會觸發、displayPopupOnlyone 為「最後者勝」, 故需此閘門.
+        //與 z-order 一致. 因 maplibre 各圖層 click listener 皆會觸發、而同時只有一個 popup(最後者勝), 故需此閘門.
         shouldDeferFeatureClick(screenPoint, myType) {
             let vo = this
             if (!vo.displayOrderByType || !vo.map || !screenPoint) return false
@@ -1562,19 +1614,19 @@ export default {
                 this.changePointSets()
             })
         },
-        //六型別 changeXxxSets 共用流程: cloneDeep → 結構 diff(omit visible) → 早退時僅同步 visible → normalize → 面板清單 + render。
+        //六型別 changeXxxSets 共用流程: copyOpt → 結構 diff(omit visible) → 早退時僅同步 visible → normalize → 面板清單 + render。
         //o: { optKey, setsKey, defVisible, clickKey, normalize(sets), render(), renderOnIdleIfNotLoaded }
         //注意: o.defVisible 須與該型別 normalize 內的 visible 預設值一致(point/polyline/polygon/geojson=true, image/contour=false),
         //兩處不一致會使「visible 同步早退」與「完整 normalize」對缺省 visible 的解讀不同
         processSetsChange(o) {
             let vo = this
-            let sets = get(vo, `opt.${o.optKey}`, null); if (!isarr(sets)) sets = []; sets = cloneDeep(sets)
+            let sets = copyOpt(optReader(vo.opt).read(o.optKey)); if (!isarr(sets)) sets = [] //其後之處理皆只動此副本, 不改寫使用端之資料
             let eff = map(sets, (v) => omit(v, 'visible'))
             //全域 click 函數(opt.xxxSetsClick)不在 eff 內(位於 sets 之外), 須另以參考比對偵測——
             //否則 runtime 只更換 click 函數時會被結構早退擋下, 新函數永不進正規化資料
             if (!vo._effSets) vo._effSets = {} //各型別上次處理之快照, 刻意不進 reactive data: 否則存入時 Vue 走訪全部點位並逐欄掛 getter
             if (!vo._effClickFns) vo._effClickFns = {} //刻意不進 reactive data(僅存函式參考快照)
-            let fcNow = o.clickKey ? get(vo, `opt.${o.clickKey}`, null) : null
+            let fcNow = o.clickKey ? readClick(vo.opt, o.clickKey) : null
             let clickChanged = o.clickKey ? vo._effClickFns[o.clickKey] !== fcNow : false
             if (!clickChanged && isEqual(vo._effSets[o.optKey] || [], eff)) {
                 //結構未變: 僅同步 visible(涵蓋外部直接改 opt.xxxSets[k].visible 的路徑), 有差異才重新套用顯隱
@@ -1603,22 +1655,25 @@ export default {
                 renderOnIdleIfNotLoaded: true, //點圖層允許 map 尚未 load 完就排程渲染(once idle)
                 render: () => vo.renderPointSets(),
                 normalize: (sets) => {
-                    let fc = get(vo, 'opt.pointSetsClick', null)
+                    let fc = readClick(vo.opt, 'pointSetsClick')
                     let norm = map(sets, (ps, kps) => {
-                        //穩定識別碼 kid: 使用者給 key(字串, 需於陣列內唯一)則陣列位移時組身分不變(可走逐組差異跳過);
-                        //未給則退回索引字串(id/圖層命名與現行完全一致)
-                        let kid = isestr(get(ps, 'key', null)) ? `k-${ps.key}` : String(kps)
-                        if (!isestr(get(ps, 'title', null))) ps.title = ''; if (!isestr(get(ps, 'msg', null))) ps.msg = ''
-                        let nums = readSetNums(ps, 1) //order、lineWidth: 判準見 numOpts
-                        ps.order = nums.order; if (!isbol(get(ps, 'visible', null))) ps.visible = true
-                        let sz = get(ps, 'size', 10); let fl = get(ps, 'fillColor', 'rgba(0,150,255,0.65)'); let lc = get(ps, 'lineColor', 'rgba(255,255,255,1)'); let lw = nums.lineWidth
-                        ps.points = map(ps.points, (pt, kpt) => {
-                            if (isearr(pt)) pt = { latLng: [get(pt, 0), get(pt, 1)] }
-                            if (!isestr(get(pt, 'title', null))) pt.title = ''; if (!isestr(get(pt, 'msg', null))) pt.msg = ''
-                            return { id: `pointSet-${kid}-point-${kpt}`, ...pt, radius: get(pt, 'size', null) || sz, fillColor: get(pt, 'fillColor', null) || fl, lineColor: get(pt, 'lineColor', null) || lc, lineWidth: readPointLineWidth({ ...pt }, lw), funSetsClick: fc }
+                        let kid = getKid(ps, kps)
+                        let fields = getSetFields(ps)
+                        let st = readPointSet(ps) //order 與供各點繼承之設定: 判準見 numOpts
+                        let vSet = readPointCircle(optReader(null), st) //各鍵皆未給之點所得
+                        let draws = []
+                        let points = map(fields.points, (v, kpt) => {
+                            let p = { id: `pointSet-${kid}-point-${kpt}`, ...(isearr(v) ? { latLng: [v[0], v[1]] } : v) }
+                            if (!isestr(p.title)) p.title = ''; if (!isestr(p.msg)) p.msg = ''
+                            let draw = readPointDraw(p, st)
+                            draws.push(draw)
+                            fillPoint(p, draw, st, vSet)
+                            p.funSetsClick = fc
+                            return p
                         })
-                        freezeCoordField(ps.points) //萬點級: 免 Vue 深度 observe(渲染/事件反查/popup 皆唯讀取用)
-                        return { id: `pointSet-${kid}`, ...ps, kid, funSetsClick: fc }
+                        freezeCoordField(points) //萬點級: 免 Vue 深度 observe(渲染/事件反查/popup 皆唯讀取用)
+                        keepPointDraws(points, draws)
+                        return { id: `pointSet-${kid}`, ...fields, ...readSetBase(ps, true), order: st.order, points, kid, funSetsClick: fc }
                     })
                     //kid 查找表(刻意不進 reactive data): 事件 handler 以 _kid 取「最新」資料。
                     //key 重複時後者覆蓋前者(同 Vue :key 約定)
@@ -1645,19 +1700,7 @@ export default {
                 getDisplayOrderByType: () => vo.displayOrderByType,
                 onPointClick: (ptData, psData, p, coords) => {
                     if (isfun(ptData.funSetsClick)) ptData.funSetsClick({ point: ptData, pointSet: psData, pointSets: vo.pointSets })
-                    let popAnchor = get(ptData, 'popupAnchor', null) || get(psData, 'popupAnchor', null)
-                    if (!isarr(popAnchor) || popAnchor.length < 2) {
-                        if (p._ptype === 'circle') {
-                            let r = p._radius || get(psData, 'size', 10); popAnchor = [0, -(r / 1.0)]
-                        }
-                        else {
-                            popAnchor = isNumber(get(p, '_defPopupAnchorY', null)) ? [0, p._defPopupAnchorY] : null //預設 icon 錨點記於 feature props
-                            if (!isarr(popAnchor)) {
-                                let iSz = get(ptData, 'iconSize', null) || get(psData, 'iconSize', null) || [25, 41]
-                                popAnchor = [0, -(iSz[1] / 1.0)]
-                            }
-                        }
-                    }
+                    let popAnchor = getPointAnchor('popupAnchor', ptData, psData, p)
                     vo.activePoint = ptData; vo.activePointSet = psData
                     vo.$nextTick(() => {
                         let refInner = vo.$refs.refPointPopupInner; if (!refInner || !refInner.innerHTML.trim()) return
@@ -1668,19 +1711,7 @@ export default {
                     })
                 },
                 onPointEnter: (ptData, psData, p, coords) => {
-                    let tipAnchor = get(ptData, 'tooltipAnchor', null) || get(psData, 'tooltipAnchor', null)
-                    if (!isarr(tipAnchor) || tipAnchor.length < 2) {
-                        if (p._ptype === 'circle') {
-                            tipAnchor = [0, 0]
-                        }
-                        else {
-                            tipAnchor = isNumber(get(p, '_defTooltipAnchorY', null)) ? [0, p._defTooltipAnchorY] : null //預設 icon 錨點記於 feature props
-                            if (!isarr(tipAnchor)) {
-                                let iSz = get(ptData, 'iconSize', null) || get(psData, 'iconSize', null) || [25, 41]
-                                tipAnchor = [0, -(iSz[1] / 1.0)]
-                            }
-                        }
-                    }
+                    let tipAnchor = getPointAnchor('tooltipAnchor', ptData, psData, p)
                     vo.activePointTooltip = ptData; vo.activePointSetTooltip = psData
                     vo.$nextTick(() => {
                         let refEl = vo.$refs.refPointTooltip; if (!refEl) return
@@ -1719,14 +1750,22 @@ export default {
                 clickKey: 'polylineSetsClick',
                 render: () => vo.renderPolylineSets(),
                 normalize: (sets) => {
-                    let fc = get(vo, 'opt.polylineSetsClick', null)
-                    return map(sets, (pls, k) => {
-                        if (!isestr(get(pls, 'title', null))) pls.title = ''; if (!isestr(get(pls, 'msg', null))) pls.msg = ''
-                        let nums = readSetNums(pls, 3) //order、lineWidth: 判準見 numOpts
-                        pls.order = nums.order; if (!isbol(get(pls, 'visible', null))) pls.visible = true
-                        let lc = get(pls, 'lineColor', null); if (!isestr(lc)) lc = 'rgba(0,150,255,1)'
-                        freezeCoordField(pls.latLngs) //大量座標: 免 Vue 深度 observe(渲染端唯讀取用)
-                        return { id: `polylineSet-${k}`, ...pls, lineColor: lc, lineWidth: nums.lineWidth, funSetsClick: fc }
+                    let fc = readClick(vo.opt, 'polylineSetsClick')
+                    each(sets, (v) => {
+                        freezeCoordField(get(v, 'latLngs')) //大量座標: 免 Vue 深度 observe(渲染端唯讀取用)
+                    })
+                    return map(sets, (v, k) => {
+                        let rd = optReader(v)
+                        let { order, lineWidth } = readSetNums(v, 3) //判準見 numOpts
+                        return {
+                            id: `polylineSet-${k}`,
+                            ...getSetFields(v),
+                            ...readSetBase(v, true),
+                            order,
+                            lineColor: readText(rd, 'lineColor', 'rgba(0,150,255,1)'),
+                            lineWidth,
+                            funSetsClick: fc,
+                        }
                     })
                 },
             })
@@ -1760,16 +1799,22 @@ export default {
                 clickKey: 'polygonSetsClick',
                 render: () => vo.renderPolygonSets(),
                 normalize: (sets) => {
-                    let fc = get(vo, 'opt.polygonSetsClick', null)
-                    return map(sets, (pg, k) => {
-                        if (!isestr(get(pg, 'title', null))) pg.title = ''; if (!isestr(get(pg, 'msg', null))) pg.msg = ''
-                        let nums = readSetNums(pg, 3) //order、lineWidth: 判準見 numOpts
-                        pg.order = nums.order; if (!isbol(get(pg, 'visible', null))) pg.visible = true
-                        let lc = get(pg, 'lineColor', 'rgba(0,150,255,1)'); if (!isestr(lc)) lc = 'rgba(0,150,255,1)'
-                        let fl = get(pg, 'fillColor', 'rgba(0,150,255,0.25)'); if (!isestr(fl)) fl = 'rgba(0,150,255,0.25)'
-                        //註: polygonSets.latLngs 刻意不凍結——buildPolygonGeometry 回退之 w-gis 慢管線
-                        //(fixCloseMultiPolygon)會就地 push 閉合點, 凍結會在該路徑丟 TypeError
-                        return { id: `polygonSet-${k}`, ...pg, lineColor: lc, lineWidth: nums.lineWidth, fillColor: fl, funSetsClick: fc }
+                    let fc = readClick(vo.opt, 'polygonSetsClick')
+                    //註: polygonSets.latLngs 刻意不凍結——buildPolygonGeometry 回退之 w-gis 慢管線
+                    //(fixCloseMultiPolygon)會就地 push 閉合點, 凍結會在該路徑丟 TypeError
+                    return map(sets, (v, k) => {
+                        let rd = optReader(v)
+                        let { order, lineWidth } = readSetNums(v, 3) //判準見 numOpts
+                        return {
+                            id: `polygonSet-${k}`,
+                            ...getSetFields(v),
+                            ...readSetBase(v, true),
+                            order,
+                            lineColor: readText(rd, 'lineColor', 'rgba(0,150,255,1)'),
+                            lineWidth,
+                            fillColor: readText(rd, 'fillColor', 'rgba(0,150,255,0.25)'),
+                            funSetsClick: fc,
+                        }
                     })
                 },
             })
@@ -1803,14 +1848,20 @@ export default {
                 clickKey: 'geojsonSetsClick',
                 render: () => vo.renderGeojsonSets(),
                 normalize: (sets) => {
-                    let fc = get(vo, 'opt.geojsonSetsClick', null)
-                    return map(sets, (gj, k) => {
-                        if (!isestr(get(gj, 'title', null))) gj.title = ''; if (!isestr(get(gj, 'msg', null))) gj.msg = ''
-                        let nums = readSetNums(gj, 3) //order、lineWidth: 判準見 numOpts
-                        gj.order = nums.order; if (!isbol(get(gj, 'visible', null))) gj.visible = true
-                        let lc = get(gj, 'lineColor', 'rgba(0,150,255,1)'); if (!isestr(lc)) lc = 'rgba(0,150,255,1)'
-                        let fl = get(gj, 'fillColor', 'rgba(0,150,255,0.25)'); if (!isestr(fl)) fl = 'rgba(0,150,255,0.25)'
-                        return { id: `geojsonSet-${k}`, ...gj, lineColor: lc, lineWidth: nums.lineWidth, fillColor: fl, funSetsClick: fc }
+                    let fc = readClick(vo.opt, 'geojsonSetsClick')
+                    return map(sets, (v, k) => {
+                        let rd = optReader(v)
+                        let { order, lineWidth } = readSetNums(v, 3) //判準見 numOpts
+                        return {
+                            id: `geojsonSet-${k}`,
+                            ...getSetFields(v),
+                            ...readSetBase(v, true),
+                            order,
+                            lineColor: readText(rd, 'lineColor', 'rgba(0,150,255,1)'),
+                            lineWidth,
+                            fillColor: readText(rd, 'fillColor', 'rgba(0,150,255,0.25)'),
+                            funSetsClick: fc,
+                        }
                     })
                 },
             })
@@ -1845,14 +1896,11 @@ export default {
                 normalize: (sets) => {
                     let seenKid = {}
                     return map(sets, (im, k) => {
-                        //穩定識別碼 kid: 使用者給 key 則位移時身分不變(未變更組零觸碰, 不重載圖片); 未給退回索引
-                        let kid = isestr(get(im, 'key', null)) ? `k-${im.key}` : String(k)
+                        let kid = getKid(im, k) //給 key 者位移時未變更組零觸碰, 不重載圖片
                         if (seenKid[kid]) console.warn(`[WMaplibreglVue] imageSets 有重複 key「${kid}」: 各組將共用同一組圖層 id 互相覆蓋, 請保持 key 於陣列內唯一`)
                         seenKid[kid] = true
-                        if (!isestr(get(im, 'title', null))) im.title = ''; if (!isestr(get(im, 'msg', null))) im.msg = ''
-                        let nums = readImageSetNums(im) //order; opacity 有效者夾限 0~1、其餘為 1
-                        im.order = nums.order; if (!isbol(get(im, 'visible', null))) im.visible = false
-                        return { id: `imageSet-${kid}`, ...im, kid, opacity: nums.opacity }
+                        //readImageSetNums: order; opacity 有效者夾限 0~1、其餘為 1
+                        return { id: `imageSet-${kid}`, ...getSetFields(im), ...readSetBase(im, false), ...readImageSetNums(im), kid }
                     })
                 },
             })
@@ -1887,32 +1935,22 @@ export default {
         },
         normalizeContourSets(contourSets) {
             let vo = this
-            let funSetsClick = get(vo, 'opt.contourSetsClick', null)
+            let funSetsClick = readClick(vo.opt, 'contourSetsClick')
             return map(contourSets, (contourSet, kcontourSet) => {
-                let lineColor = get(contourSet, 'lineColor', null); if (!isestr(lineColor)) lineColor = ''
-                //order、lineWidth、fillOpacity、lineWidthHover、fillOpacityHover、legendNumDig: 判準與預設見 numOpts
-                let { order, lineWidth, fillOpacity, lineWidthHover, fillOpacityHover, legendNumDig } = readContourNums(contourSet)
-                let lineColorHover = get(contourSet, 'lineColorHover', null); if (!isestr(lineColorHover)) lineColorHover = lineColor
-                let changeStyleWhenHover = get(contourSet, 'changeStyleWhenHover', null); if (!isbol(changeStyleWhenHover)) changeStyleWhenHover = true
-                let legendTextFormater = get(contourSet, 'legendTextFormater', null); if (!isfun(legendTextFormater)) legendTextFormater = null
-                let legendTextExtra = get(contourSet, 'legendTextExtra', null); if (!isfun(legendTextExtra)) legendTextExtra = null
-                if (!isestr(get(contourSet, 'title', null))) contourSet.title = ''
-                if (!isestr(get(contourSet, 'msg', null))) contourSet.msg = ''
-                contourSet.order = order
-                if (!isbol(get(contourSet, 'visible', null))) contourSet.visible = false
+                let rd = optReader(contourSet)
+                let gradient = rd.read('gradient')
+                if (gradient !== undefined && gradient !== null && readGradient(contourSet) === null) console.warn(`[WMaplibreglVue] contourSets[${kcontourSet}].gradient 無法解析, 改用預設色階`)
+                let lineColor = readText(rd, 'lineColor', '')
                 return {
                     id: `contourSet-${kcontourSet}`,
-                    ...contourSet,
+                    ...getSetFields(contourSet),
+                    ...readSetBase(contourSet, false),
+                    ...readContourNums(contourSet), //order、lineWidth、fillOpacity、lineWidthHover、fillOpacityHover、legendNumDig
                     lineColor,
-                    lineWidth,
-                    fillOpacity,
-                    lineColorHover,
-                    lineWidthHover,
-                    fillOpacityHover,
-                    changeStyleWhenHover,
-                    legendNumDig,
-                    legendTextFormater,
-                    legendTextExtra,
+                    lineColorHover: readText(rd, 'lineColorHover', lineColor),
+                    changeStyleWhenHover: rd('changeStyleWhenHover', true, isbol, 'a boolean'),
+                    legendTextFormater: rd('legendTextFormater', null, isfun, 'a function'),
+                    legendTextExtra: rd('legendTextExtra', null, isfun, 'a function'),
                     legend: [],
                     funSetsClick,
                 }
@@ -1986,7 +2024,8 @@ export default {
         syncSetsVisible(normSets, rawSets, defVisible) {
             let changed = false
             each(normSets, (v, k) => {
-                let b = get(rawSets, `${k}.visible`, null); if (!isbol(b)) b = defVisible
+                if (!isPlainObj(rawSets[k])) return //類別實例之 visible 不讀取, 顯隱只由面板與 modifyItemsVisible 決定; 不略過者面板之切換會被還原為預設
+                let { visible: b } = readSetBase(rawSets[k], defVisible)
                 if (v.visible !== b) {
                     v.visible = b; changed = true
                 }
@@ -1998,8 +2037,9 @@ export default {
         //父層對 opt.xxxSets[i].visible 的 watcher/template 會收不到通知, 故用 $set(與 syncBaseMapsToOpt 同慣例)
         setOptVisibleReactive(updatePath, b) {
             let vo = this
-            let owner = get(vo.opt, updatePath.replace(/\.visible$/, ''), null)
-            if (isobj(owner)) vo.$set(owner, 'visible', b)
+            let [optKey, k] = updatePath.split('.') //如 'pointSets.0.visible'
+            let owner = readOptItem(optReader(vo.opt).read(optKey), k)
+            if (isobj(owner)) writeOpt(owner, 'visible', b, vo.$set)
         },
         //僅重繪指定型別: 顯隱切換不需整批重跑六型別 renderer(重型別如 contour 之 calcContours
         //不應被無關切換觸發); 與「外部直改 opt.xxxSets[k].visible」路徑僅 render 自身型別的行為一致
@@ -2106,7 +2146,7 @@ export default {
 
         closeAllPopupsIfOnlyone() {
             let vo = this
-            // 任一時刻僅一個 featurePopup, 開新的前一律先關舊的(不受 displayPopupOnlyone 影響):
+            // 任一時刻僅一個 featurePopup, 開新的前一律先關舊的:
             // featurePopup 為單例變數, 若不關舊的就覆寫參考會造成舊 popup 殘留;
             // 且承載活 slot 元素時, 開新 popup 會把活元素自舊 popup 搬走 → 舊 popup 變空
             if (vo.featurePopup) {
@@ -2148,12 +2188,14 @@ export default {
 
         popupPoint(obj) {
             let vo = this
-            let point = get(obj, 'point', null); if (!isobj(point)) return null
+            let point = copyOpt(get(obj, 'point', null)); if (!isobj(point)) return null //不在清單之點會成為響應式資料, 故取副本
             let ll = get(point, 'latLng', null); if (!isarr(ll)) return null
             let targetId = get(point, 'id', '')
             let { foundPt, foundPs, foundPsIndex } = findPointById(vo.pointSets, targetId)
             let ptData = foundPt || point; let psData = foundPs || {}
-            let ptype = get(ptData, 'type', null) || get(psData, 'type', 'circle')
+            let rd = optReader(ptData)
+            let ptype = readPointType(rd, readPointSet(psData).type)
+            let radius = foundPt ? ptData.radius : readPointNum(rd, 'radius', 10) //清單內之點已正規化; 不在清單之點為呼叫端所給, 另行判定
             vo.activePoint = ptData; vo.activePointSet = psData
             vo.$nextTick(() => {
                 let refInner = vo.$refs.refPointPopupInner
@@ -2167,7 +2209,7 @@ export default {
                     content = document.createElement('div') // 無 slot: 用靜態 fallback
                     content.innerHTML = `<div style="padding:8px"><b>${ptData.title || ''}</b><br/>${ptData.msg || ''}</div>`
                 }
-                let popGap = ptype === 'circle' ? (ptData.radius || get(psData, 'size', 10)) : 5
+                let popGap = ptype === 'circle' ? radius : 5
                 vo.featurePopup = createDirectionalPopup(vo.map, [ll[1], ll[0]], content, vo.popupPosition, popGap, { maxWidth: 'none' })
                 //owner 以組身分(kid)記錄(同 onPointClick): 索引因 keyed 重排會位移
                 vo.featurePopupOwner = foundPsIndex >= 0 ? `pointSets.k:${get(vo, ['pointSets', foundPsIndex, 'kid'], foundPsIndex)}` : ''

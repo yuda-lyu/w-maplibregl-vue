@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>js/copyOpt.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Modules</h3><ul><li><a href="module-CmpAttributionBar.html">CmpAttributionBar</a><ul class='methods'><li data-type='method'><a href="module-CmpAttributionBar.html#getNoteHeight">getNoteHeight</a></li></ul></li><li><a href="module-CmpPopupResizable.html">CmpPopupResizable</a></li><li><a href="module-WMaplibreglVue.html">WMaplibreglVue</a><ul class='methods'><li data-type='method'><a href="module-WMaplibreglVue.html#getCornerStyle">getCornerStyle</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#getRootEl">getRootEl</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#setOverlayOpacity">setOverlayOpacity</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#CONTOUR_AGG_SRC">CONTOUR_AGG_SRC</a></li><li><a href="global.html#GEOJSON_AGG_PTS_SRC">GEOJSON_AGG_PTS_SRC</a></li><li><a href="global.html#KEY_HOVER_MANAGER">KEY_HOVER_MANAGER</a></li><li><a href="global.html#KEY_SETS_STORE">KEY_SETS_STORE</a></li><li><a href="global.html#MOVE_IDLE_WAIT_MS">MOVE_IDLE_WAIT_MS</a></li><li><a href="global.html#MOVE_STATE_MOVING">MOVE_STATE_MOVING</a></li><li><a href="global.html#MOVE_WHEEL_WAIT_MS">MOVE_WHEEL_WAIT_MS</a></li><li><a href="global.html#PAD">PAD</a></li><li><a href="global.html#POLYGON_AGG_SRC">POLYGON_AGG_SRC</a></li><li><a href="global.html#POLYLINE_AGG_SRC">POLYLINE_AGG_SRC</a></li><li><a href="global.html#addBaseMapStyles">addBaseMapStyles</a></li><li><a href="global.html#applyBaseMaps">applyBaseMaps</a></li><li><a href="global.html#applyProjection">applyProjection</a></li><li><a href="global.html#applyTerrain">applyTerrain</a></li><li><a href="global.html#applyZoomRange">applyZoomRange</a></li><li><a href="global.html#buildClassicWorkerUrl">buildClassicWorkerUrl</a></li><li><a href="global.html#buildContourLegend">buildContourLegend</a></li><li><a href="global.html#buildItemsList">buildItemsList</a></li><li><a href="global.html#buildPolygonGeometry">buildPolygonGeometry</a></li><li><a href="global.html#calcFloatRange">calcFloatRange</a></li><li><a href="global.html#calcPanToCenter">calcPanToCenter</a></li><li><a href="global.html#calcPolygonCenter">calcPolygonCenter</a></li><li><a href="global.html#calcPolylineCenter">calcPolylineCenter</a></li><li><a href="global.html#calcTextRoom">calcTextRoom</a></li><li><a href="global.html#clampUnit">clampUnit</a></li><li><a href="global.html#cleanAttribution">cleanAttribution</a></li><li><a href="global.html#clearTrackedByPrefix">clearTrackedByPrefix</a></li><li><a href="global.html#computeBasicOpt">computeBasicOpt</a></li><li><a href="global.html#computeClusterOpts">computeClusterOpts</a></li><li><a href="global.html#computePanelAttribution">computePanelAttribution</a></li><li><a href="global.html#computePanelBaseMaps">computePanelBaseMaps</a></li><li><a href="global.html#computePanelCompass3d">computePanelCompass3d</a></li><li><a href="global.html#computePanelCompassRose">computePanelCompassRose</a></li><li><a href="global.html#computePanelItems">computePanelItems</a></li><li><a href="global.html#computePanelLabels">computePanelLabels</a></li><li><a href="global.html#computePanelLegends">computePanelLegends</a></li><li><a href="global.html#computePanelScale">computePanelScale</a></li><li><a href="global.html#computePanelZoom">computePanelZoom</a></li><li><a href="global.html#computeScaleBar">computeScaleBar</a></li><li><a href="global.html#computeZoomRange">computeZoomRange</a></li><li><a href="global.html#copyOpt">copyOpt</a></li><li><a href="global.html#countVisible">countVisible</a></li><li><a href="global.html#createBaseMapFinder">createBaseMapFinder</a></li><li><a href="global.html#createBaseMapStyleLoader">createBaseMapStyleLoader</a></li><li><a href="global.html#createDirectionalPopup">createDirectionalPopup</a></li><li><a href="global.html#createMap">createMap</a></li><li><a href="global.html#createMoveState">createMoveState</a></li><li><a href="global.html#createReadyState">createReadyState</a></li><li><a href="global.html#defBaseMaps">defBaseMaps</a></li><li><a href="global.html#defTerrainMap">defTerrainMap</a></li><li><a href="global.html#dropIconImage">dropIconImage</a></li><li><a href="global.html#ensureWorkerUrl">ensureWorkerUrl</a></li><li><a href="global.html#fastRingGroupToPolygons">fastRingGroupToPolygons</a></li><li><a href="global.html#findPointById">findPointById</a></li><li><a href="global.html#freezeCoordField">freezeCoordField</a></li><li><a href="global.html#getBaseMapOpacity">getBaseMapOpacity</a></li><li><a href="global.html#getBaseMapStyle">getBaseMapStyle</a></li><li><a href="global.html#getContourColor">getContourColor</a></li><li><a href="global.html#getMapObject">getMapObject</a></li><li><a href="global.html#getOptBaseMaps">getOptBaseMaps</a></li><li><a href="global.html#getPointAnchor">getPointAnchor</a></li><li><a href="global.html#getPointDraws">getPointDraws</a></li><li><a href="global.html#getSafeHref">getSafeHref</a></li><li><a href="global.html#getSetFields">getSetFields</a></li><li><a href="global.html#haltBaseMapSprite">haltBaseMapSprite</a></li><li><a href="global.html#isBaseMapShown">isBaseMapShown</a></li><li><a href="global.html#isBaseMapSpriteHalted">isBaseMapSpriteHalted</a></li><li><a href="global.html#isBaseMapsPaintOnlyDiff">isBaseMapsPaintOnlyDiff</a></li><li><a href="global.html#isBaseMapsStructuralDiff">isBaseMapsStructuralDiff</a></li><li><a href="global.html#isOptBaseMapsChanged">isOptBaseMapsChanged</a></li><li><a href="global.html#keepPointDraws">keepPointDraws</a></li><li><a href="global.html#listAttributionItems">listAttributionItems</a></li><li><a href="global.html#listOpt">listOpt</a></li><li><a href="global.html#maplibreVersion">maplibreVersion</a></li><li><a href="global.html#needBaseMapStyle">needBaseMapStyle</a></li><li><a href="global.html#needClassicWorker">needClassicWorker</a></li><li><a href="global.html#niceDistance">niceDistance</a></li><li><a href="global.html#offDelegatedListenersByLayer">offDelegatedListenersByLayer</a></li><li><a href="global.html#offLayerHover">offLayerHover</a></li><li><a href="global.html#optReader">optReader</a></li><li><a href="global.html#pointInRing">pointInRing</a></li><li><a href="global.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li><a href="global.html#ptOnSeg">ptOnSeg</a></li><li><a href="global.html#readAnchor">readAnchor</a></li><li><a href="global.html#readContourNums">readContourNums</a></li><li><a href="global.html#readDemTileSize">readDemTileSize</a></li><li><a href="global.html#readGradient">readGradient</a></li><li><a href="global.html#readImageBounds">readImageBounds</a></li><li><a href="global.html#readImageOpacity">readImageOpacity</a></li><li><a href="global.html#readImageSetNums">readImageSetNums</a></li><li><a href="global.html#readItems">readItems</a></li><li><a href="global.html#readLegendNumDig">readLegendNumDig</a></li><li><a href="global.html#readLevelColors">readLevelColors</a></li><li><a href="global.html#readLevelNums">readLevelNums</a></li><li><a href="global.html#readOptItem">readOptItem</a></li><li><a href="global.html#readOverlayOpacity">readOverlayOpacity</a></li><li><a href="global.html#readPointCircle">readPointCircle</a></li><li><a href="global.html#readPointDraw">readPointDraw</a></li><li><a href="global.html#readPointIcon">readPointIcon</a></li><li><a href="global.html#readPointNum">readPointNum</a></li><li><a href="global.html#readPointSet">readPointSet</a></li><li><a href="global.html#readPointType">readPointType</a></li><li><a href="global.html#readPopupGap">readPopupGap</a></li><li><a href="global.html#readPopupSizes">readPopupSizes</a></li><li><a href="global.html#readSetBase">readSetBase</a></li><li><a href="global.html#readSetIndex">readSetIndex</a></li><li><a href="global.html#readSetNums">readSetNums</a></li><li><a href="global.html#readText">readText</a></li><li><a href="global.html#recheckSinglePopupDir">recheckSinglePopupDir</a></li><li><a href="global.html#registerIconImage">registerIconImage</a></li><li><a href="global.html#renderImageSets">renderImageSets</a></li><li><a href="global.html#renderPointSets">renderPointSets</a></li><li><a href="global.html#resolveFeatureById">resolveFeatureById</a></li><li><a href="global.html#ringBBox">ringBBox</a></li><li><a href="global.html#ringsHaveCrossing">ringsHaveCrossing</a></li><li><a href="global.html#setBaseMapSprite">setBaseMapSprite</a></li><li><a href="global.html#setOverlayOpacity">setOverlayOpacity</a></li><li><a href="global.html#stopBaseMapSprite">stopBaseMapSprite</a></li><li><a href="global.html#switchBaseMap">switchBaseMap</a></li><li><a href="global.html#toggleOverlayVisible">toggleOverlayVisible</a></li><li><a href="global.html#touchOpt">touchOpt</a></li><li><a href="global.html#tryBuildPolygonGeometryFast">tryBuildPolygonGeometryFast</a></li><li><a href="global.html#updateBaseMapPaint">updateBaseMapPaint</a></li><li><a href="global.html#updateBaseMapsIncremental">updateBaseMapsIncremental</a></li><li><a href="global.html#updateTerrainExaggeration">updateTerrainExaggeration</a></li><li><a href="global.html#writeOpt">writeOpt</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">js/copyOpt.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * copyOpt.mjs
+ * 使用端所給設定之複製、走訪、列舉與寫回之單一來源(R21): 設定內之存取器讀取拋錯者視為未給, 其餘照常, 且不改寫原件。
+ * 使用端給之資料不得直接 cloneDeep、展開、深層監看或賦值: 任一鍵拋錯即使整份設定失敗
+ */
+import cloneDeep from 'lodash-es/cloneDeep.js'
+
+
+//物件之巢狀層數上限: 超過者視為未給, 不以堆疊溢位收場
+const DEPTH_MAX = 1000
+
+//整個無法讀取者(如已撤銷之 Proxy); 有別於值為 undefined
+const UNREADABLE = Symbol('unreadable')
+
+
+//讀取一鍵, 拋錯者回 UNREADABLE
+function readKey(o, k) {
+    try {
+        return o[k]
+    }
+    catch (err) {
+        return UNREADABLE
+    }
+}
+
+
+//Array.isArray 對已撤銷之 Proxy 拋錯
+function isArray(v) {
+    try {
+        return Array.isArray(v)
+    }
+    catch (err) {
+        return false
+    }
+}
+
+
+//自有而可列舉之鍵, 含 Symbol 鍵
+function ownKeys(o) {
+    let ks = Object.keys(o)
+    let ss = Object.getOwnPropertySymbols(o)
+    return ss.length === 0 ? ks : ks.concat(ss.filter((s) => Object.prototype.propertyIsEnumerable.call(o, s)))
+}
+
+
+function copyArray(v, seen, depth) {
+    let r = []
+    seen.set(v, r)
+    let n = v.length
+    for (let i = 0; i &lt; n; i++) {
+        let c = copyValue(readKey(v, i), seen, depth)
+        r.push(c === UNREADABLE ? undefined : c)
+    }
+    return r
+}
+
+
+function copyObject(v, seen, depth) {
+    let proto = Object.getPrototypeOf(v)
+    let plain = proto === Object.prototype || proto === null
+    let r = plain ? {} : Object.create(proto)
+    seen.set(v, r)
+    let ks = ownKeys(v)
+    for (let i = 0; i &lt; ks.length; i++) {
+        let k = ks[i]
+        let c = copyValue(readKey(v, k), seen, depth)
+        if (c === UNREADABLE) continue
+        if (plain &amp;&amp; k !== '__proto__') r[k] = c
+        else Object.defineProperty(r, k, { value: c, writable: true, enumerable: true, configurable: true }) //不經原型上之 setter
+    }
+    return r
+}
+
+
+function copyValue(v, seen, depth) {
+    if (v === UNREADABLE || v === null || typeof v !== 'object') return v
+    let c = seen.get(v)
+    if (c !== undefined) return c
+    if (depth >= DEPTH_MAX) return UNREADABLE
+    try {
+        if (Array.isArray(v)) return copyArray(v, seen, depth + 1)
+        if (Object.prototype.toString.call(v) === '[object Object]') return copyObject(v, seen, depth + 1)
+        return cloneDeep([v])[0] //Date、Map、TypedArray 等依 lodash; 包一層使無法複製者(DOM 元素、Error 等)保留原參照
+    }
+    catch (err) {
+        seen.delete(v) //只複製到一半者不得為他處所引用
+        return UNREADABLE
+    }
+}
+
+
+/**
+ * 複製使用端所給之設定, 結果與 lodash cloneDeep 相同(含類別實例之原型、共用與循環參照), 惟不拋錯:
+ * 讀取拋錯之鍵略去, 陣列之該元素為 undefined
+ * @param {*} v
+ * @returns {*} 整個無法讀取者為 undefined
+ */
+export function copyOpt(v) {
+    let r = copyValue(v, new Map(), 0)
+    return r === UNREADABLE ? undefined : r
+}
+
+
+function touchValue(v, seen, depth) {
+    if (v === null || typeof v !== 'object' || seen.has(v) || depth > DEPTH_MAX) return
+    seen.add(v)
+    try {
+        if (v.__v_skip || Object.isFrozen(v)) return
+        if (v.__v_isRef === true) return touchValue(readKey(v, 'value'), seen, depth + 1)
+        if (Array.isArray(v)) {
+            for (let i = 0; i &lt; v.length; i++) touchValue(readKey(v, i), seen, depth + 1)
+            return
+        }
+        let ks = Object.keys(v)
+        for (let i = 0; i &lt; ks.length; i++) touchValue(readKey(v, ks[i]), seen, depth + 1)
+    }
+    catch (err) {
+        //整個無法讀取者略過
+    }
+}
+
+
+/**
+ * 走訪設定之全部內容, 供 Vue 之監看函數收集相依: 範圍同 Vue 2.7 之 deep 監看(略過凍結者與標記 __v_skip 者), 惟讀取拋錯之鍵略過。
+ * 不用 deep 監看: 其走訪途中拋錯者監看建立不成, 該次及其後之設定皆不生效
+ * @param {*} v
+ */
+export function touchOpt(v) {
+    touchValue(v, new Set(), 0)
+}
+
+
+/**
+ * 讀取使用端所給陣列之一元素(原參照, 非副本)
+ * @param {*} v
+ * @param {Number|String} i 索引
+ * @returns {*} 非陣列、超出範圍或讀取拋錯者為 undefined
+ */
+export function readOptItem(v, i) {
+    let e = isArray(v) ? readKey(v, i) : undefined
+    return e === UNREADABLE ? undefined : e
+}
+
+
+/**
+ * 列出使用端所給陣列之各元素(原參照, 非副本), 讀取拋錯之元素為 undefined
+ * @param {*} v
+ * @returns {Array|null} 非陣列者為 null
+ */
+export function listOpt(v) {
+    try {
+        return isArray(v) ? Array.from({ length: v.length }, (_, i) => readOptItem(v, i)) : null
+    }
+    catch (err) {
+        return null
+    }
+}
+
+
+/**
+ * 寫回使用端之設定物件一鍵: 凍結、只有 getter 或 setter 拋錯而寫不進者不拋錯
+ * @param {Object} o
+ * @param {String} k
+ * @param {*} v
+ * @param {Function} [add] 原無此鍵時之新增方式(o, k, v), 如 Vue 之 $set
+ * @returns {Boolean} 是否已寫入
+ */
+export function writeOpt(o, k, v, add = Reflect.set) {
+    let has = () => Object.prototype.hasOwnProperty.call(o, k)
+    try {
+        if (has()) return Reflect.set(o, k, v)
+        if (!Object.isExtensible(o)) return false
+        add(o, k, v)
+        return has() //不看 add 之回傳: Vue 之 $set 回傳所設之值
+    }
+    catch (err) {
+        return false
+    }
+}
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Dec 27 2026 13:12:35 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

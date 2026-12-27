@@ -10,6 +10,7 @@ import isarr from 'wsemi/src/isarr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
+import { isBaseMapShown } from './numOpts.mjs'
 
 
 //下載失敗後自動再試之間隔(毫秒), 各自上一次失敗起算; 次數即陣列長度
@@ -48,7 +49,7 @@ export function getBaseMapStyle(url) {
  * @returns {Boolean}
  */
 export function needBaseMapStyle(bm) {
-    return isobj(bm) && bm.type === 'style' && !!bm.visible && isestr(bm.url)
+    return isobj(bm) && bm.type === 'style' && isBaseMapShown(bm) && isestr(bm.url)
 }
 
 

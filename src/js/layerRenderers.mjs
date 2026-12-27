@@ -20,6 +20,7 @@ import reverse from 'lodash-es/reverse.js'
 import isarr from 'wsemi/src/isarr.mjs'
 import isearr from 'wsemi/src/isearr.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import isstr from 'wsemi/src/isstr.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import oc from 'wsemi/src/color.mjs'
@@ -30,7 +31,8 @@ import flattenMultiPolygon from 'w-gis/src/flattenMultiPolygon.mjs'
 import invCoordMultiPolygonOrMultiPolyline from 'w-gis/src/invCoordMultiPolygonOrMultiPolyline.mjs'
 import splitAndProcGeoJSON from 'w-gis/src/splitAndProcGeoJSON.mjs'
 import { offDelegatedListenersByLayer } from './layerVisibility.mjs'
-import { readSetNums, readPointLineWidth, readImageBounds, readImageOpacity, readLegendNumDig } from './numOpts.mjs'
+import { dropIconImage } from './iconImages.mjs'
+import { optReader, readPointSet, getPointDraws, readGradient, readImageBounds, readImageOpacity, readLegendNumDig } from './numOpts.mjs'
 
 
 // ===== 工具函式 =====
@@ -425,6 +427,12 @@ export function getContourColor(k, n, gradient, funGetColor, polygonSet) {
 }
 
 
+//圖例可顯示之文字: 字串(含空字串)或有限數
+function isLegendText(v) {
+    return isstr(v) || Number.isFinite(v)
+}
+
+
 /**
  * 等值線圖例生成
  * @param {{ polygonSets: Array }} data
@@ -441,8 +449,9 @@ export function buildContourLegend(data, contourSet) {
             up = dig(range.up, numDig)
         }
         if (isfun(contourSet.legendTextFormater)) {
-            let r = contourSet.legendTextFormater({ low, up, legends, index: k })
-            low = get(r, 'low'); up = get(r, 'up'); delimiter = get(r, 'delimiter', delimiter)
+            let rd = optReader(contourSet.legendTextFormater({ low, up, legends, index: k }))
+            let text = (key, def) => rd(key, def, isLegendText, 'a string or a finite number') //缺漏或無法顯示者各自沿用計算值
+            low = text('low', low); up = text('up', up); delimiter = text('delimiter', delimiter)
         }
         return { low, up, delimiter }
     }
@@ -480,6 +489,16 @@ function removePointSetByKid(map, kid, tracked, store) {
 }
 
 
+//移除不再有任何點集合使用之圖標圖片; store.pointIconKeys 為各點集合(kid)所用之圖片鍵(預設圖標之鍵為各組共用)
+function releaseIcons(map, store, keys) {
+    if (keys.length === 0) return
+    let used = new Set([...store.pointIconKeys.values()].flatMap((s) => [...s]))
+    each(keys, (key) => {
+        if (!used.has(key)) dropIconImage(map, key)
+    })
+}
+
+
 /**
  * 渲染點圖層（circle + symbol，含叢集化；kid 識別 + 逐組差異跳過）
  * @param {Object} map
@@ -502,6 +521,7 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
     let store = getSetsStore(map)
     if (!store.pointRenderSeq) store.pointRenderSeq = {}
     if (!store.pointSetsPrev) store.pointSetsPrev = {}
+    if (!store.pointIconKeys) store.pointIconKeys = new Map()
 
     //kid 式過期清理: 曾渲染(或渲染中)而本輪已不在的組, 連同 layer/source/事件註冊一併移除
     //(pointRenderSeq 的 key 為 point-<kid>-src, 即「已知組」名冊)
@@ -513,6 +533,14 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
         let kid = sid.slice('point-'.length, -('-src'.length))
         if (!kidsNow[kid]) removePointSetByKid(map, kid, tracked, store)
     })
+    //隱藏中之組不在上列名冊而仍留其圖片(再顯示時不必重新載入), 故圖片另行清理
+    let iconKeysGone = []
+    each([...store.pointIconKeys.keys()], (kid) => {
+        if (kidsNow[kid]) return
+        iconKeysGone = iconKeysGone.concat([...store.pointIconKeys.get(kid)])
+        store.pointIconKeys.delete(kid)
+    })
+    releaseIcons(map, store, iconKeysGone)
 
     let setRenderPromises = []
     each(pointSets, (ps, kps) => {
@@ -524,9 +552,11 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
         let clusterCountId = `point-${kid}-cluster-count`
 
         //每 source 一個 render 序號: icon 非同步載入期間若資料再變更(或該組轉為隱藏/移除),
-        //舊輪 doRender 於載入完成後執行會以舊資料覆寫新資料, 故以序號作廢舊輪
-        store.pointRenderSeq[srcId] = (store.pointRenderSeq[srcId] || 0) + 1
-        let renderSeq = store.pointRenderSeq[srcId]
+        //舊輪 doRender 於載入完成後執行會以舊資料覆寫新資料, 故以序號作廢舊輪;
+        //序號於整張圖台遞增而不各組重來: 移除後以同一 key 加回者若再由 1 起算, 移除前仍在載入之舊輪會被當成現行者
+        store.pointSeq = (store.pointSeq || 0) + 1
+        let renderSeq = store.pointSeq
+        store.pointRenderSeq[srcId] = renderSeq
 
         if (!ps.visible) {
             removePointSetByKid(map, kid, tracked, store)
@@ -535,71 +565,60 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
 
         //逐組差異跳過(核心): 內容未變且 source 存在之組零觸碰(不 setData, 不動 icon), 僅參與最後的堆疊回歸
         if (store.pointSetsPrev[kid] && map.getSource(srcId) && isEqual(store.pointSetsPrev[kid], ps)) return
+        delete store.pointSetsPrev[kid] //本輪套用前即為「有未完成之變更」: 其間改回原內容者須重做, 否則載入中之圖片會蓋掉現行者
 
-        let psType = get(ps, 'type', 'circle')
-        let psIconSrc = get(ps, 'iconSrc', '')
-        let psIconSize = get(ps, 'iconSize', [25, 41])
-        let psIconAnchor = get(ps, 'iconAnchor', null)
-        let psIconKey = `point-icon-ps-${kid}`
-        let psLineWidth = readSetNums(ps, 1).lineWidth //圓點框線寬: 判準與元件正規化同一函數
+        let st = readPointSet(ps) //判準與元件正規化、彈窗同一組函數
+        let draws = getPointDraws(ps.points, st)
 
         let features = []
         let iconLoadTasks = []
-        let psIconRegistered = false
+        let iconKeys = new Set() //本輪已登錄之圖片
+        let iconKeysAll = store.pointIconKeys.get(kid) || new Set() //本組各輪登錄而尚未移除之圖片(含載入中者)
+        store.pointIconKeys.set(kid, iconKeysAll)
         let iconOffsets = {}
 
-        each(ps.points, (pt, kpt) => {
+        //icon 載入一律交 registerIcon(由其以內容比對去重/更新), 不在此以 hasImage 判斷——
+        //否則索引/內容變動時同 key 沿用舊圖造成 icon 錯置
+        let useIcon = (key, src, [w, h]) => {
+            if (!iconKeys.has(key)) iconLoadTasks.push(callbacks.registerIcon(key, src, w, h))
+            iconKeys.add(key); iconKeysAll.add(key)
+            return key
+        }
+
+        each(draws, (d, kpt) => {
+            let pt = ps.points[kpt]
             let ll = get(pt, 'latLng', null); if (!isarr(ll) || size(ll) < 2) return
-            let ptype = get(pt, 'type', null) || psType
+            let ptype = d.type
             //_kid 為主要識別(事件時查最新資料); _kps 僅作 kidToIndex 查無時的 fallback, 位移後即過期, 勿當主要索引使用
             let props = { _kid: kid, _kps: kps, _kpt: kpt, _ptype: ptype, _id: pt.id || '' }
 
             if (ptype === 'circle') {
-                props._radius = pt.radius || get(ps, 'size', 10)
-                props._fillColor = pt.fillColor || get(ps, 'fillColor', 'rgba(0,150,255,0.65)')
-                props._lineColor = pt.lineColor || get(ps, 'lineColor', 'rgba(255,255,255,1)')
-                props._lineWidth = readPointLineWidth(pt, psLineWidth)
+                props._radius = d.radius
+                props._fillColor = d.fillColor
+                props._lineColor = d.lineColor
+                props._lineWidth = d.lineWidth
             }
-            else if (ptype === 'icon') {
-                let ptIconSrc = get(pt, 'iconSrc', null) || psIconSrc
-                let ptIconSize = get(pt, 'iconSize', null) || psIconSize
-                let ptIconAnchor = get(pt, 'iconAnchor', null) || psIconAnchor
-
-                let eff = isestr(ptIconSrc) && isarr(ptIconSize) && size(ptIconSize) === 2 && isarr(ptIconAnchor) && size(ptIconAnchor) === 2
-                if (!eff) {
-                    ptIconSrc = iconDefault.src; ptIconSize = iconDefault.size
-                    ptIconAnchor = [ptIconSize[0] / 2, ptIconSize[1]]
+            else {
+                let { isOwnSrc, iconSrc, iconSize, iconAnchor } = d
+                if (iconSrc === '' || iconAnchor === null) { //未給圖片或定位位置(含無效)者用預設圖標
+                    iconSize = iconDefault.size
+                    iconAnchor = [iconSize[0] / 2, iconSize[1]]
+                    props._iconKey = useIcon(iconDefault.key, iconDefault.src, iconSize)
                     //預設 icon 的 popup/tooltip 錨點記在 feature props(存數值 Y 偏移: properties 內陣列會被 maplibre 序列化成字串)。
                     //不可回寫 pt 物件——渲染期 mutate 輸入資料會使逐輪 isEqual 恆不相等, 破壞逐組差異跳過
-                    if (!isarr(get(pt, 'popupAnchor', null)) && !isarr(get(ps, 'popupAnchor', null))) props._defPopupAnchorY = -ptIconSize[1]
-                    if (!isarr(get(pt, 'tooltipAnchor', null)) && !isarr(get(ps, 'tooltipAnchor', null))) props._defTooltipAnchorY = -ptIconSize[1]
+                    if (d.popupAnchor === null) props._defPopupAnchorY = -iconSize[1]
+                    if (d.tooltipAnchor === null) props._defTooltipAnchorY = -iconSize[1]
                 }
-
-                let ptIw = ptIconSize[0]; let ptIh = ptIconSize[1]
-                let iconKey
-                //icon 載入一律交 registerIcon(由其以內容指紋去重/更新), 不在此以 hasImage 判斷——
-                //否則索引/內容變動時同 key 沿用舊圖造成 icon 錯置
-                if (eff && isestr(get(pt, 'iconSrc', null))) {
-                    iconKey = `point-icon-pt-${kid}-${kpt}`
-                    iconLoadTasks.push(callbacks.registerIcon(iconKey, ptIconSrc, ptIw, ptIh))
+                else if (isOwnSrc) {
+                    props._iconKey = useIcon(`point-icon-pt-${kid}-${kpt}`, iconSrc, iconSize)
                 }
-                else if (eff && isestr(psIconSrc)) {
-                    if (!psIconRegistered) {
-                        let w = isarr(psIconSize) ? psIconSize[0] : 25; let h = isarr(psIconSize) ? psIconSize[1] : 41
-                        iconLoadTasks.push(callbacks.registerIcon(psIconKey, psIconSrc, w, h))
-                        psIconRegistered = true
-                    }
-                    iconKey = psIconKey
+                else if (isEqual(iconSize, st.iconSize)) {
+                    props._iconKey = useIcon(`point-icon-ps-${kid}`, iconSrc, iconSize)
                 }
-                else {
-                    let defKey = iconDefault.key
-                    iconLoadTasks.push(callbacks.registerIcon(defKey, ptIconSrc, ptIw, ptIh))
-                    iconKey = defKey
+                else { //沿用集合圖片而自給尺寸者, 識別鍵含尺寸(前綴另立, 使其不與任一 kid 之集合圖片同鍵)
+                    props._iconKey = useIcon(`point-icon-psz-${iconSize[0]}x${iconSize[1]}-${kid}`, iconSrc, iconSize)
                 }
-                props._iconKey = iconKey
-
-                let centerX = ptIw / 2; let centerY = ptIh / 2
-                iconOffsets[kpt] = [centerX - ptIconAnchor[0], centerY - ptIconAnchor[1]]
+                iconOffsets[kpt] = [iconSize[0] / 2 - iconAnchor[0], iconSize[1] / 2 - iconAnchor[1]]
             }
             //feature id 交由 source 的 generateId 產生(generateId 開啟時顯式 id 會被忽略)
             features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [ll[1], ll[0]] }, properties: props })
@@ -630,12 +649,13 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
         }
 
         let doRender = () => {
-            if (!map) return
+            if (!map.style) return //圖標載入期間地圖已被銷毀
             if (store.pointRenderSeq[srcId] !== renderSeq) return //已有較新一輪 render(或該組已移除), 放棄本輪避免舊資料覆寫
             //實際套用才記錄(供下一輪逐組差異跳過)。存「參考」而非快照, 其正確性依賴兩條契約:
             //1) vo.pointSets 僅在結構 diff 變更時整批換新物件(舊物件即成快照); 2) visible 走獨立路徑不進 isEqual。
             //若未來有人就地 mutate 正規化資料, 跳過判斷會誤判——請維持整批替換的更新模式
             store.pointSetsPrev[kid] = ps
+            sweepIcons()
             if (map.getSource(srcId)) {
                 map.getSource(srcId).setData(geojsonData)
                 if (map.getLayer(symbolId)) {
@@ -758,6 +778,15 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
                     map.getCanvas().style.cursor = ''; callbacks.onPointLeave()
                 })
             }
+        }
+
+        //本輪套用後, 移除本組已不使用之圖片。等地圖靜止(新圖磚已換上)才移除: 引擎於移除圖片時重新處理仍引用它之舊圖磚, 會報找不到圖片且圖標閃失
+        let sweepIcons = () => {
+            let olds = [...iconKeysAll].filter((key) => !iconKeys.has(key))
+            if (olds.length === 0) return
+            store.pointIconKeys.set(kid, new Set(iconKeys))
+            if (isfun(map.once)) map.once('idle', () => releaseIcons(map, store, olds))
+            else releaseIcons(map, store, olds)
         }
 
         if (iconLoadTasks.length > 0) {
@@ -1298,8 +1327,9 @@ export function renderContourSets(map, contourSets, tracked, callbacks) {
         if (!isarr(polygonSets) || polygonSets.err) return
 
         let n = polygonSets.length - 1
+        let gradient = readGradient(cs) //無法解析者為 null, 用預設色(元件正規化時已警告)
         polygonSets = lmap(polygonSets, (ps, k) => {
-            let color = getContourColor(k, n, cs.gradient, cs.getColor, ps)
+            let color = getContourColor(k, n, gradient, cs.getColor, ps)
             let lineColor = isestr(cs.lineColor) ? cs.lineColor : color
             return { ...ps, color, lineColor, fillColor: color }
         })

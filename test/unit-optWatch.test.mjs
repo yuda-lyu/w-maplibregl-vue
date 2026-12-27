@@ -672,6 +672,117 @@ describe('unit-optWatch', function() {
         }
     })
 
+    it('掛載時 opt.zoom 被地圖夾入範圍者寫回實際層級; 在範圍內者(含未給)不寫, 相差 1e-9 以內視為相同(R12-7)', async function() {
+        let run = async (z) => {
+            let o = mkOpt('pointSets', [mkSet('pointSets', 0)])
+            delete o.zoom
+            let vm = await T.mount({ ...o, ...z }, { load: false })
+            let r = ['zoom' in vm.opt, vm.opt.zoom]
+            vm.$destroy()
+            return r
+        }
+        assert.deepStrictEqual(await run({ zoom: 4.5, minZoom: 5 }), [true, 5])
+        assert.deepStrictEqual(await run({ zoom: 9, maxZoom: 8 }), [true, 8])
+        assert.deepStrictEqual(await run({}), [false, undefined])
+        assert.deepStrictEqual(await run({ zoom: '7' }), [true, '7'])
+        assert.deepStrictEqual(await run({ zoom: 1e-9, minZoom: 0, maxZoom: 0 }), [true, 1e-9])
+    })
+
+    it('移動停下而中心未變者不改寫 opt.center(陣列仍為同一個), 改變者寫入新值(R12)', async function() {
+        let vm = await T.mount(mkOpt('pointSets', [mkSet('pointSets', 0)]))
+        let c = vm.opt.center
+        vm.map.userMove([23.5, 121], 10)
+        await T.settle()
+        assert.strictEqual(vm.opt.zoom, 10)
+        assert.strictEqual(vm.opt.center, c)
+        vm.map.userMove([23.5, 121.5])
+        await T.settle()
+        assert.deepStrictEqual([[...vm.opt.center], [...c]], [[23.5, 121.5], [23.5, 121]])
+        vm.$destroy()
+    })
+
+    it('panelsOrder: 陣列者照用其副本, 其餘為預設順序; 內容未變者不更換', async function() {
+        let vm = await T.mount({ ...mkOpt('pointSets', [mkSet('pointSets', 0)]), panelsOrder: ['panelZoom', 'panelScale'] })
+        let p = vm.panelsOrder
+        assert.deepStrictEqual([...p], ['panelZoom', 'panelScale'])
+        assert.notStrictEqual(p, vm.opt.panelsOrder)
+        vm.opt.panelLabels.title = 'P'
+        await T.settle()
+        assert.strictEqual(vm.panelsOrder, p)
+        for (let bad of [5, null, []]) {
+            vm.opt.panelsOrder = ['panelZoom']
+            await T.settle()
+            assert.deepStrictEqual([...vm.panelsOrder], ['panelZoom'])
+            vm.opt.panelsOrder = bad
+            await T.settle()
+            assert.deepStrictEqual([...vm.panelsOrder], ['panelBaseMaps', 'panelLabels', 'panelScale', 'panelCompassRose', 'panelCompass3d', 'panelZoom', 'panelItems', 'panelLegends'], JSON.stringify(bad))
+        }
+        vm.$destroy()
+    })
+
+    it('minZoom 大於 maxZoom 之警告:建圖後由元件於兩值之組合改變時再發, 其他設定改變與回復有效者不發(R12)', async function() {
+        let msgs = []
+        let warn0 = console.warn
+        console.warn = (...args) => msgs.push(args.map(String).join(' '))
+        try {
+            let vm = await T.mount({ ...mkOpt('pointSets', [mkSet('pointSets', 0)]), minZoom: 12, maxZoom: 10 })
+            let steps = [
+                [() => {}, 0], //建圖時之一次由建圖處發出, 此處為替身
+                [() => {
+                    vm.opt.panelLabels.title = 'P'
+                }, 0],
+                [() => {
+                    vm.opt.minZoom = 13
+                }, 1],
+                [() => {
+                    vm.opt.maxZoom = 9
+                }, 2],
+                [() => {
+                    vm.opt.minZoom = 5
+                }, 2],
+                [() => {
+                    vm.opt.minZoom = 13
+                }, 3],
+            ]
+            for (let [act, n] of steps) {
+                act()
+                await T.settle()
+                assert.strictEqual(msgs.length, n, JSON.stringify(msgs))
+            }
+            vm.$destroy()
+        }
+        finally {
+            console.warn = warn0
+        }
+        assert.ok(msgs.every((m) => m.includes('忽略 minZoom')), JSON.stringify(msgs))
+    })
+
+    it('縮放結束而移動仍持續(moveend 尚未發出)時即寫回層級, 中心待移動停下(R12)', async function() {
+        let vm = await T.mount(mkOpt('pointSets', [mkSet('pointSets', 0)]))
+        let c = vm.opt.center
+        vm.map.st.zoom = 7.5
+        vm.map.st.center = [24, 120]
+        vm.map.fire('zoomend')
+        assert.deepStrictEqual([vm.opt.zoom, vm.currentZoom, vm.opt.center === c], [7.5, 7.5, true])
+        vm.map.fire('moveend')
+        assert.deepStrictEqual([vm.opt.zoom, [...vm.opt.center]], [7.5, [24, 120]])
+        await T.settle()
+        vm.$destroy()
+    })
+
+    it('切換投影時層級與中心被地圖改動而不發 zoomend、moveend: 於 projectiontransition 寫回 opt; 未改動者不寫(R12-6)', async function() {
+        let vm = await T.mount(mkOpt('pointSets', [mkSet('pointSets', 0)]))
+        let c = vm.opt.center
+        vm.map.fire('projectiontransition')
+        assert.strictEqual(vm.opt.center, c)
+        vm.map.st.zoom = 7.5
+        vm.map.st.center = [24, 120]
+        vm.map.fire('projectiontransition')
+        assert.deepStrictEqual([vm.opt.zoom, [...vm.opt.center], vm.currentZoom, [...vm.currentCenter]], [7.5, [24, 120], 7.5, [24, 120]])
+        await T.settle()
+        vm.$destroy()
+    })
+
     // ===== 面板之經緯度文字 =====
 
     describe('面板之經緯度文字: 掛載時與改 opt 所引起之移動停下後, 為地圖中心(R12)', function() {

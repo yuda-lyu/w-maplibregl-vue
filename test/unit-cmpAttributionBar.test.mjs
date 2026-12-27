@@ -10,6 +10,7 @@
 //   J-off   R24: 銷毀後不留監聽、觀察與計時
 //   J-size  maxWidth、maxHeight: 「圖台較窄(較矮)時隨之縮小」
 //   J-height @vue-event attrib-height: 「type為'bar'時為底部資訊列」之高度
+//   J-note  @vue-event attrib-note-height: 「不可收合之來源於列內放不下而一直浮於列上時, 該文字於底部資訊列上方所占之高度(含與資訊列之間距10)」「沒有者為0(初始即沒有者不送)」「會自行收起之來源文字與圖資來源面板不計」
 //   J-scale panelScale.position: 「type為'bar'時比例尺固定於底部資訊列之左側」
 //
 // 真瀏覽器之顯示、版面與計時由 test/e2e-attributionbar.test.mjs 驗證。
@@ -478,6 +479,74 @@ describe('unit-cmpAttributionBar', function() {
         })
     })
 
+    describe('CB6 一直浮著之來源文字所占之高度', function() {
+
+        const KEEP = { attributionCollapsible: false }
+
+        it('CB6a 不可收合而放不下者為其高加間距; 放得下、可收合、沒有來源、圖台隱藏者為 0', async function() {
+            for (let [label, bms, width, want] of [
+                ['不可收合而放不下', [raster('b', LONG, KEEP)], 360, 26],
+                ['折成兩行', [raster('b', `${LONG}<br>X`, KEEP)], 360, 42],
+                ['不可收合而放得下', [raster('b', FIT, KEEP)], 360, 0],
+                ['可收合而放不下', [raster('b', LONG)], 360, 0],
+                ['不可收合者放得下, 與可收合者合計放不下', [raster('b', 'K', KEEP), overlay('o', LONG)], 360, 0],
+                ['可收合而圖台極窄', [raster('b', LONG)], 20, 0],
+                ['沒有來源而圖台極窄', [raster('b', '')], 20, 0],
+                ['圖台隱藏', [raster('b', LONG, KEEP)], 0, 0],
+                ['圖台寬 1', [raster('b', LONG, KEEP)], 1, 26],
+            ]) {
+                assert.equal((await mount(bms, { width })).vm.getNoteHeight(), want, label) //J-note
+            }
+        })
+
+        it('CB6d 剛好放得下(文字寬等於可用寬)者不浮著, 再窄 1px 即浮著; 浮著而圖台隱藏者通知圖台元件', async function() {
+            let h = await mount([raster('b', FIT, KEEP)], { width: 360 })
+            let w = 360 - (h.vm.room - h.vm.widthKeep)
+            let n = 0
+            h.vm.$on('note-size', () => {
+                n += 1
+            })
+            await h.resize(w)
+            assert.deepEqual([n, h.vm.widthKeep, h.vm.getNoteHeight()], [0, h.vm.room, 0]) //J-note
+            await h.resize(w - 1)
+            assert.deepEqual([n > 0, h.vm.getNoteHeight()], [true, 26]) //J-note
+            n = 0
+            await h.resize(0)
+            assert.deepEqual([n, h.vm.getNoteHeight()], [1, 0]) //J-note
+        })
+
+        it('CB6b 可收合者收起後只以仍浮著者計; 圖資來源面板不計; 換成可收合者歸 0', async function() {
+            let h = await mount([raster('b', LONG, KEEP), overlay('o', 'O<br>O')])
+            assert.equal(h.vm.getNoteHeight(), 42)
+            await h.see(1)
+            await tick(h, 5000)
+            assert.deepEqual([h.read().note, h.vm.getNoteHeight()], [LONG, 26]) //J-note
+            await h.click(h.find('clsBarBtn')[0])
+            assert.equal(h.vm.getNoteHeight(), 26) //J-note
+            await h.set('baseMaps', [raster('b', LONG)])
+            applyBaseMaps(h.map, [raster('b', LONG)])
+            await h.frame()
+            assert.equal(h.vm.getNoteHeight(), 0) //J-note
+        })
+
+        it('CB6c 該高度可能改變時通知圖台元件: 出現、尺寸改變、消失; 與其無關之改變不通知', async function() {
+            let h = await mount([raster('b', FIT, KEEP)])
+            let n = 0
+            h.vm.$on('note-size', () => {
+                n += 1
+            })
+            await h.resize(358)
+            assert.equal(n, 0)
+            await h.resize(354)
+            assert.deepEqual([n, h.vm.getNoteHeight()], [1, 26]) //J-note
+            assert.deepEqual([...h.vm.noteSizer.els], [h.vm.$refs.note])
+            h.resizeNote()
+            assert.equal(n, 2) //J-note
+            await h.resize(360)
+            assert.deepEqual([n, h.vm.getNoteHeight(), h.vm.noteSizer.els.size], [3, 0, 0]) //J-note
+        })
+    })
+
     describe('CB4 重新列出之時機與次數', function() {
 
         it('CB4a 與標示有關之地圖事件才重新列出; 同一次重繪內之多次事件只列一次; 內容未變不改動資料', async function() {
@@ -517,7 +586,7 @@ describe('unit-cmpAttributionBar', function() {
             h.root.click() //同一輪內兩次, 只留一個計時
             h.vm.$destroy()
             assert.deepEqual(Object.values(h.map.handlers).map((v) => v.length), [0, 0, 0, 0, 0]) //J-off
-            assert.deepEqual([h.root.listeners.length, h.doc.listeners.length, h.countFrames(), h.vm.sizeObserver.closed, h.vm.noteObserver.closed], [0, 0, 0, true, true]) //J-off
+            assert.deepEqual([h.root.listeners.length, h.doc.listeners.length, h.countFrames(), h.vm.sizeObserver.closed, h.vm.noteObserver.closed, h.vm.noteSizer.closed], [0, 0, 0, true, true, true]) //J-off
             mock.timers.tick(60000)
             assert.deepEqual([h.vm.expired, h.vm.inClick], [false, true], '計時不再觸發') //J-off
         })
@@ -590,6 +659,45 @@ describe('unit-cmpAttributionBar 圖台元件之接線', function() {
         }
         assert.deepEqual(hs, [30, 40, 0, 28]) //J-height
         assert.deepEqual(t.errors, [])
+    })
+
+    it('CB5d 一直浮著之來源文字之高度: 延後送出當下之值, 相同者不送; 資訊列移除者歸 0, 不影響 attrib-height; 銷毀後不送', async function() {
+        let log = []
+        let on = Object.fromEntries(['attrib-height', 'attrib-note-height'].map((k) => [k, (v) => log.push([k, v])]))
+        let vm = await t.mount({ panelBaseMaps: { baseMaps: [bm] }, panelAttribution: { type: 'bar' } }, { on })
+        let bar = findAll(view(vm), isBar)[0]
+        assert.deepEqual([bar.ref, typeof bar.on['note-size']], ['attribBar', 'function'], '已接收資訊列之通知')
+        await wait()
+        assert.deepEqual(log.splice(0), [['attrib-height', 28]]) //J-note: 初始即沒有者不送
+        let h = 0
+        let notify = async (...hs) => {
+            for (h of hs) bar.on['note-size']()
+            assert.deepEqual(log, [], '不得於通知內送出')
+            await wait()
+            return log.splice(0)
+        }
+        vm.$refs.attribBar = { getNoteHeight: () => h }
+        assert.deepEqual(await notify(0), []) //J-note
+        assert.deepEqual(await notify(26, 42), [['attrib-note-height', 42]]) //J-note
+        assert.deepEqual(await notify(42), [])
+        assert.equal(vm.attribHeight, 28, '底部兩角之面板不隨之移動') //R24 第 10 點
+        delete vm.$refs.attribBar
+        t.Vue.set(vm.opt, 'panelAttribution', { type: 'strip' })
+        await t.settle()
+        await wait()
+        assert.deepEqual(log.splice(0).sort(), [['attrib-height', 0], ['attrib-note-height', 0]]) //J-note
+        vm.$refs.attribBar = { getNoteHeight: () => 9 }
+        bar.on['note-size']()
+        vm.$destroy()
+        bar.on['note-size']()
+        await wait()
+        assert.deepEqual([log, t.errors], [[], []]) //J-note
+        let n = 0
+        vm.updateNoteHeight = () => {
+            n += 1
+        }
+        bar.on['note-size']()
+        assert.equal(n, 0, '銷毀後不再排入')
     })
 
     it('CB5c 載入期間不出現資訊列, 高度為 0; 銷毀後不再更新高度', async function() {

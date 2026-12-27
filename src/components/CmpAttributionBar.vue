@@ -136,6 +136,10 @@ export default {
         fitsAll() {
             return this.widthAll <= this.room
         },
+        /** 是否有一直浮於列上之來源文字: 不可收合者於列內放不下 */
+        noteKept() {
+            return this.root.width > 0 && this.keepHtml !== '' && this.widthKeep > this.room
+        },
 
         /** 列內與浮動之來源文字(擇一, 另一為空字串); 圖資來源面板開啟時, 可收合者改由面板列出 */
         shown() {
@@ -193,6 +197,7 @@ export default {
         items(v) {
             if (v.length === 0) this.open = false
         },
+        'noteKept': 'onNoteSize',
         'open': 'layout',
         'panelsOrder': 'layout', //角落內之面板換序, 角落之尺寸不變而無尺寸通知
     },
@@ -224,6 +229,7 @@ export default {
             this.seen = e.intersectionRatio >= 0.5
             this.setTimer()
         }, { threshold: 0.5 })
+        this.noteSizer = new ResizeObserver(this.onNoteSize)
         this.refresh() //尺寸於開始觀察後之首次通知量得
     },
     updated() {
@@ -237,6 +243,7 @@ export default {
         document.removeEventListener('visibilitychange', this.setTimer)
         this.sizeObserver.disconnect()
         this.noteObserver.disconnect()
+        this.noteSizer.disconnect()
         cancelAnimationFrame(this.frame)
         clearTimeout(this.timer)
         clearTimeout(this.clickTimer)
@@ -282,12 +289,16 @@ export default {
         syncNote() {
             let el = this.$refs.note || null
             if (el === this.noteEl) return
-            if (this.noteEl) this.noteObserver.unobserve(this.noteEl)
+            if (this.noteEl) {
+                this.noteObserver.unobserve(this.noteEl)
+                this.noteSizer.unobserve(this.noteEl)
+            }
             this.noteEl = el
             this.seen = false
             this.setTimer()
             if (!el) return
             this.noteObserver.observe(el)
+            this.noteSizer.observe(el)
             this.layout()
         },
         //使用者操作地圖, 浮動文字即收起。拖曳、鍵盤、點擊之事件帶有 originalEvent; 單次滾輪者不一定帶, 另以滾輪縮放中判斷; 縮放按鈕與指北針者為點擊之同一輪內開始之移動
@@ -300,6 +311,18 @@ export default {
             this.clickTimer = setTimeout(() => {
                 this.inClick = false
             }, 0)
+        },
+
+        // ===== 一直浮著之來源文字所占之高度 =====
+
+        //該高度可能已改變: 由圖台元件於延後後以 getNoteHeight 取當下之值
+        onNoteSize() {
+            this.$emit('note-size')
+        },
+        /** 一直浮著之來源文字於列上所占之高度(含與列之間距), 沒有者為 0; 會自行收起者不計 */
+        getNoteHeight() {
+            let el = this.$refs.note
+            return this.noteKept && el ? el.offsetHeight + PAD : 0
         },
 
         // ===== 版面 =====

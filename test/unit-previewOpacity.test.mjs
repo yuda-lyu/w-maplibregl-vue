@@ -233,15 +233,13 @@ describe('unit-previewOpacity', function() {
         assert.strictEqual(previewOverlayOpacity(mapAny, { a: ras('ovA') }, 'ovA', 0.5), false)
         assert.strictEqual(previewOverlayOpacity(mapAny, { 0: ras('ovA'), length: 1 }, 'ovA', 0.5), false)
         assert.strictEqual(paintsAny.length, 0)
-        //陣列內夾 null/undefined 元素: 為無效狀態(applyBaseMaps 本身即無法處理), 回 false 不拋錯
-        for (let b of [[null, ...bms], [undefined, ...bms]]) {
-            let r
-            assert.doesNotThrow(() => {
-                r = previewOverlayOpacity(map, b, 'ovA', 0.5)
-            })
-            assert.strictEqual(r, false)
-        }
         assert.strictEqual(map.paints.length, 0)
+        //陣列內夾 null/undefined 元素: 略過該元素, 其他條目不受影響(R21: 無效之底圖條目略過)
+        for (let b of [[null, ...bms], [undefined, ...bms]]) {
+            assert.strictEqual(previewOverlayOpacity(map, b, 'ovA', 0.5), true)
+            assert.strictEqual(previewOverlayOpacity(map, b, 'zzz', 0.5), false)
+        }
+        assert.strictEqual(map.paints.splice(0).length, 2)
         //圖層尚未加入(未呼叫 applyBaseMaps)
         let bmsNew = [ras('ovA')]
         let mapEmpty = genMap()

@@ -8,6 +8,7 @@
 //   J-keep   baseMaps[i].attributionCollapsible: 「給false: 一律直接列出, 放不下時一直浮於列上並可折行」
 //   J-size   maxHeight: 「超出者於面板內捲動, 圖台較矮時隨之縮小」
 //   J-height @vue-event attrib-height: 「type為'bar'時為底部資訊列」
+//   J-note  @vue-event attrib-note-height: 「不可收合之來源於列內放不下而一直浮於列上時, 該文字於底部資訊列上方所占之高度(含與資訊列之間距10)」「沒有者為0(初始即沒有者不送)」「會自行收起之來源文字與圖資來源面板不計」
 //   J-clean  R24: 來源文字只留文字、連結與少數不帶屬性之標籤, 列內、浮動文字、面板三處皆同
 //   J-paint  R24: 執行期只改 logo、attributionInline、attributionCollapsible 者不重建來源、不重抓圖磚
 //   J-float  R24: 浮動文字與面板不蓋住縮放按鈕; 窄圖台又有寬圖例者仍須可讀
@@ -433,6 +434,85 @@ describe('e2e-attributionbar', function() {
             return [getComputedStyle(e).overflowY, e.scrollTop > 0]
         })
         assert.deepEqual(box, ['auto', true])
+        endCheck()
+    })
+
+    it('E2E-B14 不可收合者一直浮著: 送出其於資訊列上方所占之高度, 折行、放得下、換底圖皆隨之; 可收合者不送; 自有面板據以讓位', async function() {
+        await mount(genOpt(2, { showMs: 600000 }), { width: 900, height: 600 })
+        //自有面板: 高度上限依兩事件讓位
+        await ev(() => {
+            let own = document.createElement('div')
+            own.id = 'own'
+            own.style.cssText = 'position:absolute;left:10px;top:10px;width:60px;height:2000px;z-index:11;background:#fcc'
+            document.querySelector('#e2eHost').appendChild(own)
+            let hs = { 'attrib-height': 28, 'attrib-note-height': 0 }
+            let fit = () => {
+                own.style.maxHeight = `calc(100% - ${hs['attrib-height'] + hs['attrib-note-height'] + 20}px)`
+            }
+            fit()
+            Object.keys(hs).forEach((k) => window.__d.vm.$on(k, (v) => {
+                hs[k] = v
+                fit()
+            }))
+        })
+        let notes = () => ev(() => window.__d.log.filter((v) => v.k === 'attrib-note-height').map((v) => v.v))
+        let own = () => ev(() => {
+            let { left, top, right, bottom } = document.querySelector('#own').getBoundingClientRect()
+            return { left, top, right, bottom }
+        })
+        let setWidth = (w) => ev((px) => {
+            window.__d.vm.$el.style.maxWidth = `${px}px` //寬度由父層給定, 重繪時會寫回, 故以上限改變
+        }, w)
+        let waitLast = (label, n) => waitUntilExist(page, label, (k) => window.__d.log.filter((v) => v.k === 'attrib-note-height').length === k, { arg: n })
+        await setWidth(360)
+        await waitNote('Provider A')
+        assert.deepEqual(await notes(), [], '可收合者不送') //J-note
+        let show = (name) => ev((s) => {
+            window.__d.parent.opt.panelBaseMaps.baseMaps.filter((v) => v.colorShade !== '').forEach((v) => {
+                v.visible = v.name === s
+            })
+        }, name)
+        await show('乙')
+        await waitNote('Provider C')
+        await waitLast('首次送出', 1)
+        for (let [i, w] of [[0, 360], [1, 200]]) {
+            if (i > 0) await setWidth(w)
+            await waitLast(`寬 ${w}`, i + 1)
+            let [v, o, hs] = [await read(), await own(), await notes()]
+            assert.equal(hs[i], Math.round(v.bar.top - v.noteRect.top), `寬 ${w}`) //J-note
+            assert.ok(o.bottom <= v.noteRect.top && !cross(o, v.noteRect), JSON.stringify([o, v.noteRect]))
+        }
+        let hs = await notes()
+        assert.ok(hs[1] > hs[0], JSON.stringify(hs)) //J-note: 較窄者折行較多
+        await clickBtn()
+        await page.locator('#e2eHost .clsBarList .clsBarBtn').click()
+        await setWidth(360)
+        await waitLast('回到 360', 3)
+        await setWidth(900)
+        await waitLast('放得下', 4)
+        await setWidth(360)
+        await waitLast('再次放不下', 5)
+        await show('甲')
+        await waitLast('換成可收合者', 6)
+        assert.deepEqual((await notes()).slice(2), [hs[0], 0, hs[0], 0]) //J-note
+        assert.deepEqual((await read()).heights, [28], '浮動文字不計入 attrib-height') //J-height
+        endCheck()
+    })
+
+    it('E2E-B15 自有面板之層級: 11 以下者不蓋「圖資來源」面板, 其關閉鈕點得到; 對照: 12 者蓋住', async function() {
+        await mount(genOpt(), { width: 360, height: 600 })
+        await waitUntilExist(page, '圖資來源鈕', () => !!document.querySelector('#e2eHost .clsBar .clsBarBtn'))
+        await clickBtn()
+        let hit = (z) => ev((zIndex) => {
+            let own = document.querySelector('#own') || document.createElement('div')
+            own.id = 'own'
+            own.style.cssText = `position:absolute;left:0;top:0;width:360px;height:572px;z-index:${zIndex};background:#fcc`
+            document.querySelector('#e2eHost').appendChild(own)
+            let r = document.querySelector('#e2eHost .clsBarList .clsBarBtn').getBoundingClientRect()
+            let e = document.elementFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2)
+            return e.id === 'own' ? 'own' : (e.closest('.clsBarList') ? 'list' : e.outerHTML.slice(0, 80))
+        }, z)
+        assert.deepEqual([await hit(10), await hit(11), await hit(12)], ['list', 'list', 'own']) //README〈自有面板的層級與讓位〉
         endCheck()
     })
 

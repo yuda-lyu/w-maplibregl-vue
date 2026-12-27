@@ -8,6 +8,7 @@
 //   - 下載: 全域 fetch 換成本機替身, 一律回空樣式, 網址記於 fetched(未給底圖清單者用內建清單, 其預設底圖須下載樣式檔, 不換即真的連外)
 import { createRequire } from 'module'
 import cloneDeep from 'lodash-es/cloneDeep.js'
+import { computeBasicOpt } from '../../src/js/configProcessor.mjs'
 import { loadWithStubs, removeTmp } from './loadWithStubs.mjs'
 
 const Vue = createRequire(import.meta.url)('vue')
@@ -16,8 +17,8 @@ const RENDERS = TYPES.map((t) => `render${t[0].toUpperCase()}${t.slice(1)}`)
 
 function createFakeMap(opt) {
     let hs = {}
-    let o = opt || {}
-    let st = { zoom: o.zoom ?? 6, center: [...(o.center || [23.5, 121.1])], min: o.minZoom ?? 0, max: o.maxZoom ?? 22, pan: null, calls: [] }
+    let o = computeBasicOpt(opt) //同 mapCore: 位姿與層級範圍之讀取不拋錯
+    let st = { zoom: o.zoom, center: [...o.center], min: o.minZoom, max: o.maxZoom, pan: null, calls: [] }
     let clamp = (z) => Math.min(Math.max(z, st.min), st.max)
     st.zoom = clamp(st.zoom) //同 maplibre: 建圖時即夾入範圍
     let fire = (t, e) => [...(hs[t] || [])].forEach((f) => f(e || {}))
@@ -181,7 +182,8 @@ export async function loadMountOpt(nameTmp) {
     //使用者點擊、移入第 kpt 個點(未給 key 之組, 其識別碼為索引): 同繪圖端, 觸發當下才取該點之資料
     let firePoint = (name) => (vm, kps = 0, kpt = 0) => {
         let evs = vm.map.pointEvents
-        evs[name](evs.getPointData(String(kps), kpt), evs.getPointSetData(String(kps)), { _ptype: 'circle', _kid: String(kps) }, [121, 23])
+        let pt = evs.getPointData(String(kps), kpt)
+        evs[name](pt, evs.getPointSetData(String(kps)), { _ptype: 'circle', _kid: String(kps), _radius: pt.radius }, [121, 23])
     }
     let clickPoint = firePoint('onPointClick')
     let enterPoint = firePoint('onPointEnter')
