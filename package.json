@@ -1,12 +1,12 @@
 {
   "name": "w-maplibregl-vue",
-  "version": "1.0.152",
+  "version": "1.0.153",
   "description": "以Vue2封裝maplibre-gl之互動式網頁地圖元件套件",
   "main": "dist/w-maplibregl-vue.umd.js",
   "dependencies": {
     "maplibre-gl": "6.22.0",
-    "w-gis": "^1.1.85",
-    "wsemi": "^1.9.128"
+    "w-gis": "^1.1.86",
+    "wsemi": "^1.9.129"
   },
   "devDependencies": {
     "@vue/cli-plugin-babel": "^5.0.8",
@@ -21,10 +21,10 @@
     "eslint-plugin-vue": "^9.10.0",
     "pngjs": "^7.0.0",
     "vue": "^2.7.16",
-    "w-jsonview-tree": "^1.0.58",
-    "w-package-tools": "^1.1.44",
-    "w-package-tools-e2e": "^1.0.102",
-    "w-playwright": "^1.0.18"
+    "w-jsonview-tree": "^1.0.59",
+    "w-package-tools": "^1.1.45",
+    "w-package-tools-e2e": "^1.0.103",
+    "w-playwright": "^1.0.19"
   },
   "scripts": {
     "serve": "vue-cli-service serve",
