@@ -14,7 +14,7 @@
 //   J-diff isBaseMapsPaintOnlyDiff/isBaseMapsStructuralDiff 之函式說明(僅 paint → P1; 僅順序/可見性/paint → 增量; 其餘 → 完整重建)
 import assert from 'assert'
 import { createBaseMapStyleLoader, getBaseMapStyle } from '../src/js/baseMapStyles.mjs'
-import { applyBaseMaps, applyTerrain, createBaseMapFinder, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, toggleOverlayVisible, updateBaseMapPaint, updateBaseMapsIncremental } from '../src/js/basemapManager.mjs'
+import { addBaseMapStyles, applyBaseMaps, applyTerrain, createBaseMapFinder, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, previewOverlayOpacity, setOverlayOpacity, switchBaseMap, toggleOverlayVisible, updateBaseMapPaint, updateBaseMapsIncremental } from '../src/js/basemapManager.mjs'
 import defBaseMaps from '../src/js/defBaseMaps.mjs'
 
 
@@ -436,6 +436,158 @@ describe('unit-basemapManager', function() {
         assert.strictEqual(m2.layers[0].paint['fill-opacity'], 0.8)
         let m3 = genMap(); applyBaseMaps(m3, [raster({ opacity: 1.5 })])
         assert.strictEqual(m3.layers[0].paint['raster-opacity'], 1)
+    })
+
+    //以下各案之規格句出自規則帳本 R8(底圖之識別鍵)、R31(圖磚網址之組成)
+    let layerIds = (bms) => {
+        let map = genMap()
+        applyBaseMaps(map, bms)
+        return bms.map((bm, k) => {
+            let i = map.layers.findIndex((l) => createBaseMapFinder(bms)(l.source) === bm)
+            return i < 0 ? `第 ${k} 筆沒有圖層` : map.layers[i].id
+        })
+    }
+    let permute = (arr) => arr.length < 2 ? [arr] : arr.flatMap((v, i) => permute(arr.toSpliced(i, 1)).map((r) => [v, ...r]))
+    let cityUrl = 'https://x/tj.json'
+    let cityLayers = ['層甲', '層乙', '層丙']
+    let genCity = () => cityLayers.map((layer) => vector({ name: layer, url: cityUrl, layer }))
+
+    it('U84 只差中文圖層名之條目各有自己之圖層; 由來源找回之條目即為該筆', function() {
+        let map = genMap()
+        let bms = genCity()
+        assert.deepStrictEqual(captureWarn(() => applyBaseMaps(map, bms)), [])
+        assert.deepStrictEqual(map.layers.map((l) => l['source-layer']), cityLayers) //R8: 各條目皆加入
+        assert.strictEqual(new Set(layerIds(bms)).size, 3)
+        let find = createBaseMapFinder(bms)
+        assert.deepStrictEqual(map.layers.map((l) => find(l.source).name), cityLayers)
+    })
+
+    it('U85 識別鍵不因次序而變: 名稱相近、內容完全相同與以 __2 結尾者任意重排, 各內容之鍵不變且皆不重複; 重排不重建', function() {
+        let bms = [...genCity(), wms({ name: 'a' }), wms({ name: 'b' }), wms({ name: 'c', layers: '0__2' })]
+        let ids = layerIds(bms)
+        assert.strictEqual(new Set(ids).size, 6, JSON.stringify(ids)) //R8: 一律不重複
+        for (let id of ids.slice(0, 3)) assert.match(id, /^basemap-layer-vector_https___x_tj_json____line___[0-9a-f]{8}$/) //R8: 原鍵之後加內容之短雜湊
+        for (let list of permute(bms)) {
+            let now = layerIds(list)
+            //內容完全相同之 a、b 只換先後, 其餘各筆之鍵與原次序時相同
+            assert.deepStrictEqual(bms.slice(0, 3).map((bm) => now[list.indexOf(bm)]), ids.slice(0, 3)) //R8
+            assert.strictEqual(now[list.indexOf(bms[5])], ids[5])
+            assert.deepStrictEqual([now[list.indexOf(bms[3])], now[list.indexOf(bms[4])]].sort(), ids.slice(3, 5).sort())
+        }
+        //名稱相近之三筆刪去任一筆, 其餘兩筆之鍵不變
+        bms.slice(0, 3).forEach((bm, i) => {
+            assert.deepStrictEqual(layerIds(bms.filter((v) => v !== bm)), ids.filter((v, j) => j !== i)) //R8
+        })
+        //兩內容之短雜湊恰相同者: 鍵仍不重複, 亦不因次序而變
+        let pair = ['層荭一', '層佄丅'].map((layer) => vector({ name: layer, url: cityUrl, layer }))
+        let idsPair = layerIds(pair)
+        assert.deepStrictEqual(idsPair.map((id) => id.replace(/__2$/, '').slice(-8)), ['c8533cb8', 'c8533cb8'])
+        assert.notStrictEqual(idsPair[0], idsPair[1]) //R8
+        assert.deepStrictEqual(layerIds(pair.toReversed()), idsPair.toReversed()) //R8
+        //只差 | 落在哪一欄者亦為不同內容
+        let bars = [raster({ url: 'https://x/a|b' }), raster({ url: 'https://x/a', layer: 'b|' })]
+        assert.deepStrictEqual(layerIds(bars.toReversed()), layerIds(bars).toReversed())
+        assert.strictEqual(isBaseMapsStructuralDiff(bms, bms.toReversed()), false) //J-diff: 僅順序
+        assert.strictEqual(isBaseMapsStructuralDiff(genCity(), genCity().slice(0, 2)), true) //J-diff: 刪除
+    })
+
+    it('U86 沒有相近者之識別鍵: 內容之非英數字元改為底線; 內容完全相同者自第二個起加 __2、__3', function() {
+        let bms = [raster(), wms(), wms(), wms(), vector({ url: cityUrl, layer: '道路', colorShade: 'dark' })]
+        assert.deepStrictEqual(layerIds(bms), [
+            '_https___x__z___y___x__png____',
+            'wms_https___x_wms____0',
+            'wms_https___x_wms____0__2',
+            'wms_https___x_wms____0__3',
+            'vector_https___x_tj_json____line_dark_',
+        ].map((v) => `basemap-layer-${v}`)) //R8
+    })
+
+    it('U87 名稱相近之條目: 切換顯示、透明度(提交與預覽)、逐筆、整份與增量更新皆只作用於該筆', function() {
+        let bms = genCity().map((bm, i) => ({ ...bm, visible: true, opacity: [0.2, 0.4, 0.6][i] }))
+        let map = genMap()
+        map.setLayoutProperty = (id, k, x) => {
+            map.layers.find((l) => l.id === id).layout[k] = x
+        }
+        applyBaseMaps(map, bms)
+        let shown = () => map.layers.map((l) => l.layout.visibility)
+        let names = () => map.paints.splice(0).filter((p) => p.prop === 'line-opacity').map((p) => [map.getLayer(p.id)['source-layer'], p.val])
+        toggleOverlayVisible(map, bms, 1)
+        assert.deepStrictEqual([shown(), bms.map((bm) => bm.visible)], [['visible', 'none', 'visible'], [true, false, true]]) //R8
+        assert.strictEqual(setOverlayOpacity(map, bms, 2, 0.9), true)
+        assert.deepStrictEqual(names(), [['層丙', 0.9]])
+        previewOverlayOpacity(map, bms, '層乙', 0.3)
+        assert.deepStrictEqual(names(), [['層乙', 0.3]])
+        updateBaseMapPaint(map, bms, 0)
+        assert.deepStrictEqual(names(), [['層甲', 0.2]])
+        updateBaseMapPaint(map, bms) //未給索引者為全部
+        assert.deepStrictEqual(names(), [['層甲', 0.2], ['層乙', 0.4], ['層丙', 0.9]])
+        bms[0].opacity = 0.7
+        updateBaseMapsIncremental(map, bms) //次序、顯示與樣式一併變更時所用者, 亦更新樣式
+        assert.deepStrictEqual(names(), [['層甲', 0.7], ['層乙', 0.4], ['層丙', 0.9]])
+    })
+
+    it('U88 一輪處理只算一次識別鍵: 讀取條目網址之次數隨筆數等比增加', function() {
+        let count = (n, run) => {
+            let num = 0
+            let bms = Array.from({ length: n }, (v, i) => Object.defineProperty(raster({ name: `n${i}`, colorShade: 'light' }), 'url', {
+                enumerable: true,
+                get: () => {
+                    num++
+                    return `https://x${i}/{z}/{y}/{x}.png`
+                },
+            }))
+            let map = genMap()
+            map.setLayoutProperty = () => {}
+            applyBaseMaps(map, bms)
+            num = 0
+            run(map, bms)
+            return num
+        }
+        for (let [label, run] of [
+            ['全部更新', (map, bms) => updateBaseMapPaint(map, bms)],
+            ['增量更新', (map, bms) => updateBaseMapsIncremental(map, bms)],
+            ['切換底圖', (map, bms) => switchBaseMap(map, bms, 1)],
+            ['補加樣式檔底圖', (map, bms) => addBaseMapStyles(map, bms)],
+        ]) {
+            let [a, b] = [count(20, run), count(80, run)]
+            assert.ok(a >= 20 && b <= a * 4, `${label} 20 筆 ${a} 次、80 筆 ${b} 次`)
+        }
+    })
+
+    it('U89 WMS 之 layers: 各圖層名逐一編碼, 服務端解出者即原名稱; 逗號、冒號與斜線照舊, 已編碼者不重複編碼', function() {
+        for (let [layers, exp, decoded = layers] of [
+            ['0', '0'],
+            [12, '12', '12'],
+            ['a,b', 'a,b'],
+            ['ws:road/main', 'ws:road/main'],
+            ['圖層#1&x=2', '%E5%9C%96%E5%B1%A4%231%26x%3D2'],
+            ['a b,c+d', 'a%20b,c%2Bd'],
+            ['%E5%9C%96,圖', '%E5%9C%96,%E5%9C%96', '圖,圖'],
+            ['100%', '100%25'],
+            ['{z}', '%7Bz%7D'],
+        ]) {
+            let [url] = specOf(wms({ layers })).tiles
+            assert.ok(url.includes(`&LAYERS=${exp}&STYLES=&`), url) //R31
+            let q = new URL(url).searchParams
+            assert.deepStrictEqual([q.get('LAYERS'), q.get('STYLES'), q.get('x')], [decoded, '', null])
+        }
+        for (let layers of [undefined, null, '']) {
+            assert.ok(specOf(wms({ layers })).tiles[0].includes('&LAYERS=&STYLES=&'))
+        }
+    })
+
+    it('U90 圖磚網址含多處 {s} 者全部代入, 同一網址用同一子網域', function() {
+        assert.deepStrictEqual(specOf(raster({ url: '//{s}.x/{s}/{z}/{x}/{y}.png?h={s}' })).tiles, ['a', 'b', 'c'].map((s) => `https://${s}.x/${s}/{z}/{x}/{y}.png?h=${s}`)) //R31
+        assert.deepStrictEqual(specOf(raster({ url: 'https://{s}.x/{z}/{x}/{y}.png' })).tiles, ['a', 'b', 'c'].map((s) => `https://${s}.x/{z}/{x}/{y}.png`))
+    })
+
+    it('U91 地圖沒有樣式內容(繪圖環境遺失期間)時操作樣式檔底圖者: 視為沒有圖層, 不拋錯, 條目之顯示狀態照改', function() {
+        for (let style of [undefined, null, {}]) {
+            let map = { ...genMap(), getStyle: () => style }
+            let bms = [{ name: 's', type: 'style', url: 'https://x/style.json', colorShade: '', visible: true }]
+            toggleOverlayVisible(map, bms, 0)
+            assert.deepStrictEqual([bms[0].visible, map.layers, map.paints], [false, [], []]) //R8: 圖層尚未加入者不動作
+        }
     })
 
 })

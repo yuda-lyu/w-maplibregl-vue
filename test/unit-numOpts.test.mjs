@@ -385,6 +385,19 @@ describe('unit-numOpts', function() {
             for (let v of [null, undefined, 'lng', 5, { 0: 'lng', length: 1 }]) assert.deepStrictEqual(run(v), ['lng', 'lat', 'zoom'], JSON.stringify(v))
         })
 
+        it('panelLabels.useItems: 只收 lng、lat、zoom, 其餘略過; 順序與重複照所給者; 不改寫原陣列', function() {
+            let run = (v) => computePanelLabels({ panelLabels: { useItems: v } }).useItems
+            for (let [v, exp] of [
+                [['zoom', 'lat', 'zoom'], ['zoom', 'lat', 'zoom']],
+                [['lat', 'msg', 'title', 'lng'], ['lat', 'lng']],
+                [['a', 'Zoom', ' lng', '', null, 5, {}, ['lat']], []],
+            ]) {
+                let v0 = [...v]
+                assert.deepStrictEqual(run(v), exp, JSON.stringify(v))
+                assert.deepStrictEqual(v, v0)
+            }
+        })
+
         it('panelZoom 之五個顏色: 須為有內容之字串, 其餘取預設; 不讀繼承鍵, 讀取拋錯不影響其他鍵', function() {
             let defs = { backgroundColor: 'rgba(255,255,255,0.95)', backgroundColorHover: 'rgba(230,230,230,1)', iconColor: '#000', iconColorHover: '#000', lineColor: '#ccc' }
             let run = (o) => {
@@ -480,6 +493,16 @@ describe('unit-numOpts', function() {
             for (let [label, v] of BAD) {
                 assert.strictEqual(offsetOf(v)[1], -5, `gap=${label}`)
             }
+        })
+
+        it('插槽是否有內容(hasPopupSlot): 可縮放外框內之元素與非空白文字算; 外框之把手、空白文字與佔位註解不算, 沒有外框者為否', function() {
+            let el = (cls = '') => ({ nodeType: 1, classList: { contains: (c) => c === cls } })
+            let text = (v) => ({ nodeType: 3, textContent: v })
+            let comment = { nodeType: 8, textContent: 'v-if' }
+            let run = (childNodes) => pm.hasPopupSlot({ firstElementChild: { childNodes } })
+            assert.deepStrictEqual([[el()], [text('a')], [comment, el('rpf-handle'), el('x')], [text(' '), text(' a ')]].map(run), [true, true, true, true])
+            assert.deepStrictEqual([[], [comment], [text(' \n')], [el('rpf-handle'), el('rpf-handle'), text(''), comment]].map(run), [false, false, false, false])
+            assert.deepStrictEqual([undefined, null, { firstElementChild: null }].map((v) => pm.hasPopupSlot(v)), [false, false, false])
         })
 
         //open, 以指定方向與額外偏移開彈窗; 回傳地圖引擎所收之偏移與彈窗記錄
@@ -588,7 +611,7 @@ describe('unit-numOpts', function() {
             assert.deepStrictEqual([map.icons.k.width, map.icons.k.height], [3, 3])
         })
 
-        it('載入中又換內容: 較舊者較晚完成亦不覆寫; 換回原內容者沿用載入中之那一次', async function() {
+        it('載入中又換內容: 較舊者較晚完成亦不覆寫; 每鍵只留最新一筆載入中者, 換回原內容者重新載入', async function() {
             let map = iconMap()
             let ps = [pm.registerIconImage(map, 'k', src('x'), 2, 2), pm.registerIconImage(map, 'k', src('y'), 3, 3)]
             imgs[1].onload()
@@ -597,11 +620,27 @@ describe('unit-numOpts', function() {
             assert.strictEqual(map.icons.k.width, 3)
 
             ps = [pm.registerIconImage(map, 'j', src('x'), 2, 2), pm.registerIconImage(map, 'j', src('y'), 3, 3), pm.registerIconImage(map, 'j', src('x'), 2, 2)]
-            assert.strictEqual(imgs.length, 4) //第三次為載入中之第一份
+            assert.deepStrictEqual(imgs.slice(2).map((img) => img.src), ['', '', src('x')]) //被取代者中止載入
+            imgs[4].onload()
+            await ps[2]
+            assert.strictEqual(map.icons.j.width, 2)
             imgs[3].onload()
-            imgs[2].onload()
+            imgs[2].onerror() //中止者由瀏覽器通知
             await Promise.all(ps)
             assert.strictEqual(map.icons.j.width, 2)
+        })
+
+        it('連續換 1,000 種內容: 載入中者恆為一筆, 最後之圖登錄後為 0 筆; 全部等候者皆結束', async function() {
+            let map = iconMap()
+            let ps = []
+            for (let i = 0; i < 1000; i++) {
+                ps.push(pm.registerIconImage(map, 'k', src(`n${i}`), 2, 2 + i))
+                assert.strictEqual(Object.keys(map.__wmlgvIconPending).length, 1)
+            }
+            assert.deepStrictEqual([imgs.length, imgs.filter((img) => img.src !== '').length], [1000, 1])
+            for (let img of [...imgs].reverse()) img.onload()
+            await Promise.all(ps)
+            assert.deepStrictEqual([map.icons.k.height, Object.keys(map.__wmlgvIconPending)], [1001, []])
         })
 
         it('不同識別鍵互不影響; 載入失敗者仍結束, 其後可重新載入', async function() {
@@ -620,19 +659,24 @@ describe('unit-numOpts', function() {
             assert.deepStrictEqual(Object.keys(map.icons).sort(), ['a', 'b'])
         })
 
-        it('回傳之 Promise 於圖片登錄後才完成: 載入中之同內容得同一個 Promise, 他內容先載入完成者不影響之; 已登錄者亦回 Promise', async function() {
+        it('回傳之 Promise 於圖片登錄後才完成: 載入中之同內容得同一個 Promise; 被他內容取代者於其載入結束時完成, 其間不影響新者; 已登錄者亦回 Promise', async function() {
             let map = iconMap()
+            let done = []
             let p1 = pm.registerIconImage(map, 'k', src('x'), 2, 2)
             assert.strictEqual(pm.registerIconImage(map, 'k', src('x'), 2, 2), p1)
             let p2 = pm.registerIconImage(map, 'k', src('y'), 3, 3)
+            assert.notStrictEqual(p2, p1)
+            assert.strictEqual(pm.registerIconImage(map, 'k', src('y'), 3, 3), p2)
+            p1.then(() => done.push(1))
+            p2.then(() => done.push(2))
+            imgs[0].onerror()
+            await p1
+            assert.deepStrictEqual([done, Object.keys(map.icons)], [[1], []])
+            assert.strictEqual(pm.registerIconImage(map, 'k', src('y'), 3, 3), p2)
             imgs[1].onload()
             await p2
-            assert.strictEqual(pm.registerIconImage(map, 'k', src('x'), 2, 2), p1)
-            assert.strictEqual(imgs.length, 2)
-            imgs[0].onload()
-            await p1
-            assert.strictEqual(map.icons.k.width, 2)
-            assert.ok(pm.registerIconImage(map, 'k', src('x'), 2, 2) instanceof Promise)
+            assert.deepStrictEqual([map.icons.k.width, imgs.length], [3, 2])
+            assert.ok(pm.registerIconImage(map, 'k', src('y'), 3, 3) instanceof Promise)
             assert.strictEqual(imgs.length, 2)
         })
     })
@@ -989,7 +1033,7 @@ describe('unit-numOpts', function() {
                 ['panelBaseMaps', (o) => computePanelBaseMaps(o, [], null, null, [], {}).panelBaseMaps, { show: true, position: 'topleft', ...size, baseMaps: [{ url: 'u' }], terrainMap: {}, 自訂: 1 }],
                 ['panelCompassRose', (o) => computePanelCompassRose(o, {}), { show: true, position: 'topleft', size: 5, 自訂: 1 }],
                 ['panelCompass3d', computePanelCompass3d, { show: true, position: 'topleft', size: 5, 自訂: 1 }],
-                ['panelLabels', computePanelLabels, { show: true, position: 'topleft', ...size, title: 'x', lng: 'x', useItems: ['a'], 自訂: 1 }],
+                ['panelLabels', computePanelLabels, { show: true, position: 'topleft', ...size, title: 'x', lng: 'x', useItems: ['lat'], 自訂: 1 }],
                 ['panelItems', computePanelItems, { show: true, position: 'topleft', ...size, 自訂: 1 }],
                 ['panelZoom', computePanelZoom, { show: true, position: 'topleft', backgroundColor: 'red', iconColor: 'red', lineColor: 'red', 自訂: 1 }],
                 ['panelScale', computePanelScale, { show: true, position: 'topleft', 自訂: 1 }],
@@ -1204,6 +1248,12 @@ describe('unit-numOpts', function() {
             expectWarn(() => computePanelLabels({ panelLabels: bad('show') }), 'show', 'a boolean')
             expectWarn(() => computePanelLabels({ panelLabels: { debug: true, title: 5 } }), 'title', 'a string')
             expectWarn(() => computePanelLabels({ panelLabels: bad('useItems') }), 'useItems', 'an array')
+            for (let [d1, d2, num] of [[true, undefined, 1], [undefined, true, 1], [true, true, 1], [undefined, undefined, 0]]) { //opt 或面板設定之 debug
+                let run = (useItems) => () => computePanelLabels({ debug: d1, panelLabels: { debug: d2, useItems } })
+                if (num) expectWarn(run(['lng', SECRET]), 'useItems', 'an array of \'lng\', \'lat\', \'zoom\'')
+                assert.strictEqual(warnsOf(run(['lng', SECRET])).length, num, `${d1} ${d2}`)
+                assert.deepStrictEqual(warnsOf(run(['lng', 'lng'])), [], '全部有效者不警告')
+            }
             expectWarn(() => computeBasicOpt({ debug: true, panelBackgroundColor: 5 }), 'panelBackgroundColor', 'a string')
             for (let [key, desc] of [
                 ['clusterPointsLevelValues', 'an array of 2 strictly increasing numbers'],

@@ -390,7 +390,53 @@ export default {
 </script>
 ```
 
+### 點擊圖徵與彈窗
+
+- **有給彈窗插槽**(`point-popup`、`polyline-popup`、`polygon-popup`、`geojson-popup`、`contour-popup`)者,點擊該型圖徵即開啟彈窗,內容為插槽的內容。
+- **沒有插槽內容**者,點擊只呼叫回呼(如 `opt.pointSetsClick`),不開彈窗。要由程式開啟時,呼叫公開方法 `popupPoint({ point })` 或 `popupFeatureById('polylineSet-0')`:彈窗顯示該圖徵的 `title` 與 `msg`。
+- 兩種彈窗皆依 `opt.popupResize` 調整大小。
+- `popupPoint` 的 `point.id` 與 `opt.pointSets` 內某點相同者,顯示該點的資料;其餘(含未給 `id` 或為空字串)顯示所給的點。
+
+```js
+opt.pointSetsClick = ({ point }) => {
+    wmaplibreglvue.popupPoint({ point }) // 沒有給插槽 point-popup 時, 點擊後顯示標題與說明
+}
+```
+
+### 以 HTML 顯示的欄位
+
+下列欄位以 HTML 顯示。內容含外來的文字(使用者輸入、其他系統的資料)時,請先跳脫再給:
+
+| 欄位 | 顯示處 |
+| --- | --- |
+| `contourSets[i].legendMsg` | 等值線圖例的副標題 |
+| `contourSets[i].legendTextFormater`、`legendTextExtra` 回傳的文字 | 等值線圖例的各色階 |
+| `attribution`(底圖、地形) | 來源標示;資訊列只保留部分標籤,見[上文](#底部資訊列optpanelattribution) |
+
+其餘文字欄位(如各組與各點的 `title`、`msg`)由本元件顯示時,一律照原文顯示。
+
+### 樣式檔底圖(`type: 'style'`)的快取
+
+樣式檔於首次顯示時下載,其後於同一頁面內依網址快取:多個圖台共用,反覆切換不重新下載。最多保留 64 份,超過時移除最久未使用者,之後需要時再下載。服務端更新樣式檔後,重新載入頁面或換一個網址(如加上版本參數)才會取得新的內容。
+
 ## Breaking changes
+
+Versions later than 1.0.153 show the title and the message of a feature as plain text when no popup slot is given, encode the layer names of WMS base maps, and keep the order of the layers when base maps are replaced. Valid options are drawn as before, except for the rows below.
+
+Changes relative to 1.0.153:
+
+| Item | Before | Now |
+| --- | --- | --- |
+| `popupPoint(obj)`, `popupFeatureById(id)` without content in the popup slot | an empty popup was opened | the popup shows `title` and `msg` as given (HTML is not interpreted) and follows `opt.popupResize`. For formatted content, give the slot, for example `point-popup` |
+| A click on a feature without content in the popup slot | an empty popup was opened | no popup is opened; the callback is called as before. To show the title and the message, call `popupPoint({ point })` in `opt.pointSetsClick` |
+| `popupPoint(obj)` whose `point` has no `id`, or an empty one | could show another point without an `id` | shows the given point |
+| `contourSets[i].title` in the legend | was not shown in the same way as in the panel of the layers | shown as given (HTML is not interpreted), as in the panel of the layers. For formatted content, use `legendMsg` |
+| `opt.panelLabels.useItems` with values other than `'lng'`, `'lat'` and `'zoom'` | shown as rows without a value | ignored. With `opt.debug` a warning is logged |
+| Entries of `baseMaps` that only differ in characters other than letters and digits, for example two vector layers with Chinese names | the ids of their map layers (`basemap-layer-…`) depended on the order of the list: a change of the order loaded their tiles again, and an entry whose layer name ends with `__2`, `__3` and so on could be missing on the map | the ids end with a short code and do not depend on the order, and no entry is missing; the ids of all other entries stay the same. Code that uses these ids should read them from `getMapObject().getStyle()` |
+| `baseMaps[i].layers` of type `wms` | added to the URL without encoding, so that names with characters such as `#`, `&` or `+` did not reach the server | each name is encoded, commas still separate the names. Names that are already percent-encoded are kept. Give a space as a space (or `%20`), not as `+` |
+| `{s}` that occurs more than once in `baseMaps[i].url` | only the first one was replaced | all are replaced, with the same subdomain within one URL |
+| `baseMaps` replaced, or the terrain changed, while the map is shown | the order of the layers of one type could change, and icons that were loaded late could end up below the base map | the order stays as before the change |
+| `opt.clusterPoints` turned on while the map is shown | point sets with icons that were loaded late were not clustered | all point sets are clustered |
 
 Versions later than 1.0.151 use the current lists in `opt` when layers are shown or hidden, accept a position that the parent rounds and writes back, and keep changes made while the WebGL context is lost. Valid options are drawn as before.
 
@@ -521,6 +567,8 @@ Changes relative to 1.0.143:
 | feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
 
 ## Changes
+
+Versions later than 1.0.153 accept feature data and settings with objects that are used several times or refer to each other, for example points whose custom data refers back to the point; each object is processed once. The style files of base maps are cached for at most 64 URLs per page (see [above](#樣式檔底圖type-style的快取)), and the work per change no longer grows with the square of the number of base maps. Behavior that can affect existing code is listed under [Breaking changes](#breaking-changes).
 
 Versions later than 1.0.151 recover from a lost WebGL context with the current `opt` (see [above](#webgl-繪圖環境遺失)), no longer keep moving the map when the parent rounds `opt.center` or `opt.zoom` and writes it back (see [above](#父層取位後寫回)), and use the current lists when layers are shown or hidden (see [above](#圖層顯隱圖層面板與-modifyitemsvisible)). Behavior that can affect existing code is listed under [Breaking changes](#breaking-changes).
 

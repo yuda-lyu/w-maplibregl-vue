@@ -86,7 +86,7 @@ describe('unit-optWatch', function() {
         },
     }
     const mkSet = (t, i) => ({ msg: '', title: `s${i}`, visible: true, [COORD[t]]: mkCoord[t](i / 10) })
-    const mkOpt = (t, sets) => ({ zoom: 8, center: [23.5, 121], panelBaseMaps: { baseMaps: [] }, panelLabels: { show: true, title: 'T', useItems: ['a'] }, [`${t}Click`]: null, ...(sets ? { [t]: sets } : {}) })
+    const mkOpt = (t, sets) => ({ zoom: 8, center: [23.5, 121], panelBaseMaps: { baseMaps: [] }, panelLabels: { show: true, title: 'T', useItems: ['lng'] }, [`${t}Click`]: null, ...(sets ? { [t]: sets } : {}) })
     //每次呼叫皆不同之標題: 多步測試中重複給同一值者 Vue 不會觸發
     let nTitle = 0
     const newTitle = () => `t${++nTitle}`
@@ -607,12 +607,30 @@ describe('unit-optWatch', function() {
             vm.$destroy()
         })
 
+        it('底圖清單多筆同時只改透明度, 或只改名稱與次序: 整份更新一次, 不逐筆呼叫', async function() {
+            let bms = ['a', 'b', 'c'].map((name) => ({ name, type: 'raster', url: `https://${name}/{z}/{y}/{x}.png`, colorShade: '', visible: true, opacity: 1 }))
+            let vm = await T.mount({ ...mkOpt('pointSets', null), panelBaseMaps: { baseMaps: bms } })
+            let run = async (change) => {
+                vm.map.ops.length = 0
+                change(vm.opt.panelBaseMaps)
+                await T.settle()
+                return vm.map.ops.filter((v) => /BaseMap/.test(v))
+            }
+            assert.deepStrictEqual(await run((p) => p.baseMaps.forEach((bm) => {
+                bm.opacity = 0.5
+            })), ['updateBaseMapPaint'])
+            assert.deepStrictEqual((await run((p) => {
+                p.baseMaps = p.baseMaps.toReversed().map((bm) => ({ ...bm, name: `${bm.name}2` }))
+            })).filter((v) => v !== 'addBaseMapStyles'), ['updateBaseMapsIncremental'])
+            vm.$destroy()
+        })
+
         it('以索引改 panelLabels.useItems', async function() {
             let vm = await mountBare()
-            vm.opt.panelLabels.useItems[0] = 'b'
+            vm.opt.panelLabels.useItems[0] = 'lat'
             vm.opt.pointSets[0].title = 'Z'
             await T.settle()
-            assert.deepStrictEqual(vm.panelLabels.useItems, ['b'])
+            assert.deepStrictEqual(vm.panelLabels.useItems, ['lat'])
             vm.$destroy()
         })
 

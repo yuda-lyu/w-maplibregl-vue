@@ -19,9 +19,9 @@
       **層級**:四角面板 10,來源標示行與資訊列 11,浮動文字與「圖資來源」面板 12;根節點不自成堆疊層,自有面板須給 11 以下(README〈自有面板的層級與讓位〉).改任一層級者,README 之表與 E2E-B15 須一併改.
   11. **銷毀或改回 `'strip'`** 即解除全部地圖監聽、點擊與頁籤監聽、尺寸與可見觀察、待執行之重繪與計時.
 - **why**:①部分服務要求「不需操作即可看到」來源,窄圖台又放不下多個來源之全文;收合與否由條款決定,故以欄位逐筆給定,不由版面決定.②自 TileJSON、樣式檔與使用端來源取得之文字不受本套件控制,以 `v-html` 顯示即可能執行程式.③maplibre 於圖層增刪、顯隱與每張圖磚載入都發事件,疊加層多時逐次重算會拖慢拖曳.
-- **站點全集(2026-12-26)**:來源文字之 `v-html` 5 處,皆在 `CmpAttributionBar.vue`(列內 1、量測 2、面板 1、浮動 1),皆取自已清除之 `items`;`WMaplibreglVue.vue` 另有 6 處,為等值線圖例之標題與文字(使用端自給),不屬本條.`cleanAttribution` 之呼叫 1 處(`items`),`getSafeHref(` 之呼叫 2 處(標誌、清除內之連結),`readTexts(` 之呼叫 3 處(`computePanelZoom`、`computePanelAttribution` 之顏色與 `text`),內建清單之 `attributionCollapsible: false,` 2 筆.
+- **站點全集(2026-12-26)**:來源文字之 `v-html` 5 處,皆在 `CmpAttributionBar.vue`(列內 1、量測 2、面板 1、浮動 1),皆取自已清除之 `items`;`WMaplibreglVue.vue` 另有 5 處,為等值線圖例之 `legendMsg` 與格式化後之文字(使用端自給,文件載明以 HTML 顯示;圖例之 `title` 自 2026-12-29〔晚於 1.0.153〕起以文字顯示),不屬本條.`cleanAttribution` 之呼叫 1 處(`items`),`getSafeHref(` 之呼叫 2 處(標誌、清除內之連結),`readTexts(` 之呼叫 3 處(`computePanelZoom`、`computePanelAttribution` 之顏色與 `text`),內建清單之 `attributionCollapsible: false,` 2 筆.
 - **盤點**(於套件根執行,`grep -c` 之數須與上列相符):
-  - `grep -c "v-html=" src/components/CmpAttributionBar.vue` → 5;`grep -c "v-html=" src/components/WMaplibreglVue.vue` → 6.增加者須確認其值已經清除.
+  - `grep -c "v-html=" src/components/CmpAttributionBar.vue` → 5;`grep -c "v-html=" src/components/WMaplibreglVue.vue` → 5.增加者須確認其值已經清除.
   - `grep -rn "map(cleanAttribution)" src --include=*.vue --include=*.mjs` → 1 列;`grep -rnE "[^n] getSafeHref\(" src --include=*.mjs` → 2 列.
   - `grep -cE "[ .]readTexts\(" src/js/configProcessor.mjs` → 4(定義 1、呼叫 3).
   - `grep -c "attributionCollapsible: false," src/js/defBaseMaps.mjs` → 2.新增內建底圖時先查其條款是否許收合.

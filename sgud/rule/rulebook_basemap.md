@@ -18,10 +18,19 @@
 
 ## R8 底圖欄位執行期變更之路徑
 
-- **要求**:`processPanelBaseMaps` 依差異函式分三路——僅 paint 欄位(`colorFillExtrusion`、`opacity`)→ P1 `updateBaseMapPaint`;僅 `visible`/`name`/順序(+paint)→ P2 `updateBaseMapsIncremental`(`name` 自 2026-11-06 起,見下〈2026-11-06 修訂〉);其餘一切欄位(含 minzoom/maxzoom 等 source 欄位)→ P3 `applyBaseMaps` 完整重建.新增 source 欄位不需改差異函式;key 衍生(`baseMapKey`)與 layer/source id 不含 source 選填欄位.
+- **要求**:`processPanelBaseMaps` 依差異函式分三路——僅 paint 欄位(`colorFillExtrusion`、`opacity`)→ P1 `updateBaseMapPaint`;僅 `visible`/`name`/順序(+paint)→ P2 `updateBaseMapsIncremental`(`name` 自 2026-11-06 起,見下〈2026-11-06 修訂〉);其餘一切欄位(含 minzoom/maxzoom 等 source 欄位)→ P3 `applyBaseMaps` 完整重建.新增 source 欄位不需改差異函式;識別鍵(`baseMapKeys`,見下〈識別鍵〉)與 layer/source id 不含 source 選填欄位.
+- **識別鍵(`baseMapKeys`;2026-12-29 ml1881 改定,晚於 1.0.153)**:底圖之圖層與來源 id 為 `basemap-layer-<鍵>`、`basemap-src-<鍵>`,同一清單內之鍵一律不重複,且不因清單次序而變(內容完全相同者之間除外).
+  1. 內容＝`type`、`url`、`layer`、`layerType`、`colorShade`、`layers` 六欄;鍵＝六欄以 `|` 相接後,非英數字元改為 `_`.
+  2. 內容不同而所得之鍵相同者(如只差中文圖層名),**該群全部條目**於鍵後加 `_<內容之 md5 前 8 碼>`:只加其中幾條者,鍵即取決於次序.
+  3. 內容完全相同者,第二個起加 `__2`、`__3`…;已為他人所用者(名稱本就以 `__2` 結尾)續增.不加雜湊者先取鍵,他人避開.
+  4. 沒有相撞者之鍵只由第 1 點決定(升版不改其 id).
+  5. 一輪處理只算一次鍵並往下傳(`createLayerIdsFinder`、`createBaseMapFinder`、`updateBaseMapPaint` 之 `idx` 未給即全部);不得於逐條目之迴圈內呼叫 `baseMapKeys`:每次皆走訪整份清單,條目多時計算量為平方.
+  - why:改前相撞者以出現次序加尾碼,鍵隨次序而變:只換次序即被視為結構變更而整組重抓圖磚;尾碼又可與他條目之鍵相同(圖層名本就以 `__2` 結尾),其一不會加入地圖,顯隱與透明度作用於別條.
+  - 盤點:`git grep -nE --untracked "baseMapKeys\(" -- src/js/basemapManager.mjs` → 定義 1、呼叫 7 列(`isBaseMapsStructuralDiff` 一列 2 次),皆在迴圈之外.
+  - 測試:`unit-basemapManager` U84～U88(U86 釘住沒有相撞者之字面值).
 - **盤點**:`Grep "BASEMAP_PAINT_STATE|stripPaint" src/js/basemapManager.mjs`(paint 清單只在此二處).
 - **測試**:U5、U14;E2E-B(執行期加 maxzoom 即生效).
-- **2026-11-06 修訂(ma327)**:`BASEMAP_PAINT_STATE` 加入 `name`(F5):僅 `name` 變更(含與可見性、順序、paint 同改)走 P2 增量,不重建、不重抓圖磚,面板名稱照常更新;`name` 與 source 欄位(maxzoom/minzoom 等)同改仍走 P3.`name` 為純顯示欄位(圖層 id 由 `baseMapKey` 衍生,不含 `name`).測試:`test/unit-diffpath.test.mjs` UD1~UD5、`test/e2e-diffpath.test.mjs` E2E-D1(正向)、E2E-D2(負向).
+- **2026-11-06 修訂(ma327)**:`BASEMAP_PAINT_STATE` 加入 `name`(F5):僅 `name` 變更(含與可見性、順序、paint 同改)走 P2 增量,不重建、不重抓圖磚,面板名稱照常更新;`name` 與 source 欄位(maxzoom/minzoom 等)同改仍走 P3.`name` 為純顯示欄位(圖層 id 由 `baseMapKeys` 衍生,不含 `name`).測試:`test/unit-diffpath.test.mjs` UD1~UD5、`test/e2e-diffpath.test.mjs` E2E-D1(正向)、E2E-D2(負向).
 - **2026-12-26 修訂(at1664,R24 第 8 點)**:`BASEMAP_PAINT_STATE` 另加 `logo`、`attributionInline`、`attributionCollapsible`(只供底部資訊列顯示,處置同 `name`);`attribution` 不在其中,改它仍完整重建.測試:`test/unit-attributionBar.test.mjs` AC6b、`test/e2e-attributionbar.test.mjs` E2E-B7.
 - **地形倍率就地路徑(F10,2026-11-06 修訂)**:僅 `terrainMap.exaggeration` 變更時,`computePanelBaseMaps` 回 `terrainExaggerationOnly: true`,元件呼叫 `basemapManager.updateTerrainExaggeration(map, terrainMap)` 以同來源 `map.setTerrain({ source: 'terrain-src', exaggeration })` 就地更新(不移除/重建 DEM 來源、不重抓 DEM、hillshade 不動);就地條件不成立(無 `terrain-src`、地形未啟用或非指向該來源、`setTerrain` 拋錯)回 `false`,改走 `applyTerrain` 整組重套.倍率解讀(數字字串、非數值預設 1.5)與 `applyTerrain` 共用 `getTerrainExaggeration`.**探測依據**(2026-11-06 一次性實測,腳本未入版控):整組重套 1 次 DEM 請求、2 次 `terrain-src` dataloading;同來源就地 `setTerrain` 0 次請求、0 次 dataloading,`getTerrain().exaggeration` 1.5→2→3 確實生效.測試:`unit-diffpath` UD6~UD12、`e2e-diffpath` E2E-D3(正向)、D4(負向)、D5(後備);`e2e-runtime` E2E-012 之範例頁按鈕 `tuneTerrain` 一併改 `hillshadeExaggeration`,使其仍走整組重套(否則僅改倍率走就地路徑,E2E-012 之「重套後 hillshade 疊序」變成空驗).
 - **已知限制**:地形除 `exaggeration` 外之任一欄位變更(含 `hillshadeExaggeration`)仍整組重套(F10 只收倍率,未擴大);Vue2 以一般賦值新增鍵不觸發 deep watcher,須 `$set`.
@@ -42,6 +51,16 @@
 - **why**:未檢查時 `u.startsWith`/`u.includes` 拋 TypeError,中斷 `applyBaseMaps`(此時舊 source 已全移除),初載時更中斷 load 處理器其後之地形、資料圖層與 idle 登記.
 - **盤點**:`Grep "isestr\(bm\.url\)" src/js/basemapManager.mjs` → `addBaseMapLayer` 開頭 1 處;`git grep -nE --untracked "baseMapKeys\(|keys\[(k|idx)\] === null" -- src/js/basemapManager.mjs`.
 - **測試**:U16、U78.
+
+## R31 圖磚網址之組成
+
+- **要求**(2026-12-29 ml1881,晚於 1.0.153):
+  1. **由設定值組成之查詢參數一律編碼**.WMS 之 `layers` 經 `encodeWmsLayers`:以逗號分段,逐段 `encodeURIComponent` 後接回;已是百分號編碼者(可解碼且解碼後不同)保持原樣,不重複編碼.冒號與斜線於查詢字串內合法(如 `工作區:圖層`),保持原字,既有設定之網址因此不變.無法轉為文字者(如 `Symbol`)拋錯而略過該條目(R10).
+  2. **`{s}` 全部代入**:同一圖磚網址內各處用同一子網域(`a`、`b`、`c` 各一個網址).
+- **why**:未編碼者,名稱含 `#`、`&` 時其後之內容不屬該參數,服務收到之圖層名不同;`{s}` 只代入第一處者,其餘留在網址內而請求失敗.
+- **站點全集**:以設定值組成查詢參數者只有 WMS 一處;其餘網址(樣式檔、TileJSON、DEM、圖示)照使用端所給,只補 `https:`.
+- **盤點**:`git grep -nE --untracked "encodeURIComponent|[?&][A-Za-z]+=\\$\{" -- src/js src/components ':!src/js/maplibreWorkerInline.mjs'` → `basemapManager.mjs` 2 列(`encodeWmsLayers`、組成 WMS 網址處);`git grep -nF --untracked "{s}" -- src/js/basemapManager.mjs` → 1 列.
+- **測試**:`unit-basemapManager` U89(各字元之編碼,且以 `URL` 解出者等於原名稱)、U90.
 
 ## R14 疊加層 opacity 預設與值域單一擁有者
 
@@ -123,6 +142,7 @@
   6. 過期結果一律不套用:每次下載各有一個中止控制器,逾時、切走、換清單、重新嘗試、銷毀時即中止並取消計時;回應到達時已中止者略過.加入地圖時再以當下清單之可見條目為準.回應到達時同一網址已由同頁他圖台取得者,該次回應不論成敗與內容皆不採用,以既有內容加入地圖,不覆寫、不刪除:他圖台可能已顯示該份,覆寫成無法套用之內容再移除,會使他圖台重新下載並警告.
   7. 補加只動該底圖自己之來源與圖層,插在清單順序所定之位置(先於它之底圖與疊加層之上,其餘圖層之下);不重建其他底圖,不重抓圖磚,不必重排資料圖層.
   8. **字型與圖示來源**(`glyphs`、`sprite`)全圖台只有一份:樣式檔加入地圖時,及已在地圖上之 `style` 型底圖由隱藏轉為可見時,改為該份之設定;與現值相同者不動作(不重載).內建五份相同,不受影響.地圖內實際之圖示須屬最後設定者,不得為先設定而較晚載入完成者;各事件之處置見下〈字型與圖示來源之設定時點〉.
+  9. **保留之筆數**(2026-12-29 ml1881,晚於 1.0.153):全頁共用之已下載樣式檔最多 64 份(`STYLES_MAX`),逾者移除最久未使用者(取用即改列最新);曾失敗之網址最多 256 筆(`FAILED_URLS_MAX`),逾者移除最早者.已在地圖上之底圖不受移除影響;切回時圖層立即顯示,並重新下載以取得字型與圖示來源之設定.README 載明樣式依網址快取.
 - **狀態與事件**(每個元件實例、每個網址各一份狀態;`成功` 之樣式檔與「曾失敗之網址」全頁共用.狀態只存於 `src/js/baseMapStyles.mjs`):
 
 | 事件 | 未抓 | 抓取中 | 成功 | 失敗待再試 | 失敗停止 |
@@ -162,7 +182,7 @@
 - **圖示載入之中止**:引擎各次圖示載入各自獨立進行,先設定者較晚完成時會覆蓋後設定者之圖示,而引擎沒有公開之中止方法,故取其內部欄位 `map.style._spriteRequest`(依 maplibre-gl 6.22.0 之 `src/style/style.ts` `_loadSprite`).引擎於每一次載入結束(含中止)時一律清空該欄位,即使其時欄位已是後一份者;於下次設定時才讀則連續切換三份以上時中止不到中間者,故設定後即把該次之控制器記於 `baseMapStyles.mjs`(每個地圖一個),只中止所記者;欄位現有者可能是使用端以 `addSprite` 起始者,中止即使其圖示永不出現且沒有錯誤事件.圖示檔已下載完而解碼中者中止無效,可發生之時段等於解碼時間(512 像素見方約 4 毫秒,4096 約 300 毫秒),故以引擎之 `map.style.setSprite(網址, {}, 完成時)` 設定,完成而已被取代、且現行者已結束者重設現行者;沒有該方法時退回公開之 `map.setSprite`.只於現行者已結束時重設:否則重設會中止現行者,而現行者若也中止不及,完成時又重設,接連不止.樣式已換者不重設:引擎於繪圖內容遺失時移除 `map.style` 而留快照,此時設定圖示會清掉快照,內容恢復後全部圖層(含使用端之資料圖層)消失.重繪由引擎於載入結束時發出之樣式 `data` 事件觸發.上述內部介面於升版後改變時由 E2E-F13 轉紅.
 - **站點全集(2026-12-24)**:下載、計時、警告、兩份全頁共用之紀錄與各地圖之圖示載入控制器只在 `src/js/baseMapStyles.mjs`(`createBaseMapStyleLoader` 之 `run`〔下載與逾時〕、`fail`〔全部失敗之唯一處置:警告、排定再試〕、`put`〔加入地圖,收回套用失敗之網址〕;`setBaseMapSprite(map, url)` 為唯一設定圖示來源之處,只由 `basemapManager.useStyleAssets` 與其自身之重設呼叫;`stopBaseMapSprite(map)` 由其自身與元件之 `removeMap` 呼叫;`haltBaseMapSprite(map)` 只由 `basemapManager.addBaseMapStyles` 於沒有可見之 `style` 型條目時呼叫,凡底圖之可見性、清單改變後皆會經過該處);`useStyleAssets` 之呼叫 3 次(`applyBaseMapVisible` 1、`addStyleGroup` 2〔加入圖層前只給字型來源、全部成功後給整份〕);`basemapManager.addBaseMapStyles` 只回傳內容無法套用之網址,不警告、不記狀態;元件 `initMap` 建立、`beforeDestroy` 以 `dispose()` 收尾;`showBaseMapStyles(restart)` 之呼叫處 5 個——`applyBaseMaps`(首載與整組重建;`true`:先前失敗者皆開始新嘗試)、增量路徑、`toggleOverlayVisible`、`switchBaseMap` 與 `reloadBaseMapStyle(idx)`(後兩者給該底圖之網址:先前失敗者只該網址開始新嘗試;`reloadBaseMapStyle` 由 radio 之 `click` 呼叫,因已選取之 radio 不發 `change`);僅 paint 之路徑不改變可見者,不呼叫.新增會改變底圖可見與否之路徑須呼叫 `showBaseMapStyles`.顯隱之套用只經 `basemapManager.applyBaseMapVisible(map, baseMaps, idx)`(增量路徑、切換底圖、切換疊加層共 3 處).
 - **盤點**:`git grep -nE --untracked "fetch\(|setTimeout\(|console\.warn" -- src/js/baseMapStyles.mjs`(`fetch` 1、`setTimeout` 2〔逾時、再試〕、`console.warn` 1);`git grep -nE --untracked "'visibility'" -- src/js/basemapManager.mjs`(只在 `applyBaseMapVisible`);`git grep -nE --untracked "\.set(Sprite|Glyphs)\(|_spriteRequest" -- src ':!src/js/maplibreWorkerInline.mjs'`(`setSprite` 2 處〔引擎內部者與退回公開者〕與 `_spriteRequest` 皆只在 `baseMapStyles.mjs`、`setGlyphs` 2 處皆在 `basemapManager.mjs`).
-- **測試**:`unit-baseMapStyles` SL1–SL18(下載器:狀態表各格、間隔與逾時以假時鐘驗、快取選項、警告之名稱、他圖台已取得後才到之回應)、SA1–SA11(補加之位置、內容無法套用者、字型與圖示來源之設定時點、只中止本套件起始者、引擎介面形狀不符者、多個地圖互不影響、中止不及者之重設與其次數上限、不得重設之情形、沒有可見者時之中止)、SC1–SC16(元件各入口之接線、兩個圖台、連續切換與銷毀時之圖示載入、下載途中已無可見者或尚有其他可見者);`e2e-basemapstyle` E2E-BS1–BS9(首載只請求可見者、他份不回應／延遲／失敗時可見底圖照常、一則警告與自動恢復、用盡後再次點選、切走與連續切換、銷毀、內容無法套用、逾時、字型與圖示來源);`e2e-fileprotocol` E2E-F8–F17(真 HTTP 伺服器供應而不掛 `route`:失敗內容已被瀏覽器快取時,自動再試與切走再切回皆取得新內容;本體一直未傳完者逾時中止;圖示檔較慢之底圖切走後、或勾選內容無法套用之疊加層後,畫面上之圖示仍為可見底圖所有;引擎之圖示載入可由上述欄位中止並於完成時通知;使用端自行加入之圖示不受影響;解碼途中改選與載入途中銷毀;下載途中清空清單或關閉最後一份者中止而再顯示時重新載入.Playwright 之 `route` 會停用 HTTP 快取,故不得改在掛替身之檔驗).
+- **測試**:`unit-baseMapStyles` SL1–SL20(下載器:狀態表各格、間隔與逾時以假時鐘驗、快取選項、警告之名稱、他圖台已取得後才到之回應、保留之筆數)、SA1–SA11(補加之位置、內容無法套用者、字型與圖示來源之設定時點、只中止本套件起始者、引擎介面形狀不符者、多個地圖互不影響、中止不及者之重設與其次數上限、不得重設之情形、沒有可見者時之中止)、SC1–SC18(元件各入口之接線、兩個圖台、連續切換與銷毀時之圖示載入、下載途中已無可見者或尚有其他可見者、切回樣式檔已不保留之底圖、重新下載後只補切一次);`unit-basemapManager` U91(繪圖環境遺失期間操作樣式檔底圖不拋錯);`e2e-basemapstyle` E2E-BS1–BS9(首載只請求可見者、他份不回應／延遲／失敗時可見底圖照常、一則警告與自動恢復、用盡後再次點選、切走與連續切換、銷毀、內容無法套用、逾時、字型與圖示來源);`e2e-fileprotocol` E2E-F8–F17(真 HTTP 伺服器供應而不掛 `route`:失敗內容已被瀏覽器快取時,自動再試與切走再切回皆取得新內容;本體一直未傳完者逾時中止;圖示檔較慢之底圖切走後、或勾選內容無法套用之疊加層後,畫面上之圖示仍為可見底圖所有;引擎之圖示載入可由上述欄位中止並於完成時通知;使用端自行加入之圖示不受影響;解碼途中改選與載入途中銷毀;下載途中清空清單或關閉最後一份者中止而再顯示時重新載入.Playwright 之 `route` 會停用 HTTP 快取,故不得改在掛替身之檔驗).
 - **同頁多個圖台**:樣式檔與「曾失敗之網址」共用而工作各自獨立;抓取中、等待再試或已停止時同一網址已由他圖台取得者,於本圖台之回應到達、再試計時到期、可見性、順序、名稱或清單變更時直接加入,不再下載.
 - **取捨**:①停止後不因透明度、名稱、順序等變更而重試,是因使用端可能逐幀寫入設定,重試會連續下載並連續警告;②以內容完全相同之新清單再次套用者視為沒有變更,不重新下載;③樣式檔內個別圖層之屬性不合規範時 maplibre 只發錯誤事件而不拋錯,其餘圖層照常顯示,不視為套用失敗.
 - **已知限制(字型與圖示來源)**:①同時可見兩份以上來源不同之 `style` 型條目(底圖加疊加層)時,以最後變為可見者為準,其後隱藏該份亦不改回;②`sprite` 只支援字串形式;③設定圖示來源即取代引擎記下之來源清單,故使用端以 `addSprite` 加入者於改選底圖後仍可使用,但不再出現於 `getSprite()`,亦不能再以 `removeSprite` 移除;④非本套件起始而未完成之預設圖示載入(使用端自行以 `map.setSprite` 設定者)於改選底圖時不中止,較晚完成時其圖示會蓋上改選後之底圖,再切換一次即恢復;(繪圖環境恢復後引擎自行重載者,2026-12-28 起由 `resumeBaseMapSprite` 於 `style.load` 接手,改選時照常中止,R29);⑤中止圖示載入(改選、隱藏、清空皆同)時,引擎對圖磚正在等候而地圖內沒有之圖示各警告一次(`Image "…" could not be loaded`,同一文字全頁只一次);為引擎於載入結束時之固定處置,非錯誤,沒有公開之方法可免.

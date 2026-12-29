@@ -2,6 +2,8 @@
  * popupManager.mjs
  * 方向性 Popup/Tooltip 建立、動態翻轉偵測; Icon 圖片註冊見 iconImages.mjs
  */
+import get from 'lodash-es/get.js'
+import some from 'lodash-es/some.js'
 import * as maplibregl from 'maplibre-gl' //maplibre-gl 6.x 起為 ESM-only 且移除 default export, 須以 namespace 方式匯入
 import { optReader, readAnchor, readPopupGap } from './numOpts.mjs'
 import { registerIconImage } from './iconImages.mjs'
@@ -98,6 +100,21 @@ export function createDirectionalPopup(map, lngLat, content, position, gap, extr
         contentEl: content, // 存「活的 DOM 元素參考」, 翻轉/recheck 時沿用同一元素(非靜態 innerHTML 複製)
     }
     return popup
+}
+
+
+/**
+ * 彈窗之插槽是否有內容: 插槽外恆有一層可縮放外框(CmpPopupResizable), 故看外框之內;
+ * 元素與非空白文字算, 外框之把手與 Vue 之佔位註解不算
+ * @param {HTMLElement} el - 只含該外框之容器元素
+ * @returns {Boolean}
+ */
+export function hasPopupSlot(el) {
+    let nodes = get(el, 'firstElementChild.childNodes', [])
+    return some(nodes, (node) => {
+        if (node.nodeType === 1) return !node.classList.contains('rpf-handle')
+        return node.nodeType === 3 && node.textContent.trim() !== ''
+    })
 }
 
 

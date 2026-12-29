@@ -220,7 +220,7 @@
                                 v-if="contourSet.visible"
                             >
                                 <div style="margin-bottom:5px;">
-                                    <div style="text-align:center;" v-html="contourSet.title"></div>
+                                    <div style="text-align:center;">{{ contourSet.title }}</div>
                                     <div style="font-size:0.85rem; text-align:center;" v-html="contourSet.legendMsg"></div>
                                 </div>
                                 <table style="border-collapse:collapse;">
@@ -391,6 +391,22 @@
                     :contourSets="contourSets"
                 ></slot>
             </div>
+            <!-- 沒有插槽內容時 popupPoint、popupFeatureById 所用之文字彈窗 -->
+            <div ref="refTextPopup">
+                <div ref="refTextPopupInner">
+                    <CmpPopupResizable
+                        :resizable="popupResizeCfg.resizable"
+                        :resizeModes="popupResizeCfg.resizeModes"
+                        :minWidth="popupResizeCfg.minWidth"
+                        :minHeight="popupResizeCfg.minHeight"
+                        :width="popupResizeCfg.width"
+                        :height="popupResizeCfg.height"
+                        @resizing-change="onPopupResizingChange"
+                    >
+                        <div :style="`padding:8px; ${popupResizeCfg.resizable?'height:100%; box-sizing:border-box; overflow:auto;':''}`"><b>{{ popupText.title }}</b><br/>{{ popupText.msg }}</div>
+                    </CmpPopupResizable>
+                </div>
+            </div>
         </div>
 
     </div>
@@ -425,10 +441,10 @@ import { applyBaseMaps, addBaseMapStyles, applyTerrain, updateTerrainExaggeratio
 import { computeBasicOpt, isOptBaseMapsChanged, computePanelBaseMaps, computePanelCompassRose, computePanelCompass3d, computePanelLabels, computePanelItems, computePanelZoom, computePanelScale, computePanelAttribution, computePanelLegends, computeClusterOpts } from '../js/configProcessor.mjs'
 import { computeScaleBar } from '../js/scaleBar.mjs'
 import { clearTrackedByPrefix, buildItemsList, countVisible } from '../js/layerVisibility.mjs'
-import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage } from '../js/popupManager.mjs'
+import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage, hasPopupSlot } from '../js/popupManager.mjs'
 import { renderPointSets as renderPointSetsImpl, renderPolylineSets as renderPolylineSetsImpl, renderPolygonSets as renderPolygonSetsImpl, renderGeojsonSets as renderGeojsonSetsImpl, renderImageSets as renderImageSetsImpl, renderContourSets as renderContourSetsImpl, hasPendingPointSets } from '../js/layerRenderers.mjs'
 import { getMapObject as _getMapObject, calcPanToCenter, findPointById, resolveFeatureById } from '../js/publicApi.mjs'
-import { copyOpt, touchOpt, readOptItem, writeOpt } from '../js/copyOpt.mjs'
+import { copyOpt, touchOpt, isEqualOpt, readOptItem, writeOpt } from '../js/copyOpt.mjs'
 import { SETS_KEYS, readSetRows, isSetRowsChanged, findSetRow, findOptSet, findClickedRow } from '../js/optSets.mjs'
 import { optReader, readText, readPopupSizes, readSetBase, getSetFields, readSetNums, readPointSet, readPointType, readPointNum, readPointCircle, readPointDraw, keepPointDraws, getPointAnchor, readImageSetNums, readContourNums, readGradient, readLatLng } from '../js/numOpts.mjs'
 import CmpPopupResizable from './CmpPopupResizable.vue'
@@ -462,19 +478,54 @@ const defPanelsOrder = ['panelBaseMaps', 'panelLabels', 'panelScale', 'panelComp
  *   - 組物件本身不可凍結: syncSetsVisible / toggleItemVisible / modifyItemsVisible 會回寫 visible
  *   - contourSets 不可凍結: renderContourSets 會回寫 cs.legend
  * 座標欄位來源為 processSetsChange 內 copyOpt 之私有副本, 凍結不影響呼叫端原資料。
+ * 副本保有原資料之循環與共用參照, 故同 copyOpt、touchOpt 記下已造訪者, 各物件只處理一次。
  */
-function freezeCoordField(v) {
-    if (isarr(v)) {
-        for (let i = 0; i < v.length; i++) freezeCoordField(v[i])
-        return Object.freeze(v)
-    }
-    if (isobj(v)) {
-        let ks = Object.keys(v)
-        for (let i = 0; i < ks.length; i++) freezeCoordField(v[ks[i]])
-        return Object.freeze(v)
-    }
-    return v //數值/字串/函數等原生值不處理
+function freezeCoordField(v, seen = new Set()) {
+    let isArr = isarr(v)
+    if (!isArr && !isobj(v)) return v //數值/字串/函數等原生值不處理
+    if (seen.has(v)) return v
+    seen.add(v)
+    let vs = isArr ? v : Object.values(v)
+    for (let i = 0; i < vs.length; i++) freezeCoordField(vs[i], seen)
+    return Object.freeze(v)
 }
+
+
+/**
+ * 各型別繪製函數所用之已追蹤來源與圖層清單: 讀寫皆直達元件當下之清單, 不交出副本。
+ * 圖標之圖層於圖片載完才加入, 晚於繪製函數返回, 其間其他型別之繪製已換掉清單
+ */
+function getTracked(vo) {
+    return {
+        get sourceIds() {
+            return vo.trackedSourceIds
+        },
+        set sourceIds(v) {
+            vo.trackedSourceIds = v
+        },
+        get layerIds() {
+            return vo.trackedLayerIds
+        },
+        set layerIds(v) {
+            vo.trackedLayerIds = v
+        },
+    }
+}
+
+
+//文字彈窗之標題與說明: 照原文顯示, 非字串者視為未給(清單內之點與各組於正規化時已同此)
+function readPopupText(item) {
+    let { title, msg } = item
+    return { title: isestr(title) ? title : '', msg: isestr(msg) ? msg : '' }
+}
+
+
+//以方法開啟之彈窗之內容: 有插槽內容者為該插槽之活元素(可互動), 沒有者為文字彈窗
+function getPopupContent(vo, refName) {
+    let el = vo.$refs[refName]
+    return hasPopupSlot(el) ? el : vo.$refs.refTextPopupInner
+}
+
 
 //讀取全域 click 函數(opt.xxxSetsClick), 非函數者為 null
 function readClick(opt, key) {
@@ -567,14 +618,14 @@ function removeMap(vo) {
  * @vue-prop {Boolean} [opt.panelBaseMaps.show=true] 輸入是否顯示底圖選擇區布林值，非布林視為未給，預設true
  * @vue-prop {Array} [opt.panelBaseMaps.baseMaps=詳見程式碼] 輸入底圖選擇清單陣列，各元素為底圖設定物件(欄位見下)，預設值詳見程式碼的defBaseMaps(免金鑰之公開服務，預設顯示OpenFreeMap(淺灰)；需權杖之服務由使用端自行申請並給網址)。給陣列即照用：空陣列為無底圖，只有地圖底色，不顯示底圖面板，不請求任何底圖資源，執行期可給空陣列移除底圖，再給非空陣列恢復；未給或非陣列視為未給，首次用預設清單，其後沿用現行清單(現行為空清單者維持無底圖)；非物件之元素略過，面板與公開方法之索引以略過後之清單為準；面板操作與公開方法皆以執行當下之清單為準，同一輪內先改清單再呼叫者亦然。空陣列不影響地形，完全不對外連線須另給terrainMap為{}
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].name=詳見程式碼] 輸入第i個底圖的名稱字串，供面板清單顯示
- * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].url=詳見程式碼] 輸入第i個底圖的連結字串，依type而異：raster為圖磚網址樣板，支援{s}(子網域a/b/c)、{z}/{x}/{y}、//(自動補https)，maplibre原生之{quadkey}、{bbox-epsg-3857}等佔位符原樣支援；wms為服務端點(自動附加GetMap參數)；vector為TileJSON網址(支援//自動補https，不支援圖磚樣板與{s})；style為MapLibre style JSON網址。url非有效字串之條目會被略過(console.warn)且不影響其他條目
+ * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].url=詳見程式碼] 輸入第i個底圖的連結字串，依type而異：raster為圖磚網址樣板，支援{s}(子網域a/b/c，可出現多次，同一網址內皆代入同一個)、{z}/{x}/{y}、//(自動補https)，maplibre原生之{quadkey}、{bbox-epsg-3857}等佔位符原樣支援；wms為服務端點(自動附加GetMap參數)；vector為TileJSON網址(支援//自動補https，不支援圖磚樣板與{s})；style為MapLibre style JSON網址(樣式檔於同一頁面內依網址快取，最多64份)。url非有效字串之條目會被略過(console.warn)且不影響其他條目
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].type=raster] 輸入第i個底圖的來源類型字串，省略代表raster圖磚，可為'wms'、'vector'、'style'(url指向完整MapLibre style JSON，於該底圖首次顯示時才下載，整組sources/layers注入現有地圖，glyphs/sprite為全圖台單例，由最後變為可見者決定；下載失敗、單次下載滿30秒未完成或內容無法套用時console.warn一則，並於3、10、30秒後各自動重新下載一次，其後再次點選該底圖或變更底圖清單之結構〔增刪條目或改網址等欄位〕時重新下載)，預設raster
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].colorShade=''] 輸入第i個底圖的色調字串，非空(如'light'/'dark')代表底圖(radio單選)，空字串''代表疊加層(checkbox多選並有透明度滑桿)，預設''
  * @vue-prop {Boolean} [opt.panelBaseMaps.baseMaps[i].visible=false] 輸入是否顯示第i個底圖布林值，非布林者視為未給，預設false
  * @vue-prop {Number} [opt.panelBaseMaps.baseMaps[i].opacity=1] 輸入第i個底圖的透明度數字(0~1)，可給數字或數字字串，超出範圍夾限、非有效數字(含NaN、±Infinity、'0x10')視為未給，raster與wms預設1、vector預設0.8(疊加層面板滑桿與實繪一致)，type為'style'時不支援(各層自帶opacity，面板亦不顯示滑桿)
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layerType='fill'] 輸入第i個底圖(type為vector時)的圖層類型字串，可選'fill'、'line'、'fill-extrusion'，其餘值視為未給，預設'fill'
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layer=''] 輸入第i個底圖(type為vector時)的source-layer名稱字串，預設''
- * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layers=''] 輸入第i個底圖(type為wms時)的LAYERS參數字串，預設''
+ * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].layers=''] 輸入第i個底圖(type為wms時)的LAYERS參數字串，多個圖層以逗號分隔，各名稱照原文給即可(自動做網址編碼，已編碼者保持原樣)，預設''
  * @vue-prop {Number} [opt.panelBaseMaps.baseMaps[i].maxzoom=null] 輸入第i個底圖(type為raster、wms、vector時)的圖磚來源最大層級整數，即服務實際提供圖磚之最深「圖磚層級」(非地圖顯示層級：256px圖磚於地圖層級z時約請求z+1級)，超過時改以該級圖磚放大顯示，避免請求不存在之層級致圖層空白並報錯，圖台可放大至opt.maxZoom(預設22，此時請求之圖磚層級可達23)，故服務層級未達該值之圖磚服務須給本欄位，可給數字或數字字串，小數無條件捨去，負數、非有限數或非數值視為未給，不給則沿用maplibre預設(raster與wms為22，vector依其TileJSON)，vector僅宜往內限縮TileJSON之範圍(大於TileJSON者會請求不存在之層級)，type為'style'時不適用(由style JSON自帶)，預設null
  * @vue-prop {Number} [opt.panelBaseMaps.baseMaps[i].minzoom=null] 輸入第i個底圖(type為raster、wms、vector時)的圖磚來源最小層級整數，需求之圖磚層級低於此值時不請求圖磚且該處不顯示(地圖俯視或開啟地形時，遠景低於此層級之區域亦不顯示)，給法同maxzoom但小數無條件進位，須不大於服務最大層級，與maxzoom同時給且大於maxzoom時忽略minzoom，不給則沿用maplibre預設(raster與wms為0，vector依其TileJSON)，type為'style'時不適用，預設null
  * @vue-prop {String} [opt.panelBaseMaps.baseMaps[i].attribution=null] 輸入第i個底圖(type為raster、wms、vector時)的來源標示字串，以HTML顯示(僅保留連結等安全標籤)，該底圖顯示時常駐列於地圖右下角，多個來源以' | '分隔且重複者只列一次，不給或非有效字串時raster與wms不列、vector沿用其TileJSON自帶者，type為'style'時不適用(沿用其來源TileJSON自帶者)，目前可見之底圖與啟用中之地形皆無來源標示時整行不出現，opt.panelAttribution.type為'bar'時改列於底部資訊列，只保留文字、連結(http、https、mailto)與b、strong、i、em、span、br、sup、sub(屬性一律去除)，含換行(br)者不列於列內而浮於列上，預設null
@@ -608,7 +659,7 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.panelLabels.lng='Longitude'] 輸入地圖資訊區內標注經度字串，非字串視為未給，預設'Longitude'
  * @vue-prop {String} [opt.panelLabels.lat='Latitude'] 輸入地圖資訊區內標注緯度字串，非字串視為未給，預設'Latitude'
  * @vue-prop {String} [opt.panelLabels.zoom='Zoom'] 輸入地圖資訊區內標注顯示層級字串，非字串視為未給，預設'Zoom'
- * @vue-prop {Array} [opt.panelLabels.useItems=['lng','lat','zoom']] 輸入地圖資訊區內呈現項目陣列，各元素給字串，'lng'代表經度，'lat'代表緯度，'zoom'代表顯示層級，非陣列視為未給，預設['lng','lat','zoom']
+ * @vue-prop {Array} [opt.panelLabels.useItems=['lng','lat','zoom']] 輸入地圖資訊區內呈現項目陣列，各元素給字串，'lng'代表經度，'lat'代表緯度，'zoom'代表顯示層級，其他值略過(opt.debug為true時提示)，非陣列視為未給，預設['lng','lat','zoom']
  * @vue-prop {Number} [opt.panelLabels.width=null] 輸入地圖資訊區寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLabels.maxWidth=null] 輸入地圖資訊區最大寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLabels.height=null] 輸入地圖資訊區高度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
@@ -718,9 +769,9 @@ function removeMap(vo) {
  * @vue-prop {Object} [opt.geojsonSets[i].geojson={}] 輸入第i個geojson集合的GeoJSON物件(自動拆成點/線/面子圖層)，各點座標為緯經度，預設{}
  * @vue-prop {Function} [opt.geojsonSetsClick=function(){}] 輸入全域geojson集合的click呼叫函數，引數為{ ev, lat, lng, geojsonSet, kgeojsonSet, geojsonSets }，預設function(){}
  * @vue-prop {Array} [opt.contourSets=[]] 輸入等值線集合陣列，各元素為物件，預設[]
- * @vue-prop {String} [opt.contourSets[i].title=''] 輸入第i個等值線集合的標題字串(圖例與圖層清單顯示用)，預設''
+ * @vue-prop {String} [opt.contourSets[i].title=''] 輸入第i個等值線集合的標題字串(圖例與圖層清單顯示用)，照原文顯示，預設''
  * @vue-prop {String} [opt.contourSets[i].msg=''] 輸入第i個等值線集合的說明字串，預設''
- * @vue-prop {String} [opt.contourSets[i].legendMsg=''] 輸入第i個等值線集合的圖例副標題字串，預設''
+ * @vue-prop {String} [opt.contourSets[i].legendMsg=''] 輸入第i個等值線集合的圖例副標題字串，以HTML顯示，外來文字須先跳脫，預設''
  * @vue-prop {Number} [opt.contourSets[i].order=null] 輸入第i個等值線集合的排序用數字，預設null，有效數字(數字或數字字串，可為負值與小數)，無效視為未給
  * @vue-prop {Boolean} [opt.contourSets[i].visible=false] 輸入是否顯示第i個等值線集合布林值，預設false
  * @vue-prop {Array} [opt.contourSets[i].points=[]] 輸入第i個等值線集合的數據陣列，各點座標為緯經度，自動以三角網格技術計算等值線，預設[]
@@ -735,8 +786,8 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.contourSets[i].fillOpacityHover=0.5] 輸入滑鼠移入時第i個等值線集合的填充透明度數字，預設0.5，須為0~1之有效數字(數字或數字字串)，超出範圍與無效視為未給
  * @vue-prop {Boolean} [opt.contourSets[i].changeStyleWhenHover=true] 輸入第i個等值線集合是否啟用滑鼠移入切換style效果布林值，預設true
  * @vue-prop {Number} [opt.contourSets[i].legendNumDig=null] 輸入第i個等值線集合對圖例內數字取的小數位數，null代表不取，預設null，須為0~100之整數(數字或數字字串)，其餘(含小數)視為未給
- * @vue-prop {Function} [opt.contourSets[i].legendTextFormater=null] 輸入第i個等值線集合對圖例各色階產生顯示文字的函數，引數為{ low, up, legends, index }，回傳{ low, up, delimiter }，三者各須為字串或有限數，缺漏或其他值者各自用原文字(delimiter為'-')，預設null
- * @vue-prop {Function} [opt.contourSets[i].legendTextExtra=null] 輸入第i個等值線集合對圖例各色階附加額外文字的函數，引數為{ k, n, polygonSet }，預設null
+ * @vue-prop {Function} [opt.contourSets[i].legendTextFormater=null] 輸入第i個等值線集合對圖例各色階產生顯示文字的函數，引數為{ low, up, legends, index }，回傳{ low, up, delimiter }，三者各須為字串或有限數，缺漏或其他值者各自用原文字(delimiter為'-')，以HTML顯示，外來文字須先跳脫，預設null
+ * @vue-prop {Function} [opt.contourSets[i].legendTextExtra=null] 輸入第i個等值線集合對圖例各色階附加額外文字的函數，引數為{ k, n, polygonSet }，回傳之文字以HTML顯示，外來文字須先跳脫，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonClipOuter=null] 輸入第i個等值線集合剔除以外之多邊形(polygon)陣列，座標給法同polygonSets[i].latLngs，惟環陣列([[[lat,lng],...],...])於此為多個各自獨立之polygon；無效者略過該組等值線並console.warn，不影響其他組，沒有任何座標者視為未給，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonsClipInner=null] 輸入第i個等值線集合剔除以內之複數多邊形(multiPolygon)陣列，給法與無效之處置同polygonClipOuter，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonsContainInner=null] 輸入第i個等值線集合保留以內之複數多邊形(multiPolygon)陣列，給法與無效之處置同polygonClipOuter，預設null
@@ -874,6 +925,7 @@ export default {
             activeContourSetTooltip: {},
             activePointTooltip: {},
             activePointSetTooltip: {},
+            popupText: { title: '', msg: '' }, //文字彈窗之內容, 照原文顯示
 
             baseMapsDataTemp: null, //上次套用之底圖清單, null 為尚未套用過
             prevClusterKey: '',
@@ -1492,7 +1544,7 @@ export default {
             if (isBaseMapsPaintOnlyDiff(prevBaseMaps, nextBaseMaps)) {
                 //僅 paint(如 colorFillExtrusion/opacity)變更: 就地 setPaintProperty,
                 //不重建底圖 layer/source → 不重抓圖磚、不影響其他未變更圖層(無閃爍)
-                each(nextBaseMaps, (bm, k) => updateBaseMapPaint(vo.map, nextBaseMaps, k))
+                updateBaseMapPaint(vo.map, nextBaseMaps)
             }
             else if (!isBaseMapsStructuralDiff(prevBaseMaps, nextBaseMaps)) {
                 //僅順序/可見性/名稱(可含 paint)變更: 增量套用(setPaintProperty + setLayoutProperty + moveLayer),
@@ -1501,12 +1553,14 @@ export default {
                 vo.showBaseMapStyles()
             }
             else {
+                //資料圖層現行之疊序(由下到上): 與加入清單之先後可不同, 圖標之圖層即晚於其他點集合加入
+                let lids = map(get(vo.map.getStyle(), 'layers', []), 'id').filter((lid) => vo.trackedLayerIds.includes(lid))
                 vo.applyBaseMaps()
                 // applyBaseMaps 會移除後重新加入底圖圖層（無 beforeId），使底圖排在資料圖層之上；
-                // 因此需將所有已追蹤的資料圖層移回最頂層
+                // 因此需將所有已追蹤的資料圖層依原疊序移回最頂層
                 //hillshade 不在 tracked 清單, 先單獨壓回(維持「底圖上、資料下」之疊序)
                 if (vo.map.getLayer('terrain-hillshade')) vo.map.moveLayer('terrain-hillshade')
-                each(vo.trackedLayerIds, (lid) => {
+                each(lids, (lid) => {
                     if (vo.map.getLayer(lid)) vo.map.moveLayer(lid)
                 })
                 //再依圖徵型別面積序重排(點>線>面), 使點擊命中小面積圖徵(displayOrderByType=false 則不重排)
@@ -1660,7 +1714,7 @@ export default {
 
         //依「圖徵型別面積序」重新堆疊圖層: image(最底)→contour→polygon→geojson→polyline→point(最頂),
         //使面積小者在上(點>線>面), 點擊才命中小面積圖徵而非被大面積圖徵攔截; 同時讓資料圖層位於底圖之上.
-        //直接掃描地圖實際圖層(不依賴 tracked: 點圖層非同步加入, tracked 常不同步). displayOrderByType=false 時不重排.
+        //直接掃描地圖實際圖層(tracked 之次序為加入先後, 非疊序). displayOrderByType=false 時不重排.
         raiseFeatureLayersByType() {
             let vo = this
             if (!vo.map || !vo.displayOrderByType) return
@@ -1743,7 +1797,7 @@ export default {
             if (!vo._effClickFns) vo._effClickFns = {} //刻意不進 reactive data(僅存函式參考快照)
             let fcNow = o.clickKey ? readClick(vo.opt, o.clickKey) : null
             let clickChanged = o.clickKey ? vo._effClickFns[o.clickKey] !== fcNow : false
-            if (!clickChanged && isEqual(vo._effSets[o.optKey] || [], eff)) {
+            if (!clickChanged && isEqualOpt(vo._effSets[o.optKey] || [], eff)) {
                 vo._setRows[o.optKey] = rows
                 //結構未變: 僅同步 visible(涵蓋外部直接改 opt.xxxSets[k].visible 的路徑), 有差異才重新套用顯隱
                 if (vo.syncSetsVisible(vo[o.setsKey], sets, o.defVisible)) {
@@ -1806,9 +1860,8 @@ export default {
 
         renderPointSets() {
             let vo = this
-            let tracked = { sourceIds: vo.trackedSourceIds, layerIds: vo.trackedLayerIds }
             //過期清理改於 impl 內以 kid 判斷(索引式 removeStaleSetLayers 會誤刪位移後的組)
-            renderPointSetsImpl(vo.map, vo.pointSets, vo.clusterOpts, tracked, {
+            renderPointSetsImpl(vo.map, vo.pointSets, vo.clusterOpts, getTracked(vo), {
                 isDrawable: () => !vo.lost, //圖標為非同步載入, 完成時繪圖環境可能已遺失(R29)
                 registerIcon: (key, src, w, h) => registerIconImage(vo.map, key, src, w, h),
                 //kid 可能含 . 與 -(來自使用者 key), 須用陣列路徑查找, 不可用字串路徑
@@ -1820,7 +1873,7 @@ export default {
                     let popAnchor = getPointAnchor('popupAnchor', ptData, psData, p)
                     vo.activePoint = ptData; vo.activePointSet = psData
                     vo.$nextTick(() => {
-                        let refInner = vo.$refs.refPointPopupInner; if (!refInner || !refInner.innerHTML.trim()) return
+                        let refInner = vo.$refs.refPointPopupInner; if (!hasPopupSlot(refInner)) return
                         vo.closeAllPopupsIfOnlyone()
                         vo.featurePopup = createDirectionalPopup(vo.map, coords, refInner, vo.popupPosition, 0, { maxWidth: 'none' }, popAnchor)
                         //owner 以組身分(kid)記錄: 索引會因 keyed 重排位移, 面板隱藏之關閉路徑由 closePopupByOwner 轉譯對應
@@ -1847,8 +1900,6 @@ export default {
                 size: [24, 40],
                 key: 'point-icon-default',
             })
-            vo.trackedSourceIds = tracked.sourceIds
-            vo.trackedLayerIds = tracked.layerIds
             vo.scheduleRaiseFeatureLayers()
         },
 
@@ -1888,15 +1939,13 @@ export default {
         },
         renderPolylineSets() {
             let vo = this
-            let tracked = { sourceIds: vo.trackedSourceIds, layerIds: vo.trackedLayerIds }
             //聚合渲染(單 source + 1 層, id 無數字尾綴): 過期/無可見組之清理由 impl 內自行處理
-            renderPolylineSetsImpl(vo.map, vo.polylineSets, tracked, {
+            renderPolylineSetsImpl(vo.map, vo.polylineSets, getTracked(vo), {
                 shouldDeferClick: (pt, type) => vo.shouldDeferFeatureClick(pt, type),
                 onPopupClick: (lngLat, fd, type, idx) => vo.showFeaturePopup(lngLat, fd, type, idx),
                 onTooltipEnter: (lngLat, fd, type, idx) => vo.showFeatureTooltip(lngLat, fd, type, idx),
                 onTooltipLeave: () => vo.hideFeatureTooltip(),
             })
-            vo.trackedSourceIds = tracked.sourceIds; vo.trackedLayerIds = tracked.layerIds
             vo.scheduleRaiseFeatureLayers()
         },
 
@@ -1935,15 +1984,13 @@ export default {
         },
         renderPolygonSets() {
             let vo = this
-            let tracked = { sourceIds: vo.trackedSourceIds, layerIds: vo.trackedLayerIds }
             //聚合渲染(單 source + 2 層, id 無數字尾綴): 過期/無可見組之清理由 impl 內自行處理
-            renderPolygonSetsImpl(vo.map, vo.polygonSets, tracked, {
+            renderPolygonSetsImpl(vo.map, vo.polygonSets, getTracked(vo), {
                 shouldDeferClick: (pt, type) => vo.shouldDeferFeatureClick(pt, type),
                 onPopupClick: (lngLat, fd, type, idx) => vo.showFeaturePopup(lngLat, fd, type, idx),
                 onTooltipEnter: (lngLat, fd, type, idx) => vo.showFeatureTooltip(lngLat, fd, type, idx),
                 onTooltipLeave: () => vo.hideFeatureTooltip(),
             })
-            vo.trackedSourceIds = tracked.sourceIds; vo.trackedLayerIds = tracked.layerIds
             vo.scheduleRaiseFeatureLayers()
         },
 
@@ -1981,15 +2028,13 @@ export default {
         },
         renderGeojsonSets() {
             let vo = this
-            let tracked = { sourceIds: vo.trackedSourceIds, layerIds: vo.trackedLayerIds }
             //聚合渲染(3 source + 4 層, id 無數字尾綴): 過期/無可見組之清理由 impl 內自行處理
-            renderGeojsonSetsImpl(vo.map, vo.geojsonSets, tracked, {
+            renderGeojsonSetsImpl(vo.map, vo.geojsonSets, getTracked(vo), {
                 shouldDeferClick: (pt, type) => vo.shouldDeferFeatureClick(pt, type),
                 onPopupClick: (lngLat, fd, type, idx) => vo.showFeaturePopup(lngLat, fd, type, idx),
                 onTooltipEnter: (lngLat, fd, type, idx) => vo.showFeatureTooltip(lngLat, fd, type, idx),
                 onTooltipLeave: () => vo.hideFeatureTooltip(),
             })
-            vo.trackedSourceIds = tracked.sourceIds; vo.trackedLayerIds = tracked.layerIds
             vo.scheduleRaiseFeatureLayers()
         },
 
@@ -2019,12 +2064,10 @@ export default {
         },
         renderImageSets() {
             let vo = this
-            let tracked = { sourceIds: vo.trackedSourceIds, layerIds: vo.trackedLayerIds }
             //kid 識別 + 逐組差異跳過: 過期/隱藏組之清理由 impl 內處理
-            renderImageSetsImpl(vo.map, vo.imageSets, tracked, {
+            renderImageSetsImpl(vo.map, vo.imageSets, getTracked(vo), {
                 getDisplayOrderByType: () => vo.displayOrderByType,
             })
-            vo.trackedSourceIds = tracked.sourceIds; vo.trackedLayerIds = tracked.layerIds
             vo.scheduleRaiseFeatureLayers()
         },
 
@@ -2069,9 +2112,8 @@ export default {
         },
         renderContourSets() {
             let vo = this
-            let tracked = { sourceIds: vo.trackedSourceIds, layerIds: vo.trackedLayerIds }
             //聚合渲染(單 source + 2 層, id 無數字尾綴): 過期/無可見組之清理由 impl 內自行處理
-            renderContourSetsImpl(vo.map, vo.contourSets, tracked, {
+            renderContourSetsImpl(vo.map, vo.contourSets, getTracked(vo), {
                 shouldDeferClick: (pt, type) => vo.shouldDeferFeatureClick(pt, type),
                 onContourClick: (e, ps, kps, cs, kcs, contourSets) => {
                     let msg = {
@@ -2088,7 +2130,7 @@ export default {
                     if (isfun(cs.funSetsClick)) cs.funSetsClick(msg)
                     vo.activeContourSet = cs
                     vo.$nextTick(() => {
-                        let el = vo.$refs.refContourPopupInner; if (!el || !el.innerHTML.trim()) return
+                        let el = vo.$refs.refContourPopupInner; if (!hasPopupSlot(el)) return
                         vo.closeAllPopupsIfOnlyone()
                         vo.featurePopup = createDirectionalPopup(vo.map, e.lngLat, el, vo.popupPosition, 5, { maxWidth: 'none' })
                         vo.featurePopupOwner = `contourSets.${kcs}`
@@ -2109,7 +2151,6 @@ export default {
                     vo.hideFeatureTooltip()
                 },
             })
-            vo.trackedSourceIds = tracked.sourceIds; vo.trackedLayerIds = tracked.layerIds
             vo.scheduleRaiseFeatureLayers()
         },
 
@@ -2259,7 +2300,7 @@ export default {
             else if (type === 'geojson') vo.activeGeojsonSet = featureData
             vo.$nextTick(() => {
                 let refName = type === 'polyline' ? 'refPolylinePopupInner' : type === 'polygon' ? 'refPolygonPopupInner' : 'refGeojsonPopupInner'
-                let el = vo.$refs[refName]; if (!el || !el.innerHTML.trim()) return
+                let el = vo.$refs[refName]; if (!hasPopupSlot(el)) return
                 vo.closeAllPopupsIfOnlyone()
                 vo.featurePopup = createDirectionalPopup(vo.map, lngLat, el, vo.popupPosition, 5, { maxWidth: 'none' })
                 vo.featurePopupOwner = `${type}Sets.${setIndex}`
@@ -2380,9 +2421,9 @@ export default {
         },
 
         /**
-         * 開啟一個點之popup(內容為插槽point-popup, 未給插槽者為標題與說明)
+         * 開啟一個點之popup, 內容為插槽point-popup; 沒有插槽內容者顯示該點之title與msg, 照原文顯示(不解析HTML), 同依opt.popupResize調整大小
          *
-         * @param {Object} obj 輸入物件, 其point為點物件: latLng為popup位置[緯度,經度], 須皆為有效數字(數字或數字字串)且緯度在±90內; id與opt.pointSets內之點相同者, 顯示該點之資料, 其餘顯示所給之點
+         * @param {Object} obj 輸入物件, 其point為點物件: latLng為popup位置[緯度,經度], 須皆為有效數字(數字或數字字串)且緯度在±90內; id與opt.pointSets內之點相同者, 顯示該點之資料, 其餘(含未給id或為空字串)顯示所給之點
          * @returns {Array|null} 回傳popup位置[緯度,經度], 皆為數字; 沒有point或座標無效者為null, 不開啟popup亦不拋錯
          */
         popupPoint(obj) {
@@ -2396,18 +2437,10 @@ export default {
             let ptype = readPointType(rd, readPointSet(psData).type)
             let radius = foundPt ? ptData.radius : readPointNum(rd, 'radius', 10) //清單內之點已正規化; 不在清單之點為呼叫端所給, 另行判定
             vo.activePoint = ptData; vo.activePointSet = psData
+            vo.popupText = readPopupText(ptData)
             vo.$nextTick(() => {
-                let refInner = vo.$refs.refPointPopupInner
-                let hasLive = !!(refInner && refInner.innerHTML.trim())
+                let content = getPopupContent(vo, 'refPointPopupInner')
                 vo.closeAllPopupsIfOnlyone()
-                let content
-                if (hasLive) {
-                    content = refInner // 有 slot: 用活元素(可互動)
-                }
-                else {
-                    content = document.createElement('div') // 無 slot: 用靜態 fallback
-                    content.innerHTML = `<div style="padding:8px"><b>${ptData.title || ''}</b><br/>${ptData.msg || ''}</div>`
-                }
                 let popGap = ptype === 'circle' ? radius : 5
                 vo.featurePopup = createDirectionalPopup(vo.map, [ll[1], ll[0]], content, vo.popupPosition, popGap, { maxWidth: 'none' })
                 //owner 以組身分(kid)記錄(同 onPointClick): 索引因 keyed 重排會位移
@@ -2418,6 +2451,7 @@ export default {
 
         /**
          * 開啟一個折線集合或多邊形集合之popup, 位置為折線之中間頂點或多邊形之形心
+         * 內容為插槽polyline-popup或polygon-popup; 沒有插槽內容者顯示該集合之title與msg, 給法同popupPoint
          *
          * @param {String} id 輸入圖徵識別字串, 為'polylineSet-<i>'或'polygonSet-<i>', i為該集合於opt內之索引
          * @returns {Array|null} 回傳popup位置[緯度,經度], 皆為數字; 查無該集合、其座標無效或沒有座標者為null, 不開啟popup亦不拋錯
@@ -2428,19 +2462,10 @@ export default {
             let { center, featureData, ownerPath, type } = resolved
             if (type === 'polyline') vo.activePolylineSet = featureData
             else if (type === 'polygon') vo.activePolygonSet = featureData
+            vo.popupText = readPopupText(featureData)
             vo.$nextTick(() => {
-                let refName = type === 'polyline' ? 'refPolylinePopupInner' : 'refPolygonPopupInner'
-                let el = vo.$refs[refName]
-                let hasLive = !!(el && el.innerHTML.trim())
+                let content = getPopupContent(vo, type === 'polyline' ? 'refPolylinePopupInner' : 'refPolygonPopupInner')
                 vo.closeAllPopupsIfOnlyone()
-                let content
-                if (hasLive) {
-                    content = el // 有 slot: 用活元素(可互動)
-                }
-                else {
-                    content = document.createElement('div') // 無 slot: 用靜態 fallback
-                    content.innerHTML = `<div style="padding:8px"><b>${featureData.title || ''}</b><br/>${featureData.msg || ''}</div>`
-                }
                 vo.featurePopup = createDirectionalPopup(vo.map, [center[1], center[0]], content, vo.popupPosition, 5, { maxWidth: 'none' })
                 vo.featurePopupOwner = ownerPath
             })

@@ -39,25 +39,28 @@ export function registerIconImage(map, key, src, tw, th) {
     let isWant = (v) => v !== undefined && v.src === src && v.tw === tw && v.th === th
     latest[key] = want //本次呼叫成為該 key 的最新內容意圖(載入完成時據此棄置較舊之並發載入)
     if (map.hasImage(key) && isWant(fps[key])) return Promise.resolve()
-    //同 key 同內容「載入中」共用同一 Promise: 首次渲染多點同用一張圖(如預設 icon)時
-    //免重複建立 Image/解碼/繪 canvas; 同 key 不同內容(更新場景)仍各自載入
-    if (!pend[key]) pend[key] = []
-    let hit = pend[key].find(isWant)
-    if (hit) return hit.pm
-    let pm = new Promise((resolve) => {
-        let img = new Image()
+    //每個 key 至多一筆載入中者: 同內容共用同一 Promise(首次渲染多點同用一張圖, 如預設 icon 時, 免重複建立 Image/解碼/繪 canvas);
+    //內容不同者取代之, 被取代者中止載入, 其 Promise 照常結束而結果不採用(等候它之繪製本已由較新一輪取代)
+    let prev = pend[key]
+    if (isWant(prev)) return prev.pm
+    if (prev) prev.img.src = ''
+    let img = new Image()
+    let item = { ...want, img }
+    pend[key] = item
+    item.pm = new Promise((resolve) => {
+        let end = () => {
+            if (pend[key] === item) delete pend[key]
+            resolve()
+        }
         img.crossOrigin = 'anonymous' //跨域圖片須帶 CORS 載入, 否則 canvas 被污染後 getImageData 會 throw
         img.onload = () => {
-            //已有更新的內容意圖, 或該 key 已不再使用: 棄置不得覆寫新圖或留在地圖上; 地圖已銷毀或繪圖環境遺失(引擎清空 style)者亦棄置, 恢復後重繪時重新載入(R29)
-            if (!isWant(latest[key]) || !map.style) {
-                resolve(); return
+            //已被取代, 或該 key 已改回現有之圖、已不再使用: 棄置不得覆寫新圖或留在地圖上; 地圖已銷毀或繪圖環境遺失(引擎清空 style)者亦棄置, 恢復後重繪時重新載入(R29)
+            if (pend[key] !== item || !isWant(latest[key]) || !map.style) {
+                end(); return
             }
             //所有 map 操作皆入 try: 元件卸載後 map.remove() 會清掉 style, 待載回呼再碰 map 必 throw,
             //不得成為未捕捉例外(且無論如何須 resolve, 使 pending 表可清)
             try {
-                if (map.hasImage(key) && isWant(fps[key])) { //並發同內容載入: 先完成者已註冊
-                    resolve(); return
-                }
                 let c = document.createElement('canvas'); c.width = tw; c.height = th
                 let ctx = c.getContext('2d'); ctx.drawImage(img, 0, 0, tw, th)
                 let d = ctx.getImageData(0, 0, tw, th)
@@ -68,17 +71,12 @@ export function registerIconImage(map, key, src, tw, th) {
             catch (e) {
                 console.warn('[iconImages] registerIconImage error:', e) //單顆 icon 失敗不可卡住整組渲染
             }
-            resolve()
+            end()
         }
-        img.onerror = () => resolve()
+        img.onerror = end
         img.src = src
     })
-    let item = { ...want, pm }
-    pend[key].push(item)
-    pm.then(() => {
-        pend[key] = pend[key].filter((v) => v !== item)
-    })
-    return pm
+    return item.pm
 }
 
 

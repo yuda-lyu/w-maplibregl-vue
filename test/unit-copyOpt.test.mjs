@@ -3,11 +3,14 @@
 // 規格句(以下代稱):
 //   J-copy  sgud/rule/rulebook_opts.md 之 R21: 使用端給之設定只經同一支安全複製進入元件; 讀取拋錯之鍵視為未給, 其餘照複製; 不改寫原件
 //   J-write R21: 寫回使用端設定而寫不進者(凍結、只有 getter)不拋錯, 元件內部之狀態照常更新
+//   J-once  R21: 圖徵資料之凍結、走訪與比較記下已造訪之物件, 循環參照不拋錯, 共用之物件只處理一次; 比較結果與 lodash isEqual 相同, 惟循環之圈數不同而逐層內容相同者可能視為相同
 //   J-pos   @vue-prop opt.popupPosition 預設 'top'、opt.tooltipPosition 預設 'left': 無效視為未給; 執行中改為無效值者與未給相同
 import assert from 'assert/strict'
 import vmNode from 'vm'
 import cloneDeep from 'lodash-es/cloneDeep.js'
-import { copyOpt, touchOpt, readOptItem, listOpt, writeOpt } from '../src/js/copyOpt.mjs'
+import isEqual from 'lodash-es/isEqual.js'
+import { copyOpt, touchOpt, isEqualOpt, readOptItem, listOpt, writeOpt } from '../src/js/copyOpt.mjs'
+import { renderImageSets, renderPointSets } from '../src/js/layerRenderers.mjs'
 import { loadMountOpt } from './tools/mountOpt.mjs'
 
 
@@ -402,6 +405,64 @@ describe('unit-copyOpt', function() {
             vm.$destroy()
         })
 
+        it('資料含循環參照(點之自訂欄位、座標陣列含自身): 不拋錯, 各組照常交付繪製; 循環保留', async function() {
+            let meta = { name: 'a' }
+            meta.self = meta
+            let loop = ring.map((v) => [...v])
+            loop.push(loop)
+            let vm = await T.mount({ ...mkOpt(), pointSets: [{ points: [{ latLng: [24, 121], title: 'p', meta }] }], polylineSets: [{ title: '循環', latLngs: loop }, { title: '正常', latLngs: ring }] })
+            let pt = vm.map.drawn.pointSets[0].points[0]
+            assert.deepEqual([pt.title, pt.meta.name, pt.meta.self === pt.meta, Object.isFrozen(pt)], ['p', 'a', true, true]) //J-once
+            assert.deepEqual(vm.map.drawn.polylineSets.map((v) => v.title), ['循環', '正常'])
+            vm.opt.pointSets[0].points[0].title = 'q'
+            vm.opt.polylineSets[1].title = '正常2'
+            await T.settle()
+            assert.deepEqual([vm.map.drawn.pointSets[0].points[0].title, vm.map.drawn.polylineSets[1].title], ['q', '正常2'])
+            vm.$destroy()
+        })
+
+        it('資料內共用之物件只處理一次: 計算量隨物件數而非使用處數增加; 30 層共用者之掛載與變更照常完成', async function() {
+            //d 層, 每層兩處指向同一個下層: 物件 d + 1 個, 展開後 2^d 處
+            let share = (d, x = { v: 1 }) => {
+                for (let i = 0; i < d; i++) x = { a: x, b: x }
+                return x
+            }
+            let mount = async (d) => {
+                let freeze = Object.freeze
+                let n = 0
+                Object.freeze = (v) => {
+                    n++
+                    return freeze(v)
+                }
+                try {
+                    return [await T.mount({ ...mkOpt(), pointSets: [{ title: 's', points: [{ latLng: [24, 121], x: share(d) }] }] }), () => n]
+                }
+                finally {
+                    Object.freeze = freeze
+                }
+            }
+            let [[vm4, n4], [vm12, n12]] = [await mount(4), await mount(12)]
+            assert.equal(n12() - n4(), 8) //J-once
+            vm4.$destroy()
+            vm12.$destroy()
+            //比較亦同: 先驗 12 層, 倍增者於此即失敗, 不停在 30 層
+            let reads = 0
+            let spy = () => Object.defineProperty({}, 'v', {
+                enumerable: true,
+                get: () => {
+                    reads++
+                    return 1
+                },
+            })
+            assert.equal(isEqualOpt(share(12, spy()), share(12, spy())), true)
+            assert.equal(reads, 2) //J-once
+            let [vm] = await mount(30)
+            vm.opt.pointSets = [{ title: 's2', points: [{ latLng: [24, 121], x: share(30) }] }]
+            await T.settle()
+            assert.equal(vm.map.drawn.pointSets[0].title, 's2')
+            vm.$destroy()
+        })
+
         it('popupPoint 給不在清單之點: 該物件不被改寫(不成為響應式資料), 其讀取拋錯之鍵視為未給', async function() {
             let vm = await T.mount(mkOpt())
             vm.$nextTick = () => {} //彈窗之繪製須有 DOM, 不屬本案
@@ -464,6 +525,118 @@ describe('unit-copyOpt', function() {
                 await T.settle()
                 assert.equal(vm[key], def, `${key} 換新 opt 而未給`) //J-pos
                 vm.$destroy()
+            }
+        })
+    })
+
+    describe('isEqualOpt', function() {
+
+        it('任兩值之比較結果皆與 lodash isEqual 相同: 物件、陣列、類別實例、Map、Set、日期、TypedArray、函數、共用與循環參照、原始值', function() {
+            let loop = (o) => Object.assign(o, { self: o })
+            let loop2 = (o) => {
+                o.self = { ...o, self: o }
+                return o
+            }
+            let share = (v) => ({ p: v, q: v })
+            let f = () => {}
+            let vs = () => [
+                { a: 1, b: [1, { c: 'x' }] }, { b: [1, { c: 'x' }], a: 1 }, { a: 1, b: [1, { c: 'y' }] }, { a: 1 }, { a: 1, u: undefined }, {}, [],
+                [1, 2], [2, 1], [1, [2]], [undefined], new Array(1), [[23, 121], [24, 121]], [[23, 121], [24, 122]],
+                new Row({ a: 1 }), Object.assign(Object.create(null), { a: 1 }),
+                share({ x: 1 }), { p: { x: 1 }, q: { x: 1 } }, { p: { x: 1 }, q: { x: 2 } }, { p: { x: 2 }, q: { x: 1 } },
+                loop({ a: 1 }), loop({ a: 2 }), loop2({ a: 3 }),
+                new Map([[{ k: 1 }, { v: 1 }], [{ k: 2 }, { v: 2 }]]), new Map([[{ k: 2 }, { v: 2 }], [{ k: 1 }, { v: 1 }]]), new Map([[{ k: 1 }, { v: 2 }]]),
+                new Set([{ a: 1 }, { a: 2 }]), new Set([{ a: 2 }, { a: 1 }]), new Set([{ a: 1 }, { a: 3 }]),
+                new Date(1), new Date(2), new Float32Array([1, 2]), new Float32Array([1, 3]), /x/, /x/g,
+                f, () => {}, 0, -0, NaN, 1, '1', '', null, undefined, true,
+            ]
+            let [as, bs] = [vs(), vs()]
+            let num = 0
+            as.forEach((a, i) => bs.forEach((b, j) => {
+                let exp = isEqual(a, b)
+                if (exp && i !== j) num++
+                assert.equal(isEqualOpt(a, b), exp, `${i} ${j}`) //J-once: 結果相同
+            }))
+            assert.ok(num > 5, String(num)) //相等而非同一筆者亦比到
+            //唯一不同: 循環參照之圈數不同而逐層內容相同者可視為相同
+            assert.deepEqual([isEqual, isEqualOpt].map((fun) => fun(loop2({ a: 1 }), loop({ a: 1 }))), [false, true])
+            assert.equal(isEqualOpt(loop2({ a: 1 }), loop({ a: 2 })), false)
+        })
+
+        it('Map、Set 之成員次序不同而又於他處引用者: 試配時不同之一對不視為相同', function() {
+            for (let wrap of [(v) => new Set(v), (v) => new Map(v.map((m) => [m, m]))]) {
+                //p 為成員之一; 比較 s 時, 甲之成員 0 先與乙之首位(成員 1)試配而不同
+                let mk = (order, i) => {
+                    let ms = [{ k: 1 }, { k: 2 }]
+                    return { s: wrap(order.map((j) => ms[j])), p: ms[i] }
+                }
+                for (let i of [0, 1]) {
+                    let [a, b] = [mk([0, 1], 0), mk([1, 0], i)]
+                    assert.deepEqual([isEqual(a, b), isEqualOpt(a, b)], [i === 0, i === 0], `${i}`) //J-once: 結果相同
+                }
+            }
+        })
+
+        let n = 0
+        //d 層, 每層兩處指向同一個下層; 最底層之值被讀取時計次
+        let share = (d) => {
+            let x = {
+                get v() {
+                    n++
+                    return 1
+                },
+            }
+            for (let i = 0; i < d; i++) x = { a: x, b: x }
+            return x
+        }
+
+        it('同一對物件只比一次, 所需次數不隨共用之層數倍增', function() {
+            let count = (d) => {
+                n = 0
+                assert.equal(isEqualOpt(share(d), share(d)), true)
+                return n
+            }
+            for (let d of [12, 30]) assert.equal(count(d), 2, `${d} 層`) //J-once: 兩份各讀一次; 先淺後深, 倍增者於 12 層即失敗
+        })
+
+        it('再次繪製內容相同之點集合、影像集合, 與只改透明度之影像: 比較次數不隨共用之層數倍增, 且不重送資料、不重載圖片', function() {
+            let url = 'data:image/png;base64,AAAA'
+            let image = (d) => ({ url, lngMin: 120, lngMax: 121, latMin: 23, latMax: 24, x: share(d) })
+            let cases = {
+                點集合: [renderPointSets, (d) => ({ kid: 'k', visible: true, points: [{ latLng: [24, 121], x: share(d) }] })],
+                影像集合: [renderImageSets, (d) => ({ kid: 'k', visible: true, image: image(d) })],
+                只改透明度: [renderImageSets, (d, i) => ({ opacity: i ? 0.5 : 1, kid: 'k', visible: true, image: image(d) })],
+            }
+            for (let [label, [render, mk]] of Object.entries(cases)) {
+                let count = (d) => {
+                    let [sources, layers, sent, painted] = [{}, {}, 0, 0]
+                    let map = {
+                        style: {},
+                        getSource: (id) => sources[id],
+                        addSource: (id) => {
+                            sources[id] = { setData: () => sent++, updateImage: () => sent++ }
+                        },
+                        getLayer: (id) => layers[id],
+                        addLayer: (l) => {
+                            layers[l.id] = l
+                        },
+                        setPaintProperty: () => painted++,
+                        setLayoutProperty() {},
+                        moveLayer() {},
+                        on() {},
+                        off() {},
+                        getCanvas: () => ({ style: {} }),
+                    }
+                    let tracked = { sourceIds: [], layerIds: [] }
+                    let draw = (set) => render === renderPointSets ? render(map, [set], { enabled: false }, tracked, { getDisplayOrderByType: () => false }, { src: '', size: [24, 40], key: 'def' }) : render(map, [set], tracked, { getDisplayOrderByType: () => false })
+                    draw(mk(d, 0))
+                    assert.equal(tracked.sourceIds.length, 1, label)
+                    n = 0
+                    draw(mk(d, 1))
+                    assert.deepEqual([sent, painted], [0, label === '只改透明度' ? 1 : 0], label) //內容相同者連樣式亦不改寫
+                    return n
+                }
+                assert.deepEqual([count(4), count(12)], [2, 2], label) //J-once: 前後兩份各讀一次
             }
         })
     })

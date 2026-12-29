@@ -4,6 +4,7 @@
 // 規格句(以下代稱):
 //   J-seq  sgud/rule/rulebook_opts.md 之 R21: 點集合之繪製序號於整張圖台單調遞增, 不因移除而重來
 //   J-icon R21: 圖片鍵沒有任何點使用時移除圖片; 集合移除時一併移除; 仍在載入者完成後不留下
+//   J-track R30: 每一個資料圖層與來源皆在元件之追蹤紀錄內, 不論圖標何時載完、其間有無其他型別重繪; 重繪某型別只替換該型別自己之條目
 import assert from 'assert/strict'
 import { computeClusterOpts } from '../src/js/configProcessor.mjs'
 import { registerIconImage, dropIconImage } from '../src/js/iconImages.mjs'
@@ -25,6 +26,7 @@ describe('unit-pointIcons', function() {
             '../js/popupManager.mjs': `let box = globalThis.__pointIcons
                 export const createDirectionalPopup = () => ({ remove() {} })
                 export const recheckSinglePopupDir = (map, p) => p
+                export const hasPopupSlot = () => false
                 export const registerIconImage = (...a) => box.pm.registerIconImage(...a)`,
         }, 'unit-pointIcons')).default
         globalThis.Image = class {
@@ -232,6 +234,61 @@ describe('unit-pointIcons', function() {
             assert.equal(s.map.sources['point-k-s-src'].data, d0)
             s.set([circle(2)])
             assert.equal(s.map.sources['point-k-s-src'].data.features[0].geometry.coordinates[0], 2)
+        })
+    })
+
+    describe('與他型重繪交錯(圖標之圖層於載完後才加入)', function() {
+
+        //圖標一組與折線一組; line 為使用端改 opt.polylineSets
+        function genBoth() {
+            let s = genStage()
+            Object.assign(s.vm, { polylineSets: [], renderPolylineSets: C.methods.renderPolylineSets, redrawPointSets: C.methods.redrawPointSets })
+            s.line = (lng) => {
+                s.vm.opt.polylineSets = lng === null ? [] : [{ title: 'L', latLngs: [[23, lng], [24, lng]] }]
+                C.methods.changePolylineSets.call(s.vm)
+            }
+            //已追蹤者與地圖上者(皆排序)
+            s.track = () => [[...s.vm.trackedLayerIds].sort(), [...s.vm.trackedSourceIds].sort()]
+            s.onMap = () => [Object.keys(s.map.layers).sort(), Object.keys(s.map.sources).sort()]
+            return s
+        }
+
+        it('圖標載入途中他型重繪、隱藏或移除: 載完後地圖上之資料圖層與來源皆在追蹤紀錄內, 不多也不少', async function() {
+            for (let [label, before, during] of [
+                ['其間首次繪製', [], [121]],
+                ['其間重繪', [120], [121, 122]],
+                ['其間移除', [120], [null]],
+            ]) {
+                imgs = []
+                let s = genBoth()
+                before.forEach(s.line)
+                s.set([mk('A'), { key: 'c', points: [{ latLng: [0, 1] }] }])
+                during.forEach(s.line)
+                await s.finish(0)
+                assert.deepEqual(s.track(), s.onMap(), label) //J-track
+                assert.equal(s.track()[0].includes('point-k-s-symbol'), true, label)
+                //其後他型再重繪: 只替換自己之條目
+                s.line(125)
+                assert.deepEqual(s.track(), s.onMap(), label)
+                s.set([])
+                assert.deepEqual([s.track(), s.track()[0].some((id) => id.startsWith('point-'))], [s.onMap(), false], label)
+            }
+        })
+
+        it('圖標載入途中他型重繪, 其後開啟、關閉叢集: 圖標型點集合之來源依現行設定重建', async function() {
+            let s = genBoth()
+            s.line(120)
+            s.set([mk('A')])
+            s.line(null) //其間移除: 追蹤紀錄之條目數變少
+            await s.finish(0)
+            for (let clusterPoints of [true, false]) {
+                s.vm.clusterOpts = computeClusterOpts({ clusterPoints })
+                s.vm.redrawPointSets()
+                await tick()
+                assert.equal(!!s.map.sources['point-k-s-src'].cluster, clusterPoints) //J-track
+                assert.deepEqual(s.track(), s.onMap())
+            }
+            assert.deepEqual(s.read('k-s'), shown('A'))
         })
     })
 

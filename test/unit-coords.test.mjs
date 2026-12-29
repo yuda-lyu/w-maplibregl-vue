@@ -8,6 +8,7 @@
 //   J-keep  集合之 latLngs、點之 latLng 維持使用端所給之內容
 //   J-pt    點未給 latLng(undefined、null、[])者靜默略過; 有給而無效者, 每組每次繪製合計警告一次
 //   J-ct    等值線三個多邊形鍵之判定同多邊形, 無資料者當作未給; 無效或算不出等值線者略過該組、清空其圖例並警告一次
+//   J-band  等值線各組之色帶資料每輪重建, 只含本輪所繪之組(R21)
 //   J-pan   panTo、centerTo、getMapObject().panTo: 座標無效(含 funLatLng 之回傳值)即拋錯, 拋錯前不移動; 偏移後之緯度夾在 ±90; 地圖尚未建立者不動作也不拋錯
 //   J-pop   popupPoint、popupFeatureById: 座標無效或無資料回 null, 不開彈窗、不改 active*; 有效者回 [Number, Number]
 import assert from 'assert/strict'
@@ -353,6 +354,17 @@ describe('unit-coords', function() {
             }
         }
         let one = (o) => genDraw()([genSet(o)])
+
+        it('供點擊查詢之色帶資料只留本輪所繪者: 移除、隱藏、清空之組不保留, 再加回者照常', function() {
+            let two = () => [genSet({}), genSet({})]
+            let draw = genDraw()
+            for (let [label, sets] of [['移除', [genSet({})]], ['隱藏', [genSet({}), genSet({ visible: false })]], ['清空', [genSet({}), genSet({ points: [] })]]]) {
+                assert.deepEqual(draw(two()).bands, ['0', '1'], label)
+                assert.deepEqual(draw(sets).bands, ['0'], label) //J-band
+            }
+            assert.deepEqual(draw([]).bands, []) //J-band
+        })
+
         let plain = null
         before(function() {
             plain = one({})
@@ -578,6 +590,7 @@ describe('unit-coords', function() {
                 'maplibre-gl/dist/maplibre-gl.css': null,
                 '../js/popupManager.mjs': `export const createDirectionalPopup = (map, lngLat) => { globalThis.__coords.popups.push(lngLat); return { remove() {} } }
                     export const recheckSinglePopupDir = (map, p) => p
+                    export const hasPopupSlot = () => false
                     export const registerIconImage = () => Promise.resolve()`,
             }, 'unit-coords')).default
         })

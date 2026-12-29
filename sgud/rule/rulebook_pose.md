@@ -42,6 +42,7 @@
      - 第一次寫回者照常移動一次;其落點再被取位而寫回者接受、不移動、不改寫.故 `center`、`zoom` 各至多移動一次,終值為父層所給之值.
      - 地圖正因 `changeOpt` 以外之原因移動(拖曳、滾輪、公開方法之動畫)時,所給之值為 3 秒內寫出之值(或最近一次寫出之值)取位而來者不移動;停下時以地圖實際位姿寫回.
      - 恰在半位者(5.5 取整)只認四捨五入實際所得之一側(`Math.round`、`toFixed`、以字串移位三種算式之結果);另一側為真正不同之位姿.已接受而留在 `opt` 之值(`kept`),於其後之移動途中再判到者仍為接受,不當成新收到之舊值.紀錄以 3 秒淘汰(最近一筆除外),筆數上限 200 只防無限增加.
+     - 所給之值小數位數逾 100(`toFixed` 之上限)者不是取位寫回,照一般位姿處置;移動小數點一律改寫指數(`splitExp`、`shift`),故以科學記號表示之極小或極大之數亦得有效數字,任何有限數皆不拋錯(2026-12-29 ml1881,晚於 1.0.153).
      - 其他位姿照常移動.範圍變更(`applyZoomRange`)後先前之辨認作廢(`forget`),再給者重新移動一次.
      - 寫出位姿一律經 `writePose`(與 `opt` 相同者不寫,仍記下供辨認);`zoom` 另經 `writeZoom`,與所給者只差浮點雜訊時以所給者為準.落點與所求中心只差浮點雜訊者,`moveend` 寫回所求之值(`24.000000000000014` → `24`):寫出雜訊會使取位之父層誤以為又移動了.
 - **R12-10 之成因**(改前):`changeOpt` 比較 `opt` 與地圖現況,不同就移動;地圖停下即把精確值寫回 `opt`,父層之監看再取位,`opt` 又與地圖不同,於是再移動.每一輪皆有真實差距,故與容差無關;`panTo` 每輪約 0.5 秒,持續不止.
@@ -56,23 +57,23 @@
 
 ### R12 實作後站點表(2026-10-16;行號為 `WMaplibreglVue.vue`)
 
-元件改寫 `opt` 之站點(2026-12-28 起位姿一律經 `writePose`〔`:1181`〕,`zoom` 另經 `writeZoom`〔`:1188`〕;`Grep "(writePose|writeZoom)\("`)與判準:
+元件改寫 `opt` 之站點(2026-12-28 起位姿一律經 `writePose`〔`:1233`〕,`zoom` 另經 `writeZoom`〔`:1240`〕;`Grep "(writePose|writeZoom)\("`)與判準:
 
 | 站點 | 欄位 | 判準 |
 |---|---|---|
-| `:1055` `initMap` 建圖後 | zoom | R12-7:`opt.zoom`(未給/非數值為預設 6)與地圖實際層級差 >1e-9 才回寫;一致者不寫、不新增鍵 → 已套(Z14、Z14c) |
-| `:1074` `zoomend` | zoom | `holdWriteBack` 期間不寫(R12-2)→ 已套 |
-| `:1084` `moveend` | center | `holdWriteBack` 期間整個 handler 略過;`holdCenter` 期間不寫中心(第 5 點);與所求中心只差浮點雜訊者寫所求之值(第 10 點)→ 已套 |
-| `:1090` `moveend` | zoom | 只在移動中略過父層寫回之舊值後,以地圖實際值寫回(第 10 點)→ 已套(E2E-O3) |
-| `:1199` `syncZoomFromMap` | zoom | R12-6:僅差 >1e-9 才寫;由 `zoomend`、`moveend`、`projectiontransition` 呼叫 → 已套(Z12、Z12b、Z13) |
-| `:1210` `syncCenterFromMap` | center | R12-6:僅差 >1e-9 且地圖不在移動中才寫;由 `projectiontransition` 呼叫 → 已套(Z12、Z12b) |
-| `:1425`、`:1426` `changeOpt` 呼叫地圖後 | zoom | R12-3:以地圖實際層級回寫,經 `optReader().num` 判定,不對非數值強制轉型;已到達所給者不改寫其型別,只記下供辨認 → 已套(Z5、Z7、Z14) |
-| `:1281`、`:1282` `syncBaseMapsToOpt`(第 ② 通道) | 底圖 visible/opacity | `$set`,顯隱相同者不寫;只寫到現行清單所由來之使用端條目(`optBaseMaps`,R22 第 8 點);與 zoom/center 無耦合 → 不適用 R12-1~7 |
-| `:2157` `setOptVisibleReactive`(第 ③ 通道,2026-11-06 登錄) | 資料集 `visible`(`opt.xxxSets[i].visible`) | `$set` 寫回(欄位可能原不存在,直接賦值不具響應性);呼叫端只有 `changeItemsVisible`(面板之 `toggleItemVisible` 與公開方法 `modifyItemsVisible` 皆經它,R28);與 zoom/center 無耦合 → 不適用 R12-1~7;同一輪先改清單再操作之案例見 `unit-itemsVisible`,E2E-002(`e2e-runtime`)驗面板勾選後父層可響應讀到;owner 須為可寫物件(`Object.freeze` 之資料集物件使寫回失敗,實測見 README〈`opt` 位姿契約〉) |
+| `:1107` `initMap` 建圖後 | zoom | R12-7:`opt.zoom`(未給/非數值為預設 6)與地圖實際層級差 >1e-9 才回寫;一致者不寫、不新增鍵 → 已套(Z14、Z14c) |
+| `:1126` `zoomend` | zoom | `holdWriteBack` 期間不寫(R12-2)→ 已套 |
+| `:1136` `moveend` | center | `holdWriteBack` 期間整個 handler 略過;`holdCenter` 期間不寫中心(第 5 點);與所求中心只差浮點雜訊者寫所求之值(第 10 點)→ 已套 |
+| `:1142` `moveend` | zoom | 只在移動中略過父層寫回之舊值後,以地圖實際值寫回(第 10 點)→ 已套(E2E-O3) |
+| `:1251` `syncZoomFromMap` | zoom | R12-6:僅差 >1e-9 才寫;由 `zoomend`、`moveend`、`projectiontransition` 呼叫 → 已套(Z12、Z12b、Z13) |
+| `:1262` `syncCenterFromMap` | center | R12-6:僅差 >1e-9 且地圖不在移動中才寫;由 `projectiontransition` 呼叫 → 已套(Z12、Z12b) |
+| `:1477`、`:1478` `changeOpt` 呼叫地圖後 | zoom | R12-3:以地圖實際層級回寫,經 `optReader().num` 判定,不對非數值強制轉型;已到達所給者不改寫其型別,只記下供辨認 → 已套(Z5、Z7、Z14) |
+| `:1333`、`:1334` `syncBaseMapsToOpt`(第 ② 通道) | 底圖 visible/opacity | `$set`,顯隱相同者不寫;只寫到現行清單所由來之使用端條目(`optBaseMaps`,R22 第 8 點);與 zoom/center 無耦合 → 不適用 R12-1~7 |
+| `:2194` `setOptVisibleReactive`(第 ③ 通道,2026-11-06 登錄) | 資料集 `visible`(`opt.xxxSets[i].visible`) | `$set` 寫回(欄位可能原不存在,直接賦值不具響應性);呼叫端只有 `changeItemsVisible`(面板之 `toggleItemVisible` 與公開方法 `modifyItemsVisible` 皆經它,R28);與 zoom/center 無耦合 → 不適用 R12-1~7;同一輪先改清單再操作之案例見 `unit-itemsVisible`,E2E-002(`e2e-runtime`)驗面板勾選後父層可響應讀到;owner 須為可寫物件(`Object.freeze` 之資料集物件使寫回失敗,實測見 README〈`opt` 位姿契約〉) |
 
-元件對地圖之相機呼叫(`git grep -nE "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo|zoomIn|zoomOut)\(" -- src`):`changeOpt` 內 `stop`(`:1390`,`holdCenter` 護欄內)、`jumpTo`(同 tick:`:1403`;`panTarget`:`:1408`)、`setZoom`(`:1411`)、`panTo`(`:1416`,於其後設 `panTarget`)= R12 管轄;`zoomIn/zoomOut`(縮放鈕,`:1329`、`:1332`)、`easeTo({pitch,bearing})`(羅盤,`:1534`)、公開 `panTo` 方法(`:2371`,`centerTo` 亦經此;座標經 `calcPanToCenter` 判定,無效即拋錯,R25)、`layerRenderers.mjs:811` 叢集展開 `easeTo`、`publicApi.mjs:41` 之 `getMapObject` 代理 `panTo`(陣列者同一判定,非陣列者原樣交引擎)= 使用者/使用端觸發,結果走 `zoomend/moveend` 寫回(L7).
+元件對地圖之相機呼叫(`git grep -nE "map\.(setZoom|jumpTo|panTo|easeTo|flyTo|zoomTo|zoomIn|zoomOut)\(" -- src`):`changeOpt` 內 `stop`(`:1442`,`holdCenter` 護欄內)、`jumpTo`(同 tick:`:1455`;`panTarget`:`:1460`)、`setZoom`(`:1463`)、`panTo`(`:1468`,於其後設 `panTarget`)= R12 管轄;`zoomIn/zoomOut`(縮放鈕,`:1381`、`:1384`)、`easeTo({pitch,bearing})`(羅盤,`:1588`)、公開 `panTo` 方法(`:2412`,`centerTo` 亦經此;座標經 `calcPanToCenter` 判定,無效即拋錯,R25)、`layerRenderers.mjs:825` 叢集展開 `easeTo`、`publicApi.mjs:41` 之 `getMapObject` 代理 `panTo`(陣列者同一判定,非陣列者原樣交引擎)= 使用者/使用端觸發,結果走 `zoomend/moveend` 寫回(L7).
 
-(2026-12-28 核對:上表行號依 `WMaplibreglVue.vue` 現況逐項重取,行號隨編輯漂移,改動該檔後須重核;核對指令:`Grep -n "vo\.opt\.[a-zA-Z]+ *=[^=]|writeOpt\(|writePose\(|writeZoom\(|map\.(setZoom|jumpTo|panTo|easeTo|zoomIn|zoomOut|stop)\(|^        (syncZoomFromMap|syncCenterFromMap|changeOpt|syncBaseMapsToOpt|setOptVisibleReactive|panTo)\(|panTarget = " src/components/WMaplibreglVue.vue`.)
+(2026-12-29 核對:上表行號依 `WMaplibreglVue.vue` 現況逐項重取,行號隨編輯漂移,改動該檔後須重核;核對指令:`Grep -n "vo\.opt\.[a-zA-Z]+ *=[^=]|writeOpt\(|writePose\(|writeZoom\(|map\.(setZoom|jumpTo|panTo|easeTo|zoomIn|zoomOut|stop)\(|^        (syncZoomFromMap|syncCenterFromMap|changeOpt|syncBaseMapsToOpt|setOptVisibleReactive|panTo)\(|panTarget = " src/components/WMaplibreglVue.vue`.)
 
 ## R13 opt 輸入正規化為全函式
 
@@ -93,8 +94,8 @@
   4. **大型物件不進響應式資料**:各型別上次處理之快照存於 `vo._effSets`(與 `vo._effClickFns` 同一作法),不宣告於 `data()`.地圖物件於 `vo.map = map` **之前**標記 `__v_skip`;屬性描述之 `configurable`、`writable` 須為真,否則使用端對 `getMapObject()` 之結果呼叫 `markRaw` 會拋錯.
 - **why**:改前以單一深層監看盯住整個 `opt`,而地圖每次停下都把中心與層級寫回 `opt`(R12),全部點位因此重新走訪一次,點越多越久,與地圖繪製無關;快照為全部點位之另一份副本,放在響應式資料內又走訪一次並逐欄加存取器;地圖物件被觀察時,拖曳每一幀新增之物件亦逐一走訪.
 - **`changeOpt` 之執行次數**(`unit-optWatch` 釘住):掛載、平移停下、改設定、同一輪改六型別資料,各至多 1 次;`$set` 新設定鍵、`opt` 整個換新,各至多 2 次(改前 1 次).第二次之底圖無差異,不重建也不重新下載(R8、R22).
-- **盤點**:`git grep -nE --untracked "deep: true|dataWatchs|dataTick|optTick|_effSets|__v_skip" -- src/components/WMaplibreglVue.vue`,現 14 行(2026-12-28):`dataWatchs` 4(`:440` 定義、`:883` 掛監看、`:935` 略過資料鍵、`:2177` 顯隱操作前之補處理〔R28〕取其方法名)、`dataTick` 3(`:782`、`:889`、`:897`)、`optTick` 3(`:783`、`:898`、`:937`)、`deep: true` 0(改以函數走訪,R21)、`__v_skip` 1(`:1021`)、`_effSets` 3(`:1738`、`:1742`、`:1750`).出現 `deep: true` 者,逐一確認其監看不含圖徵資料.
-- **測試**:`unit-optWatch`(367 案;掛載輔助 `test/tools/mountOpt.mjs`)、`e2e-runtime` E2E-016.改前(1.0.145)之元件恰 10 案紅:平移、縮放、改中心、改層級、改標題、換面板設定時座標之讀取次數為 0(6 案)、地圖物件不被觀察、響應式資料內沒有另一份圖徵資料、`point` 之巢狀欄位不可改寫、只宣告 `zoom` 之 `opt` 於縮放動畫中換新後之面板文字(R12-9);其餘 357 案為前後皆須通過之對照(50 種改法 × 6 型別之漏更新矩陣、11 個資料鍵各連續兩次變更皆帶動設定、隨機多步、位姿、面板文字、執行次數).逐一破壞 15 處機制,14 處轉紅;未轉紅者為「銷毀時不停止監看」,Vue 銷毀實例時本就停止其監看;另逐一破壞 11 個資料鍵各自之 `dataTick`、`optTick` 只遞增一次、面板文字之取法 3 種、點資料不凍結與只凍結第一層,皆轉紅.真瀏覽器逐步比對改前與現況共 55 步:資料相異 0、截圖相異 0(同版兩份之對照亦皆為 0).
+- **盤點**:`git grep -nE --untracked "deep: true|dataWatchs|dataTick|optTick|_effSets|__v_skip" -- src/components/WMaplibreglVue.vue`,現 14 行(2026-12-29):`dataWatchs` 4(`:456` 定義、`:939` 掛監看、`:991` 略過資料鍵、`:2226` 顯隱操作前之補處理〔R28〕取其方法名)、`dataTick` 3(`:837`、`:945`、`:953`)、`optTick` 3(`:838`、`:954`、`:993`)、`deep: true` 0(改以函數走訪,R21)、`__v_skip` 1(`:1077`)、`_effSets` 3(`:1796`、`:1800`、`:1808`).出現 `deep: true` 者,逐一確認其監看不含圖徵資料.
+- **測試**:`unit-optWatch`(現 378 案;下列案數為 2026-12-25 之 367 案;掛載輔助 `test/tools/mountOpt.mjs`)、`e2e-runtime` E2E-016.改前(1.0.145)之元件恰 10 案紅:平移、縮放、改中心、改層級、改標題、換面板設定時座標之讀取次數為 0(6 案)、地圖物件不被觀察、響應式資料內沒有另一份圖徵資料、`point` 之巢狀欄位不可改寫、只宣告 `zoom` 之 `opt` 於縮放動畫中換新後之面板文字(R12-9);其餘 357 案為前後皆須通過之對照(50 種改法 × 6 型別之漏更新矩陣、11 個資料鍵各連續兩次變更皆帶動設定、隨機多步、位姿、面板文字、執行次數).逐一破壞 15 處機制,14 處轉紅;未轉紅者為「銷毀時不停止監看」,Vue 銷毀實例時本就停止其監看;另逐一破壞 11 個資料鍵各自之 `dataTick`、`optTick` 只遞增一次、面板文字之取法 3 種、點資料不凍結與只凍結第一層,皆轉紅.真瀏覽器逐步比對改前與現況共 55 步:資料相異 0、截圖相異 0(同版兩份之對照亦皆為 0).
 - **量測**(2026-12-25;無頭 Chromium、沒有顯示卡、圓點、單一底圖;改前 → 現況,各次執行之範圍:5 萬點改前 4 次、現況 2 次,20 萬點各 2 次,凍結者各 1 次;每次執行對同一動作取數次之中位數.「改一個點」「切換一組顯示」兩列另行量測,各版各 2 次:圖徵資料之處理有 300 ms 防抖,其後還有面板清單更新與重繪,故靜止後至少再等 1 秒、確認該秒內沒有新增之主執行緒時間才讀數.第二次量測時全機 CPU 滿載,數值偏高,兩列之絕對值不宜與其他列相比,前後之比較取同一次執行內之比值,見表後):
 
 | 動作 | 5 萬點 | 20 萬點 | 5 萬點且已凍結 |

@@ -191,6 +191,66 @@ describe('父層把位姿取位後寫回(R12-10)', function() {
             assert.equal(g.judge('center', [24.5, 122.5], true), 'move')
         })
 
+        it('極接近 0 之位姿(經度、緯度、層級皆可能): 小數位數超過可取位之範圍(100 位)者視為真正不同之位姿, 照常移動', function() {
+            for (let to of [1e-101, -1e-200, 5e-324, 1.5e-150]) {
+                for (let busy of [false, true]) {
+                    //由 0、由 0 附近、由一般位置移至該值
+                    for (let w of [0, 1e-12, 0.2288]) {
+                        let e = make()
+                        e.sent('zoom', w)
+                        assert.equal(e.judge('zoom', to, busy), 'move', `${w} ${to} ${busy}`) //R12: 不是取位所得
+                        let f = make()
+                        f.sent('center', [23.45678, w])
+                        assert.equal(f.judge('center', [23.4568, to], busy), 'move', `${w} ${to} ${busy}`)
+                    }
+                }
+            }
+        })
+
+        it('以科學記號表示之值(小於 1e-6)取位後寫回者, 各種四捨五入算式之結果皆認得', function() {
+            let cases = [
+                [1.234567e-7, 1.23e-7, 9],
+                [2.675e-7, 2.67e-7, 9], //恰在半位: toFixed 所得
+                [2.675e-7, 2.68e-7, 9], //恰在半位: 乘除所得
+                [1.45e-7, 1.5e-7, 8], //恰在半位: 只有以字串移位者得此值
+                [-1.5e-7, -2e-7, 7],
+                [-1.5e-7, -1e-7, 7],
+                [1.4e-100, 1e-100, 100], //位數恰為上限者仍認得
+            ]
+            for (let [w, to] of cases) {
+                let e = make()
+                e.sent('center', [w, 121.5])
+                assert.equal(e.judge('center', [to, 121.5], true), 'skip', `${w} → ${to}`) //R12: 移動中收到寫回之值不拉回
+            }
+        })
+
+        it('任意有限數 100,000 組(固定種子, 含極大、極小與其取位所得)判定皆不拋錯, 且只為三種處置之一', function() {
+            let rnd = genRnd(1881)
+            let buf = new DataView(new ArrayBuffer(8))
+            //半數為任意位元組合(指數遍及全範圍), 半數為經緯度之大小
+            let gen = () => {
+                if (rnd() < 0.5) return (rnd() - 0.5) * 360
+                for (;;) {
+                    buf.setUint32(0, rnd() * 2 ** 32)
+                    buf.setUint32(4, rnd() * 2 ** 32)
+                    let v = buf.getFloat64(0)
+                    if (Number.isFinite(v)) return v
+                }
+            }
+            let nums = { move: 0, accept: 0, skip: 0 }
+            let cuts = Object.values(CUTS)
+            for (let i = 0; i < 100000; i++) {
+                let w = gen()
+                let v = i % 2 === 0 ? gen() : Number(cuts[i % cuts.length](w, i % 7))
+                let e = make()
+                e.sent('zoom', w)
+                nums[e.judge('zoom', v, i % 4 < 2)]++
+            }
+            assert.deepEqual(Object.keys(nums), ['move', 'accept', 'skip'])
+            assert.equal(nums.move + nums.accept + nums.skip, 100000)
+            assert.ok(nums.move > 10000 && nums.skip > 10000, JSON.stringify(nums)) //兩類輸入皆走到
+        })
+
         it('向上取整所得者不認; 已知為朝負捨去者, 朝 0 捨去方能得到之值照常移動', function() {
             let e = make()
             e.sent('zoom', 0.53)
@@ -294,6 +354,15 @@ describe('父層把位姿取位後寫回(R12-10)', function() {
                 e.sent('center', [1.0051, 10.1259])
                 e.end()
                 assert.equal(e.judge('center', [1.01, 10.13], false), 'accept', String(x))
+            }
+            //取一位而三種算式中只有一種得此值者: 第一次即認得, 故落點漂移後再收到取位者接受
+            for (let [by, w, x] of [['乘除', 26.549999999999997, 26.6], ['toFixed', 1.45, 1.4], ['字串移位', 113.24999999999999, 113.3]]) {
+                let e = make()
+                e.sent('center', [23.26, w])
+                assert.equal(e.judge('center', [23.3, x], false), 'move', by)
+                e.sent('center', [23.27, w + 0.02])
+                e.end()
+                assert.equal(e.judge('center', [23.3, Number((w + 0.02).toFixed(1))], false), 'accept', by)
             }
         })
 

@@ -22,12 +22,21 @@ const RETRY_DELAYS = [3000, 10000, 30000]
 const DOWNLOAD_TIMEOUT = 30000
 
 
-//已成功下載之樣式檔: 網址 → style JSON 物件; 全頁共用, 同頁多個圖台與反覆切換皆不重複下載
+//已成功下載之樣式檔: 網址 → style JSON 物件, 依最近使用之先後排列; 全頁共用, 同頁多個圖台與反覆切換皆不重複下載。
+//逾 STYLES_MAX 筆者移除最久未使用者: 已在地圖上之底圖不受影響, 其後需要時再下載
 let kpStyle = new Map()
+const STYLES_MAX = 64
 
 
-//曾失敗而其後未再下載成功之網址, 全頁共用; 其下載須越過瀏覽器快取: 失敗之內容亦可能被快取(例: 只帶 Last-Modified 之 200 HTML), 照預設再試只會讀到同一份
+//曾失敗而其後未再下載成功之網址, 全頁共用, 逾 FAILED_URLS_MAX 筆者移除最早者; 其下載須越過瀏覽器快取: 失敗之內容亦可能被快取(例: 只帶 Last-Modified 之 200 HTML), 照預設再試只會讀到同一份
 let failedUrls = new Set()
+const FAILED_URLS_MAX = 256
+
+
+//Map 或 Set 逾 n 筆者移除排列最前(最早放入)者
+function dropOldest(store, n) {
+    if (store.size > n) store.delete(store.keys().next().value)
+}
 
 
 //各地圖最近一次由本檔起始之圖示載入: 地圖 → { url: 圖示來源網址, ctrl: 該次之中止控制器, end: 是否已結束, halted: 是否已由 haltBaseMapSprite 中止而圖示未換上 }
@@ -35,12 +44,16 @@ let kpSprite = new WeakMap()
 
 
 /**
- * 取得已下載之樣式檔
+ * 取得已下載之樣式檔, 並記為最近使用
  * @param {String} url - 樣式檔網址
- * @returns {Object|null} style JSON 物件, 尚未下載成功者為 null
+ * @returns {Object|null} style JSON 物件, 尚未下載成功或已自快取移除者為 null
  */
 export function getBaseMapStyle(url) {
-    return kpStyle.get(url) || null
+    let style = kpStyle.get(url)
+    if (!style) return null
+    kpStyle.delete(url)
+    kpStyle.set(url, style)
+    return style
 }
 
 
@@ -193,6 +206,7 @@ export function createBaseMapStyleLoader(apply) {
     let fail = (url, job) => {
         halt(job)
         failedUrls.add(url)
+        dropOldest(failedUrls, FAILED_URLS_MAX)
         if (job.nFail === 0) {
             console.warn(`[baseMapStyles] 底圖「${needs.get(url)}」之樣式檔無法取得或無法套用, 該底圖暫不顯示; 資料圖層與面板照常可用`)
         }
@@ -234,6 +248,7 @@ export function createBaseMapStyleLoader(apply) {
                     return
                 }
                 kpStyle.set(url, style)
+                dropOldest(kpStyle, STYLES_MAX)
                 failedUrls.delete(url)
             }
         }

@@ -8,6 +8,11 @@ import omit from 'lodash-es/omit.js'
 import cloneDeep from 'lodash-es/cloneDeep.js'
 import findLastIndex from 'lodash-es/findLastIndex.js'
 import isEqual from 'lodash-es/isEqual.js'
+import groupBy from 'lodash-es/groupBy.js'
+import countBy from 'lodash-es/countBy.js'
+import partition from 'lodash-es/partition.js'
+import sortBy from 'lodash-es/sortBy.js'
+import str2md5 from 'wsemi/src/str2md5.mjs'
 import isobj from 'wsemi/src/isobj.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
@@ -83,16 +88,15 @@ function fxColorExpr(bm) {
 
 // 底圖/疊加層的穩定身分 key: 由內容(type/url/layer/layerType/colorShade/layers)衍生, 不綁陣列索引,
 // 使重排時同一份內容的圖層 ID 不變 → 可用 moveLayer 增量重排, 免整批重抓圖磚.
-// 無法加入地圖之條目(非物件、url 無效、任一欄位無法轉為文字)回 null, 不拋錯: 其他條目不受影響
-function baseMapKey(bm) {
+// 本函數得一個條目之內容; 無法加入地圖之條目(非物件、url 無效、任一欄位無法轉為文字)回 null, 不拋錯: 其他條目不受影響
+function baseMapContent(bm) {
     let rd = optReader(bm)
     if (!isestr(rd.read('url'))) return null
     try {
-        let raw = ['type', 'url', 'layer', 'layerType', 'colorShade', 'layers'].map((k) => {
+        return JSON.stringify(['type', 'url', 'layer', 'layerType', 'colorShade', 'layers'].map((k) => {
             let v = rd.read(k)
             return v == null ? '' : String(v)
-        }).join('|')
-        return raw.replace(/[^a-zA-Z0-9]/g, '_')
+        }))
     }
     catch (err) {
         return null
@@ -100,16 +104,30 @@ function baseMapKey(bm) {
 }
 
 
-// 全陣列的 key 串列(與陣列同序, 無法加入地圖之條目為 null); 內容完全相同者(罕見)以出現序加尾碼去重
+// 全陣列的 key 串列(與陣列同序, 無法加入地圖之條目為 null), 各條目之 key 皆不同, 且不因次序而變:
+// key 為內容之非英數字元改為 _ 所得; 內容不同而所得相同者(如只差中文圖層名), 該群全部條目於其後加內容之短雜湊;
+// 內容完全相同者, 第二個起加尾碼 __2、__3…(已為他人所用者續增)。
+// 計算量隨清單長度而增, 一輪處理多個條目者只算一次, 不逐條目重算
 function baseMapKeys(baseMaps) {
-    let seen = {}
-    let arr = isarr(baseMaps) ? baseMaps : []
-    return arr.map((bm) => {
-        let k = baseMapKey(bm)
-        if (k === null) return null
-        seen[k] = (seen[k] || 0) + 1
-        return seen[k] > 1 ? `${k}__${seen[k]}` : k
+    let contents = (isarr(baseMaps) ? baseMaps : []).map(baseMapContent)
+    let rows = Object.entries(groupBy(Object.keys(contents).filter((i) => contents[i] !== null), (i) => contents[i])) //[內容, 各條目之索引]
+        .map(([content, idxs]) => ({ content, idxs, key: JSON.parse(content).join('|').replace(/[^a-zA-Z0-9]/g, '_') }))
+    let nums = countBy(rows, 'key')
+    let [singles, others] = partition(sortBy(rows, 'content'), (row) => nums[row.key] === 1)
+    let keys = contents.map(() => null)
+    let used = new Set()
+    let put = (i, key, n) => {
+        let k = n === 1 ? key : `${key}__${n}`
+        while (used.has(k)) k = `${key}__${++n}`
+        used.add(k)
+        keys[i] = k
+    }
+    each(singles, ({ key, idxs }) => put(idxs[0], key, 1)) //先給不加雜湊者, 他人加尾碼時避開
+    each(others, ({ key, idxs, content }) => put(idxs[0], `${key}_${str2md5(content).slice(0, 8)}`, 1))
+    each([...singles, ...others], ({ idxs }) => {
+        each(idxs.slice(1), (i, j) => put(i, keys[idxs[0]], j + 2))
     })
+    return keys
 }
 
 
@@ -125,17 +143,21 @@ export function createBaseMapFinder(baseMaps) {
 }
 
 
-// 取得某 baseMap 條目實際對應的所有 layer id: style 型別展開為一組 layer(id 帶 `-<序號>-<原id>` 尾碼),
-// 其餘型別為單一 layer。key 經 baseMapKey 淨化後不含 '-', 故 `${id}-` 前綴過濾不會誤命中其他條目
-function baseMapLayerIds(map, baseMaps, idx) {
-    if (!map) return []
-    let id = `basemap-layer-${baseMapKeys(baseMaps)[idx]}`
-    let bm = get(baseMaps, idx, null)
-    if (isobj(bm) && bm.type === 'style') {
-        let style = map.getStyle ? (map.getStyle() || {}) : {}
-        return (style.layers || []).map((l) => get(l, 'id', '')).filter((v) => isestr(v) && v.indexOf(`${id}-`) === 0)
+// 建立取得條目實際對應之所有 layer id 之函數 (索引) => id 陣列: style 型別展開為一組 layer(id 帶 `-<序號>-<原id>` 尾碼),
+// 其餘型別為單一 layer。key 不含 '-', 故 `${id}-` 前綴過濾不會誤命中其他條目。
+// 一輪處理建立一個, 逐條目取用: 鍵與地圖之圖層清單各只取一次
+function createLayerIdsFinder(map, baseMaps, keys = baseMapKeys(baseMaps)) {
+    let all = null
+    return (idx) => {
+        if (!map) return []
+        let id = `basemap-layer-${keys[idx]}`
+        let bm = get(baseMaps, idx, null)
+        if (isobj(bm) && bm.type === 'style') {
+            if (all === null) all = get(map.getStyle ? map.getStyle() : null, 'layers', []).map((l) => get(l, 'id', '')).filter((v) => isestr(v))
+            return all.filter((v) => v.indexOf(`${id}-`) === 0)
+        }
+        return map.getLayer(id) ? [id] : []
     }
-    return map.getLayer(id) ? [id] : []
 }
 
 
@@ -148,6 +170,10 @@ function useStyleAssets(map, st) {
 }
 
 
+// 圖層已在地圖上、由隱藏轉為可見而樣式檔已自快取移除者: 地圖 → 最近一次之樣式檔網址, 待其重新下載後(addBaseMapStyles)才切換字型與圖示
+let kpAssetUrl = new WeakMap()
+
+
 // 條目之圖層顯隱(layout 之 visibility)
 function getVisibility(bm) {
     return isBaseMapShown(bm) ? 'visible' : 'none'
@@ -156,12 +182,11 @@ function getVisibility(bm) {
 
 // 依條目之 visible 設定其全部圖層之顯隱(圖層尚未加入者不動作);
 // style 型由隱藏轉為可見者, 字型與圖示之來源一併改回該份之設定(期間可能已改為他份者)
-function applyBaseMapVisible(map, baseMaps, idx) {
-    let bm = baseMaps[idx]
-    let ids = baseMapLayerIds(map, baseMaps, idx)
+function applyBaseMapVisible(map, bm, ids) {
     if (needBaseMapStyle(bm) && ids.length > 0 && map.getLayoutProperty(ids[0], 'visibility') === 'none') {
         let st = getBaseMapStyle(bm.url)
         if (st) useStyleAssets(map, st)
+        kpAssetUrl.set(map, st ? null : bm.url)
     }
     each(ids, (id) => {
         map.setLayoutProperty(id, 'visibility', getVisibility(bm))
@@ -188,7 +213,7 @@ function addStyleGroup(map, bm, key, beforeId) {
         })
         each(st.layers, (l, i) => {
             let spec = cloneDeep(l)
-            spec.id = `${layerPrefix}${i}-${l.id}` //共用條目前綴: 供 baseMapLayerIds 聚合與 applyBaseMaps 前綴清除回收
+            spec.id = `${layerPrefix}${i}-${l.id}` //共用條目前綴: 供 createLayerIdsFinder 聚合與 applyBaseMaps 前綴清除回收
             if (spec.source) spec.source = srcPrefix + spec.source
             spec.layout = { ...(spec.layout || {}), visibility: 'visible' }
             map.addLayer(spec, beforeId)
@@ -222,13 +247,20 @@ export function addBaseMapStyles(map, baseMaps) {
     if (!baseMaps.some(needBaseMapStyle)) haltBaseMapSprite(map)
     let bads = []
     let keys = baseMapKeys(baseMaps)
+    let getLayerIds = createLayerIdsFinder(map, baseMaps, keys)
     let idxs = Object.keys(keys).map(Number)
     let isBase = (k) => isestr(get(baseMaps, [k, 'colorShade']))
     let order = [...idxs.filter(isBase), ...idxs.filter((k) => !isBase(k))] //由下而上之疊序
     each(order, (k, n) => {
         let bm = baseMaps[k]
         if (keys[k] === null || !needBaseMapStyle(bm) || !getBaseMapStyle(bm.url) || bads.includes(bm.url)) return
-        if (baseMapLayerIds(map, baseMaps, k).length > 0) return //已在地圖上
+        if (getLayerIds(k).length > 0) { //已在地圖上
+            if (kpAssetUrl.get(map) === bm.url) {
+                kpAssetUrl.delete(map)
+                useStyleAssets(map, getBaseMapStyle(bm.url))
+            }
+            return
+        }
         //插入點: 疊序在前之條目(與地圖自有之背景層)中最上層者之上一層; 其上無圖層者加於最上
         let ids = map.getStyle().layers.map((l) => l.id)
         let lowers = order.slice(0, n).map((j) => `basemap-layer-${keys[j]}`)
@@ -236,6 +268,19 @@ export function addBaseMapStyles(map, baseMaps) {
         if (!addStyleGroup(map, bm, keys[k], ids[top + 1])) bads.push(bm.url)
     })
     return bads
+}
+
+
+// WMS 之 LAYERS 參數: 逗號所分之各圖層名逐一編碼(名稱可含 #、&、空白等); 已是百分號編碼者照用, 不重複編碼;
+// 冒號與斜線於查詢字串內合法(如 工作區:圖層), 保持原字
+function encodeWmsLayers(v) {
+    return `${v}`.split(',').map((s) => { //不可轉為文字者(如 Symbol)於此拋錯, 該條目略過
+        try {
+            if (decodeURIComponent(s) !== s) return s
+        }
+        catch (err) {} //有 % 而不是百分號編碼者
+        return encodeURIComponent(s).replace(/%3A/g, ':').replace(/%2F/g, '/')
+    }).join(',')
 }
 
 
@@ -305,12 +350,12 @@ export function applyBaseMaps(map, baseMaps) {
             let u = bm.url
             if (!u.includes('?')) u += '?'
             else if (!u.endsWith('?') && !u.endsWith('&')) u += '&' //url 已帶 query 參數時須以 & 續接, 避免直接黏接壞掉
-            u += `SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=${bm.layers || ''}&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}`
+            u += `SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=${encodeWmsLayers(bm.layers || '')}&STYLES=&FORMAT=image/png&TRANSPARENT=true&SRS=EPSG:3857&WIDTH=256&HEIGHT=256&BBOX={bbox-epsg-3857}`
             tiles = [u]
         }
         else {
             let u = bm.url
-            tiles = u.includes('{s}') ? ['a', 'b', 'c'].map((s) => u.replace('{s}', s)) : [u]
+            tiles = u.includes('{s}') ? ['a', 'b', 'c'].map((s) => u.split('{s}').join(s)) : [u] //一個網址內有多處者皆為同一子網域
             tiles = tiles.map((t) => t.startsWith('//') ? 'https:' + t : t)
         }
         let op = getBaseMapOpacity(bm)
@@ -459,10 +504,11 @@ export function applyTerrain(map, terrainMap, trackedLayerIds) {
  * @param {Number} idx - 選中的底圖索引
  */
 export function switchBaseMap(map, baseMaps, idx) {
+    let getLayerIds = createLayerIdsFinder(map, baseMaps)
     each(baseMaps, (bm, k) => {
         if (!isestr(bm.colorShade)) return
         bm.visible = (k === idx)
-        applyBaseMapVisible(map, baseMaps, k)
+        applyBaseMapVisible(map, bm, getLayerIds(k))
     })
 }
 
@@ -476,7 +522,7 @@ export function switchBaseMap(map, baseMaps, idx) {
 export function toggleOverlayVisible(map, baseMaps, idx) {
     let bm = get(baseMaps, idx, null); if (!bm) return
     bm.visible = !isBaseMapShown(bm)
-    applyBaseMapVisible(map, baseMaps, idx)
+    applyBaseMapVisible(map, bm, createLayerIdsFinder(map, baseMaps)(idx))
 }
 
 
@@ -552,18 +598,26 @@ export function previewOverlayOpacity(map, baseMaps, name, val) {
 
 
 /**
- * 就地更新單一底圖 entry 的 paint(顏色/透明度), 不重建 layer/source —
+ * 就地更新底圖 entry 的 paint(顏色/透明度), 不重建 layer/source —
  * 避免重抓圖磚與其他未變更圖層閃爍。供「僅 paint 變更」的快路徑使用。
  * @param {Object} map
  * @param {Array} baseMaps - 底圖配置陣列
- * @param {Number} idx - 索引
+ * @param {Number} [idx] - 索引, 未給者為全部條目(鍵只算一次, 不以逐一呼叫代之)
  */
 export function updateBaseMapPaint(map, baseMaps, idx) {
     if (!map) return
-    let bm = get(baseMaps, idx, null); if (!bm) return
+    let getLayerIds = createLayerIdsFinder(map, baseMaps)
+    let idxs = idx === undefined ? Object.keys(baseMaps) : [idx]
+    each(idxs, (k) => setBaseMapPaint(map, get(baseMaps, k, null), getLayerIds, k))
+}
+
+
+// 更新一個條目之 paint; 圖層尚未加入者不動作
+function setBaseMapPaint(map, bm, getLayerIds, idx) {
+    if (!bm) return
     if (bm.type === 'style') return //style 型別不支援 paint 更新(理由見 setOverlayOpacity)
-    let layerId = `basemap-layer-${baseMapKeys(baseMaps)[idx]}`
-    if (!map.getLayer(layerId)) return
+    let layerId = getLayerIds(idx)[0]
+    if (!layerId) return
     if (bm.type === 'vector') {
         let lt = getLayerType(bm)
         let op = getBaseMapOpacity(bm)
@@ -642,9 +696,10 @@ export function isBaseMapsStructuralDiff(prev, next) {
 export function updateBaseMapsIncremental(map, baseMaps) {
     if (!map || !isarr(baseMaps)) return
     // 1) paint 與 visibility 全部就地更新(圖層尚未加入者兩者皆不動作)
+    let getLayerIds = createLayerIdsFinder(map, baseMaps) //全程不增減圖層, 只取一次
     each(baseMaps, (bm, k) => {
-        updateBaseMapPaint(map, baseMaps, k)
-        applyBaseMapVisible(map, baseMaps, k)
+        setBaseMapPaint(map, bm, getLayerIds, k)
+        applyBaseMapVisible(map, bm, getLayerIds(k))
     })
     // 2) 疊加層(colorShade 空字串)依陣列序 moveLayer 至「hillshade(若有)之下, 否則首個資料圖層之下」;
     //    維持「底圖 < 疊加層 < hillshade < 資料」疊序與完整重建路徑一致, 底圖恆在最底, 不動
@@ -658,7 +713,7 @@ export function updateBaseMapsIncremental(map, baseMaps) {
     let ids = [] //疊加層由下而上之應有次序; style 型別為整組, 維持組內相對順序
     let idsBase = []
     each(baseMaps, (bm, k) => {
-        (isestr(bm.colorShade) ? idsBase : ids).push(...baseMapLayerIds(map, baseMaps, k)) //僅疊加層需重排, 底圖不動
+        (isestr(bm.colorShade) ? idsBase : ids).push(...getLayerIds(k)) //僅疊加層需重排, 底圖不動
     })
     let order = get(style, 'layers', []).map((l) => get(l, 'id'))
     let ats = [...idsBase.map((id) => order.indexOf(id)).sort((a, b) => a - b).slice(-1), ...ids.map((id) => order.indexOf(id)), ...(beforeId ? [order.indexOf(beforeId)] : [])]

@@ -1,9 +1,11 @@
 /**
  * copyOpt.mjs
- * 使用端所給設定之複製、走訪、列舉與寫回之單一來源(R21): 設定內之存取器讀取拋錯者視為未給, 其餘照常, 且不改寫原件。
+ * 使用端所給設定之複製、走訪、比較、列舉與寫回之單一來源(R21): 設定內之存取器讀取拋錯者視為未給, 其餘照常, 且不改寫原件。
  * 使用端給之資料不得直接 cloneDeep、展開、深層監看或賦值: 任一鍵拋錯即使整份設定失敗
  */
 import cloneDeep from 'lodash-es/cloneDeep.js'
+import isEqual from 'lodash-es/isEqual.js'
+import isEqualWith from 'lodash-es/isEqualWith.js'
 
 
 //物件之巢狀層數上限: 超過者視為未給, 不以堆疊溢位收場
@@ -127,6 +129,26 @@ function touchValue(v, seen, depth) {
  */
 export function touchOpt(v) {
     touchValue(v, new Set(), 0)
+}
+
+
+/**
+ * 比較兩份圖徵資料, 結果與 lodash isEqual 相同, 惟同一對物件只比一次: 任一對不同即整體不同, 故途中再遇到同一對者可視為相同。
+ * lodash 對共用之物件逐處重比, 所需時間隨共用之層數倍增。
+ * 唯一不同: 循環參照之圈數不同而逐層內容相同者(如 o.self 為 o, 與 o.self 為另一份指回 o 者), 此處可能視為相同
+ * @param {*} a
+ * @param {*} b
+ * @returns {Boolean}
+ */
+export function isEqualOpt(a, b) {
+    let seen = new Map()
+    return isEqualWith(a, b, (x, y) => {
+        if (x === null || y === null || typeof x !== 'object' || typeof y !== 'object') return undefined
+        if (x instanceof Map || x instanceof Set) return isEqual(x, y) //成員為逐一試配, 不同之一對不代表整體不同
+        if (seen.get(x) === y) return true
+        seen.set(x, y)
+        return undefined
+    })
 }
 
 

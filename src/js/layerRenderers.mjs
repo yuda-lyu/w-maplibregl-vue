@@ -8,7 +8,7 @@
  *   tracked    - { sourceIds: [], layerIds: [] }（函式內部會修改此物件的屬性）
  *   callbacks  - 事件回調物件（由 Vue 元件提供，內含 $nextTick / $refs 等閉包）
  *
- * tracked 物件在函式執行後其屬性可能被重新賦值，呼叫端需同步回 Vue data。
+ * tracked 之屬性會被就地增修與重新賦值，且圖標之圖層於圖片載完(函式返回之後)才加入，故呼叫端須使其讀寫直達現行清單，不可給副本。
  */
 import each from 'lodash-es/each.js'
 import get from 'lodash-es/get.js'
@@ -32,6 +32,7 @@ import invCoordMultiPolygonOrMultiPolyline from 'w-gis/src/invCoordMultiPolygonO
 import splitAndProcGeoJSON from 'w-gis/src/splitAndProcGeoJSON.mjs'
 import { offDelegatedListenersByLayer } from './layerVisibility.mjs'
 import { dropIconImage } from './iconImages.mjs'
+import { isEqualOpt } from './copyOpt.mjs'
 import { optReader, readPointSet, getPointDraws, readGradient, readImageBounds, readImageOpacity, readLegendNumDig, readLatLng, readLatLngs } from './numOpts.mjs'
 
 
@@ -636,7 +637,7 @@ export function renderPointSets(map, pointSets, clusterOpts, tracked, callbacks,
         }
 
         //逐組差異跳過(核心): 內容未變且 source 存在之組零觸碰(不 setData, 不動 icon), 僅參與最後的堆疊回歸
-        if (store.pointSetsPrev[kid] && map.getSource(srcId) && isEqual(store.pointSetsPrev[kid], ps)) return
+        if (store.pointSetsPrev[kid] && map.getSource(srcId) && isEqualOpt(store.pointSetsPrev[kid], ps)) return
         delete store.pointSetsPrev[kid] //本輪套用前即為「有未完成之變更」: 其間改回原內容者須重做, 否則載入中之圖片會蓋掉現行者
 
         let st = readPointSet(ps) //判準與元件正規化、彈窗同一組函數
@@ -1288,7 +1289,7 @@ export function renderImageSets(map, imageSets, tracked, callbacks) {
             return
         }
         //逐組差異跳過: 內容未變且 source 存在之組零觸碰(不 updateImage → 不重載圖片)
-        if (store.imageSetsPrev[kid] && map.getSource(sid) && isEqual(store.imageSetsPrev[kid], im)) return
+        if (store.imageSetsPrev[kid] && map.getSource(sid) && isEqualOpt(store.imageSetsPrev[kid], im)) return
         //image/url 無效(如 runtime 清空)視同不可顯示: 移除既有圖層, 不得殘留舊影像
         let img = get(im, 'image', {})
         if (!isobj(img)) {
@@ -1314,7 +1315,7 @@ export function renderImageSets(map, imageSets, tracked, callbacks) {
         let ltS = _ltA < _ltB ? _ltA : _ltB; let ltN = _ltA > _ltB ? _ltA : _ltB
         let coordinates = [[lnW, ltN], [lnE, ltN], [lnE, ltS], [lnW, ltS]]
         let op = readImageOpacity(im) //判準與元件正規化同一函數
-        let sameImage = store.imageSetsPrev[kid] && isEqual(get(store.imageSetsPrev[kid], 'image', null), img) //須於覆寫 prev 前取值
+        let sameImage = store.imageSetsPrev[kid] && isEqualOpt(get(store.imageSetsPrev[kid], 'image', null), img) //須於覆寫 prev 前取值
         store.imageSetsPrev[kid] = im //實際套用才記錄(aliasing 契約同 pointSetsPrev: 整批替換 + visible 走獨立路徑)
         if (map.getSource(sid)) {
             //僅 opacity 變更(影像內容未變)不重載圖片: updateImage 會觸發 base64 重解碼與閃爍, 調滑桿不應付此成本
@@ -1364,7 +1365,7 @@ export function renderContourSets(map, contourSets, tracked, callbacks) {
     if (!map) return
     let store = getSetsStore(map)
     store.contourSets = contourSets //供事件 handler 於事件時取最新資料
-    if (!store.contourBands) store.contourBands = {}
+    store.contourBands = {} //每輪重建: 其後消失、隱藏或清空之組不留其資料
 
     //掃除舊版逐組命名殘留(升級中場景: 不留重複繪製)
     let isLegacyLayer = (id) => /^contour-\d+-(fill|line)-\d+$/.test(id)
@@ -1387,7 +1388,6 @@ export function renderContourSets(map, contourSets, tracked, callbacks) {
     let features = []
     let ord = 0
     each(contourSets, (cs, kcs) => {
-        delete store.contourBands[kcs]
         if (!cs.visible) return
         let { polygonSets = null, legend = [] } = buildContourSet(cs, kcs) || {}
 

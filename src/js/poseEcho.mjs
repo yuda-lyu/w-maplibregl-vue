@@ -18,7 +18,25 @@ const KEEP_MS = 3000
 const KEEP_NUM = 200
 
 
+//小數位數之上限(toFixed 所能接受者): 超過者不是取位所得
+const DIGITS_MAX = 100
+
+
 let toNums = (v) => (isarr(v) ? v : [v])
+
+
+//數字之尾數與指數: String(1.5e-7) 為 '1.5e-7'
+let splitExp = (x) => {
+    let [m, e = '0'] = String(x).split('e')
+    return [m, Number(e)]
+}
+
+
+//小數點右移 n 位(n 為負者左移): 改寫指數而不相乘, 不引入誤差
+let shift = (x, n) => {
+    let [m, e] = splitExp(x)
+    return Number(`${m}e${e + n}`)
+}
 
 
 //d 為捨去之量: 須不足一個單位; 恰差一個單位者為真正不同之值(如層級由 13 改為 12), 不是捨去所得
@@ -39,7 +57,7 @@ function isCutLoop(x, w, fun, p) {
 let isRound = (x, w, unit, p, n) => {
     let d = Math.abs(x - w) - unit / 2
     if (Math.abs(d) > NOISE) return d < 0
-    return [Math.round(w * p) / p, Number(w.toFixed(n)), Number(`${Math.round(Number(`${w}e${n}`))}e-${n}`)].includes(x)
+    return [Math.round(w * p) / p, Number(w.toFixed(n)), shift(Math.round(shift(w, n)), -n)].includes(x)
 }
 
 
@@ -67,14 +85,15 @@ export function isPoseNear(a, b) {
 //小數位數, 多個分量者取最多者(取位後末位為 0 者位數較少)
 function countDigits(v) {
     return Math.max(...toNums(v).map((x) => {
-        let [m, e = '0'] = String(x).split('e') //1e-7 等以指數表示者
-        return Math.max((m.split('.')[1] || '').length - Number(e), 0)
+        let [m, e] = splitExp(x)
+        return Math.max((m.split('.')[1] || '').length - e, 0)
     }))
 }
 
 
-//v 為 w 以哪幾種方式取至小數 n 位而得, 各分量須同一種; 皆不是者為空陣列
+//v 為 w 以哪幾種方式取至小數 n 位而得, 各分量須同一種; 皆不是者(含位數超過上限者)為空陣列
 function readModes(v, w, n, modes) {
+    if (n > DIGITS_MAX) return []
     let p = 10 ** n
     let ws = toNums(w)
     return modes.filter((m) => toNums(v).every((x, i) => MODES[m](x, ws[i], 1 / p, p, n)))

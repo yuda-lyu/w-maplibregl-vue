@@ -6,6 +6,7 @@
 //   S-warn  每一次顯示嘗試(含其自動再試)只給一則 console.warn, 含目前可見條目之名稱, 不含網址與堆疊
 //   S-stop  停止後只有再次點選或結構變更才開始新嘗試; 切換他筆、改名稱、順序、透明度皆不下載也不警告
 //   S-cache 曾失敗之網址(全頁共用, 下載成功即清除)其後之下載一律 cache: 'reload'; 未曾失敗者照瀏覽器預設
+//   S-keep  全頁共用之樣式檔最多 64 份(逾者移除最久未使用者), 曾失敗之網址最多 256 筆(逾者移除最早者); 已在地圖上之底圖不受影響, 移除者需要時再下載
 //   S-stale 過期結果一律不套用
 //   S-late  回應到達時同一網址已由同頁他圖台取得者, 該次回應不論成敗與內容皆不採用: 以既有內容加入地圖, 不覆寫、不刪除、不警告、不記為曾失敗
 //   S-add   補加只動該底圖自己之來源與圖層, 插在清單順序所定之位置
@@ -701,6 +702,39 @@ describe('unit-baseMapStyles', function() {
         }
         reqs = []
     }
+
+    describe('保留之筆數(S-keep)', function() {
+
+        it('SL19 樣式檔最多保留 64 份, 逾者移除最久未使用者; 移除者其後需要時重新下載, 其餘不再下載', async function() {
+            let us = Array.from({ length: 64 }, () => genUrl('k'))
+            await seed(...us)
+            assert.equal(us.filter((u) => getBaseMapStyle(u) !== null).length, 64)
+            getBaseMapStyle(us[0]) //最久未使用者成為 us[1]
+            let extra = genUrl('k')
+            await seed(extra)
+            let kept = [...us, extra].filter((u) => getBaseMapStyle(u) !== null)
+            assert.deepEqual(kept, [us[0], ...us.slice(2), extra]) //S-keep
+            let t = genLoader()
+            t.loader.sync([bmStyle('A', us[0]), bmStyle('B', us[1], { colorShade: '' })])
+            assert.deepEqual(urls(), [us[1]]) //S-keep: 只重新下載已移除者
+            await last().ok()
+            assert.equal(t.n, 2)
+        })
+
+        it('SL20 曾失敗之網址最多記 256 筆, 逾者移除最早者: 其下載回復瀏覽器預設, 其餘仍越過快取', async function() {
+            let us = Array.from({ length: 257 }, () => genUrl('f'))
+            let list = us.map((u) => bmStyle('F', u))
+            let t = genLoader()
+            t.loader.sync(list)
+            for (let r of [...reqs]) await r.bad()
+            t.loader.dispose()
+            reqs = []
+            let t2 = genLoader()
+            t2.loader.sync(list)
+            assert.deepEqual(reqs.map((r) => r.cache), ['default', ...us.slice(1).map(() => 'reload')]) //S-keep、S-cache
+            t2.loader.dispose()
+        })
+    })
 
     describe('加入地圖之位置(addBaseMapStyles)', function() {
 
@@ -1424,7 +1458,54 @@ describe('unit-baseMapStyles', function() {
             vm.$destroy()
         })
 
-        it('SC12 兩條目同網址: 失敗之警告用目前選取者之名稱; 以內容完全相同之新清單再次套用, 抓取中、等待再試、已停止皆不重新下載', async function() {
+        it('SC17 已在地圖上而樣式檔已不保留之底圖: 切回時立即顯示, 重新下載後字型與圖示改為該份, 圖層不重建; 下載前又切走者不改', async function() {
+            let [a, b] = [genUrl('ga'), genUrl('gb')]
+            let st = (k) => ({ ...genStyle(), glyphs: `https://${k}.example/{fontstack}/{range}.pbf`, sprite: `https://${k}.example/sprite` })
+            let { vm } = await open({ baseMaps: [bmStyle('A', a), bmStyle('B', b, { visible: false })] })
+            let now = () => [/https:..(\w)/.exec(map.glyphs)[1], /https:..(\w)/.exec(map.sprite)[1]].join('')
+            await last().ok(st('a'))
+            vm.switchBaseMap(1)
+            await last().ok(st('b'))
+            let fill = async () => {
+                await seed(...Array.from({ length: 64 }, () => genUrl('k')))
+                assert.deepEqual([getBaseMapStyle(a), getBaseMapStyle(b)], [null, null])
+                map.calls = []
+            }
+            await fill()
+            vm.switchBaseMap(0)
+            assert.deepEqual([shown(map), urls()], [[tagOf(a)], [a]]) //S-keep: 圖層仍在, 立即顯示並重新下載
+            await last().ok(st('a'))
+            assert.deepEqual([now(), map.calls], ['aa', []]) //S-asset: 改為該份; 圖層與來源不重建
+            await fill()
+            vm.switchBaseMap(1)
+            vm.switchBaseMap(0)
+            assert.deepEqual([shown(map), urls()], [[tagOf(a)], [b, a]])
+            await reqs[0].ok(st('b'))
+            assert.equal(now(), 'aa') //S-stale: 已切走者不改
+            await reqs[1].ok(st('a'))
+            assert.deepEqual([now(), map.calls, warns, errors], ['aa', [], [], []])
+            vm.$destroy()
+        })
+
+        it('SC18 重新下載後字型與圖示只補切一次: 其後開啟清單在前之另一份疊加層者, 字型與圖示為後開啟者之設定', async function() {
+            let [n, a] = [genUrl('gn'), genUrl('ga')]
+            let st = (k) => ({ ...genStyle(), glyphs: `https://${k}.example/{fontstack}/{range}.pbf`, sprite: `https://${k}.example/sprite` })
+            let { vm } = await open({ baseMaps: [bmStyle('N', n, { colorShade: '', visible: false }), bmStyle('A', a, { colorShade: '' })] })
+            let now = () => [/https:..(\w)/.exec(map.glyphs)[1], /https:..(\w)/.exec(map.sprite)[1]].join('')
+            await last().ok(st('a'))
+            vm.toggleOverlayVisible(1)
+            await seed(...Array.from({ length: 64 }, () => genUrl('k')))
+            vm.toggleOverlayVisible(1)
+            assert.deepEqual([shown(map), urls()], [[tagOf(a)], [a]]) //前提: 圖層仍在而樣式檔須重新下載
+            await last().ok(st('a'))
+            assert.equal(now(), 'aa')
+            vm.toggleOverlayVisible(0)
+            await last().ok(st('n'))
+            assert.deepEqual([now(), shown(map)], ['nn', [tagOf(n), tagOf(a)]]) //S-asset: 後開啟者
+            vm.$destroy()
+        })
+
+        it('SC12兩條目同網址: 失敗之警告用目前選取者之名稱; 以內容完全相同之新清單再次套用, 抓取中、等待再試、已停止皆不重新下載', async function() {
             let u = genUrl()
             let list = () => [bmStyle('甲', u), bmStyle('乙', u, { visible: false }), bmRaster('ra')]
             let { vm, opt } = await open({ baseMaps: list() })

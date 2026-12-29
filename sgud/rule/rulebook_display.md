@@ -1,4 +1,4 @@
-# 規則帳本(比例尺、移動狀態、載入步驟、彈窗縮放)
+# 規則帳本(比例尺、移動狀態、載入步驟、彈窗、顯隱操作、繪圖環境遺失、資料圖層之追蹤與疊序)
 
 本檔為 `sgud/rule/rulebook.md` 之分檔(2026-11-06 依全域設定 sgud 過長整理):比例尺色條與文字、圖台移動狀態(根節點 `state` 屬性).節號、標題與內容與拆分前一致,只搬移;索引與盤點指令說明見 `rulebook.md`.
 
@@ -97,8 +97,13 @@
   7. 拖曳中銷毀者 `clear()` 不補發 `free`,須自行補發 `resizing-change false`,否則外層停在暫停翻轉.途中關閉縮放不可用 `clear()`:會永久移除監聽,再開啟即不能拖.
   8. 是否已調整以 `null` 判斷,寬高可為 0.
   9. 把手於滑鼠停留時顯示;無法停留之裝置(`@media (hover: none)`)常態顯示.
+  10. **沒有插槽內容者之彈窗**(2026-12-29 ml1881,晚於 1.0.153):有無內容由 `popupManager.hasPopupSlot` 判定——插槽外恆有一層 `CmpPopupResizable`,故看其內有無元素或非空白文字,不以容器有無子元素判定.
+      - 公開方法 `popupPoint`、`popupFeatureById`:改用元件內之文字彈窗(`refTextPopupInner`),以 `{{ }}` 寫入 `title` 與 `msg`,**照原文顯示、不解析 HTML**;粗體標題、換行、內距 8px,外層同為 `CmpPopupResizable`,故 `opt.popupResize` 同樣有效.
+      - 點擊圖徵:不開彈窗,只觸發回呼.
+  11. **使用端資料字串一律以文字寫入畫面**(`{{ }}` 或 `textContent`),不以 `v-html`、`innerHTML`.例外只有文件載明以 HTML 顯示者:等值線圖例之 `legendMsg`、`legendTextFormater` 與 `legendTextExtra` 之回傳(README〈以 HTML 顯示的欄位〉),及資訊列之來源標示(先經清除,R24).圖例之 `title` 與圖層面板一致,照原文顯示.
+- **盤點(第 10、11 點)**:`git grep -nE --untracked "innerHTML|v-html=" -- src/components src/js ':!src/js/maplibreWorkerInline.mjs'` → `CmpAttributionBar.vue` 5(R24)、`WMaplibreglVue.vue` 之 `v-html` 5(圖例之 `legendMsg`、`low`、`delimiter`、`up`、`textExt`)與 `innerHTML` 6 列(三處提示框各 2 列:複製 Vue 已繪製之插槽節點,內容非字串資料,不改)、`cleanAttribution.mjs` 1(讀取)、`popupManager.mjs` 1(註解);`git grep -nE --untracked "hasPopupSlot\(" -- src/components` → 4(點擊 3、`getPopupContent` 1).
 - **盤點**:`git grep -nE --untracked "domDragPointer\(|addEventListener|\.clear\(\)" -- src/components/CmpPopupResizable.vue` → 建立 1、`clear` 1、`addEventListener` 0.
-- **測試**:`unit-cmpPopupResizable` CR1~CR12(指標監聽、DOM、影格為替身);`e2e-popupresize` E2E-P1~P8(真滑鼠與真觸控,八個把手逐一).
+- **測試**:`unit-cmpPopupResizable` CR1~CR12(指標監聽、DOM、影格為替身);`e2e-popupresize` E2E-P1~P8(真滑鼠與真觸控,八個把手逐一).第 10、11 點:`e2e-runtime` E2E-017(兩個方法 × 點、線、面 × `resizable` 開關;點擊只觸發回呼)、E2E-018(圖例),`unit-featurePopup`(以真模板產生虛擬節點:六種彈窗之尺寸設定相同、文字與樣式、圖例;四型圖徵之點擊、讓位、提示與兩個方法所用之內容),`unit-numOpts`(`hasPopupSlot`).
 
 ## R28 圖徵清單之顯隱操作以現行 `opt` 為準
 
@@ -124,6 +129,17 @@
   4. 補做之各步經 `runSteps`(R26),一步拋錯不影響其餘;期間銷毀元件者不拋錯、不留地圖.
   5. **`state`、`loading` 之值**:見 R16 第 5 點之〈繪圖環境遺失期間〉.
 - **why**:原未處理此二事件.遺失期間任一次底圖、圖層或投影之變更,即使恢復後全部圖層消失,或停在遺失前之樣子;真瀏覽器 19 種情境中僅 3 種與重新掛載者相同.
-- **已知限制**:①使用端於遺失期間自行對 `getMapObject()` 加入來源、圖層者,引擎仍會改用空白樣式,本套件無從攔阻(已寫入 README);②以下兩種差異與繪圖環境無關,執行中變更即如此:整組更換底圖後,同型點集合彼此之疊序與重新掛載者相反;執行中開啟 `clusterPoints` 時,圖標型之點集合不重建為叢集;③使用端先前加入之 `type: 'custom'` 圖層不在引擎所存之樣式內,恢復後須自行加回(已寫入 README);④遺失期間換投影者,恢復前所給之位姿仍受原投影之範圍限制(已寫入 README);⑤`displayOrderByType` 為 `false` 時,遺失期間先關後開之組,恢復後之疊序為關閉前者,未遺失時則移到最上;⑥遺失期間移除之 `style` 型底圖,下載中之樣式檔於恢復時才丟棄.
+- **已知限制**:①使用端於遺失期間自行對 `getMapObject()` 加入來源、圖層者,引擎仍會改用空白樣式,本套件無從攔阻(已寫入 README);②(2026-12-29 已修:執行中更換底圖之疊序、開啟 `clusterPoints` 之圖標型點集合,見 R30);③使用端先前加入之 `type: 'custom'` 圖層不在引擎所存之樣式內,恢復後須自行加回(已寫入 README);④遺失期間換投影者,恢復前所給之位姿仍受原投影之範圍限制(已寫入 README);⑤`displayOrderByType` 為 `false` 時,遺失期間先關後開之組,恢復後之疊序為關閉前者,未遺失時則移到最上;⑥遺失期間移除之 `style` 型底圖,下載中之樣式檔於恢復時才丟棄.
 - **盤點**:`git grep -nE --untracked "vo\.lost|this\.lost" -- src/components`(讀寫 `lost` 之全部站點);`git grep -nE --untracked "mapLoaded" -- src/components`(每一處增修地圖者皆在其守門之後).
 - **測試**:`unit-contextLost`(各種變更 × 遺失期間、連續遺失、銷毀、換掉整個 `opt`、載入前遺失、沒有變更者不動地圖)、`e2e-contextlost` E2E-C1～C5(以 `WEBGL_lose_context` 於真瀏覽器遺失與恢復)、`unit-baseMapStyles` SA12、`unit-pointIcons`(遺失期間之圖標).
+
+## R30 資料圖層之追蹤與疊序
+
+- **要求**(2026-12-29 ml1881,晚於 1.0.153):
+  1. **每一個資料圖層與來源皆在 `trackedLayerIds`、`trackedSourceIds` 內**,不論圖標何時載完、其間有無其他型別重繪.繪製函數經 `getTracked(vo)` 讀寫**元件當下之清單**(存取器),不得傳入清單之副本再於返回後寫回:圖標之圖層於圖片載完才加入,晚於繪製函數返回,寫入副本者即遺失.
+  2. **重繪某型別只替換該型別自己之條目**(以該型之 id 濾除後加入),不得整份取代.
+  3. **整組更換底圖後,資料圖層依更換前地圖上之疊序移回**(`redrawBaseMaps` 先讀 `getStyle().layers`),不依加入清單之先後:圖標之圖層較晚加入清單,兩者不同.陰影在全部底圖之上、全部資料圖層之下.
+  4. 執行中更換底圖、套用地形、開關 `clusterPoints` 之結果(圖層、疊序、是否成為叢集)與以現行 `opt` 重新掛載者相同.
+- **why**:改前以副本傳入.圖標載入途中有他型重繪者,圖標之圖層不在清單內,其後更換底圖即被底圖蓋住,套用地形時不作為陰影之插入位置,開啟叢集時不重建.
+- **盤點**:`git grep -nE --untracked "getTracked\(" -- src/components` → 定義 1、呼叫 6(六型之繪製);`git grep -nE --untracked "vo\.tracked(Layer|Source)Ids = |this\.tracked(Layer|Source)Ids = " -- src/components` → `getTracked` 之 setter 2 列、`redrawPointSets` 1 列;`git grep -nE --untracked "tracked\.(layerIds|sourceIds) = " -- src/js/layerRenderers.mjs` → 每一列右側皆為 `.filter(`.
+- **測試**:`unit-pointIcons`〈與他型重繪交錯〉、`unit-contextLost`(更換底圖後之移動次序)、`unit-featurePopup`(影像之圖層與來源)、`e2e-runtime` E2E-019(圖標載入途中折線重繪 → 換底圖 → 套用地形,逐步與重新掛載者比對,`displayOrderByType` 兩值)、E2E-020(開啟叢集).

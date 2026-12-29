@@ -7,6 +7,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import { computeClusterOpts } from '../src/js/configProcessor.mjs'
 import { getPointDraws, readPointSet } from '../src/js/numOpts.mjs'
 import { createPoseEcho } from '../src/js/poseEcho.mjs'
+import { findPointById } from '../src/js/publicApi.mjs'
 import { loadWithStubs, removeTmp } from './tools/loadWithStubs.mjs'
 import { guardNet } from './tools/nodeNetGuard.mjs'
 import { BAD, badArrays, merge, checkKey } from './tools/numCases.mjs'
@@ -25,6 +26,7 @@ describe('unit-componentNums', function() {
             '../js/popupManager.mjs': `let box = globalThis.__componentNums
                 export const createDirectionalPopup = (map, lngLat, el, position, gap, opts, anchor) => { let p = { position, gap, anchor, removed: false }; box.popups.push(p); return { remove() { p.removed = true } } }
                 export const recheckSinglePopupDir = (map, p) => p
+                export const hasPopupSlot = (el) => !!el
                 export const registerIconImage = (map, key, src, w, h) => { box.icons.push({ key, src, w, h }); return Promise.resolve() }`,
         }, 'unit-componentNums')).default
     })
@@ -487,6 +489,27 @@ describe('unit-componentNums', function() {
                 }
                 assert.strictEqual(d.popupPoint({ id: 'x', latLng: LL, radius: 7, type: 'abc' }), 7)
                 assert.strictEqual(d.popupPoint({ id: 'x', latLng: LL, radius: 7, type: 'icon' }), 5)
+            })
+
+            it('popupPoint 之點未給 id 或給空字串者: 一律顯示所給之點, 不取清單內之點(其 id 可為空字串); 給有內容之 id 者照舊取清單內之點', async function() {
+                let d = await draw([{ points: [{ id: '', latLng: LL, title: '清單甲' }, { id: 'b', latLng: LL, title: '清單乙' }] }])
+                for (let id of ['', undefined, null]) {
+                    d.popupPoint({ id, latLng: LL, title: '所給' })
+                    assert.deepStrictEqual([d.vm.activePoint.title, d.vm.popupText.title, d.vm.featurePopupOwner], ['所給', '所給', ''], String(id))
+                }
+                d.popupPoint({ latLng: LL, title: '所給' })
+                assert.strictEqual(d.vm.activePoint.title, '所給')
+                d.popupPoint({ id: 'b', latLng: LL, title: '所給' })
+                assert.deepStrictEqual([d.vm.activePoint.title, d.vm.popupText.title, d.vm.featurePopupOwner], ['清單乙', '清單乙', 'pointSets.k:0'])
+            })
+
+            it('findPointById: 未給、空字串或 null 者視為查無, 不取同樣沒有 id 之點; 有內容者回傳該點、所屬集合與索引', function() {
+                let ids = ['', undefined, null]
+                let pss = [{ points: [] }, { points: [...ids, 'b'].map((id) => ({ id })) }]
+                for (let id of [...ids, 'x']) {
+                    assert.deepStrictEqual(findPointById(pss, id), { foundPt: null, foundPs: null, foundPsIndex: -1 }, String(id))
+                }
+                assert.deepStrictEqual(findPointById(pss, 'b'), { foundPt: { id: 'b' }, foundPs: pss[1], foundPsIndex: 1 })
             })
 
             it('popupPoint 給清單內未給型別之點: 型別繼承集合, 圖標之間距為 5', async function() {

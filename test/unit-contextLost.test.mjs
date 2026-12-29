@@ -96,7 +96,7 @@ describe('繪圖環境遺失與恢復(R29)', function() {
         '底圖: 換清單': [(vm) => {
             vm.opt.panelBaseMaps.baseMaps = bms().slice(1)
         }, ['applyBaseMaps', CHECK]],
-        '底圖: 只改透明度': [(vm) => T.Vue.set(vm.opt.panelBaseMaps.baseMaps[1], 'opacity', 0.5), ['updateBaseMapPaint', 'updateBaseMapPaint', 'updateBaseMapPaint']],
+        '底圖: 只改透明度': [(vm) => T.Vue.set(vm.opt.panelBaseMaps.baseMaps[1], 'opacity', 0.5), ['updateBaseMapPaint']],
         '地形': [(vm) => {
             vm.opt.panelBaseMaps.terrainMap = { terrainSource: { url: 'https://t.example/{z}/{x}/{y}.png' } }
         }, ['applyTerrain']],
@@ -220,7 +220,7 @@ describe('繪圖環境遺失與恢復(R29)', function() {
             })
             let list = vm.panelBaseMaps.baseMaps
             let args = vm.map.args.filter((v) => v[0] === 'updateBaseMapPaint')
-            assert.deepEqual(args.map((v) => [v[1] === list, v[2]]), [[true, 0], [true, 1], [true, 2]])
+            assert.deepEqual(args.map((v) => [v[1] === list, v[2]]), [[true, undefined]]) //全部條目一次更新(未給索引)
             assert.equal(list[1].opacity, 0.5)
 
             //地圖上有山影、已追蹤之兩個資料圖層與其他圖層; 已追蹤而不在地圖上者不移動
@@ -241,6 +241,24 @@ describe('繪圖環境遺失與恢復(R29)', function() {
                 vm.opt.panelBaseMaps.baseMaps = bms()
             })
             assert.deepEqual(moves.map((v) => v[0]), ['polyline-a', 'polygon-a', 'polygon-a', 'polyline-a'])
+            vm.$destroy()
+        }
+    })
+
+    it('整組更換底圖後, 資料圖層依更換前之疊序移回, 不依各圖層加入追蹤之先後: 遺失與否皆同', async function() {
+        for (let isLost of [false, true]) {
+            let vm = await open()
+            let has = ['basemap-x', 'point-a', 'point-b', 'point-c', 'user-1']
+            let moves = []
+            vm.map.getLayer = (id) => has.includes(id) ? { id } : undefined
+            vm.map.getStyle = () => ({ layers: has.map((id) => ({ id })), sources: {} })
+            vm.map.moveLayer = (...a) => moves.push(a)
+            vm.trackedLayerIds = ['point-c', 'point-a', 'point-b'] //圖標載完者之加入次序與疊序不同
+            if (isLost) lose(vm)
+            vm.opt.panelBaseMaps.baseMaps = bms().slice(1)
+            await T.settle()
+            if (isLost) await restore(vm)
+            assert.deepEqual(moves.slice(0, 3), [['point-a'], ['point-b'], ['point-c']], `遺失 ${isLost}`) //R30: 執行中更換底圖與重新掛載之疊序一致
             vm.$destroy()
         }
     })

@@ -14,6 +14,10 @@
   7. **使用端之設定只經 `copyOpt` 進入元件**(Gitea #428 同輪,2026-12-27):結果同 lodash `cloneDeep`,惟讀取拋錯之鍵略去、陣列之該元素為 `undefined`,其餘照複製;不改寫原件.不得對使用端資料直接 `cloneDeep`、展開、`get`、以 `deep: true` 監看:任一存取器拋錯即使整份設定或該型資料失敗.監看以函數型監看加 `touchOpt`(走訪範圍同 Vue 之 `deep`,每次回傳新物件而使觸發時機相同).
   8. **寫回使用端設定只經 `writeOpt`**:寫不進者(凍結、只有 getter、setter 拋錯)回 `false` 而不拋錯,元件內部狀態照常更新.可寫回者只有位姿(`zoom`、`center`)、底圖之 `visible` 與 `opacity`、集合之 `visible`.
   9. **執行中由有效改為無效或刪去者,結果與一開始即未給相同**,不沿用前一值(含 `popupPosition`、`tooltipPosition`).
+  10. **走訪使用端之圖徵資料一律記下已造訪之物件**(2026-12-29 ml1881,晚於 1.0.153):循環參照不拋錯,共用之物件只處理一次.現有四處:`copyOpt`、`touchOpt`、`isEqualOpt`(皆在 `copyOpt.mjs`)與元件之 `freezeCoordField`.不記者,循環參照使該型別全部不顯示;共用者逐處重算,每多一層共用耗時加倍(深度 20 逾 1 秒).
+      - `isEqualOpt` 只用於比較圖徵資料之快照(`processSetsChange`、`pointSetsPrev`、`imageSetsPrev`、影像四至與網址);結果同 lodash `isEqual`,唯一不同為循環之圈數不同而逐層內容相同者可能視為相同.Map、Set 整個交回 `isEqual`(成員逐一試配,不能記為已比).
+      - **刻意維持 `isEqual`**:各面板、底圖、地形之設定,`panelsOrder`、`center`、`iconSize`、多邊形之 `lls`(固定長度或至多四層之陣列),`CmpAttributionBar.vue` 自組之清單.皆非使用端可任意巢狀之圖徵資料.
+  11. **`panelLabels.useItems` 只收 `LABEL_ITEMS`**(`lng`、`lat`、`zoom`;2026-12-29):其餘略過,順序與重複照所給;有略過者於 `opt.debug` 或 `panelLabels.debug` 時提示.以外來字串當鍵讀取設定物件者(`panelLabels[u]`)須先如此過濾.
 - **範圍**:
 
 | 鍵 | 範圍 | 無效時 |
@@ -60,6 +64,7 @@
   2. 集合移除者立即移除;集合仍在而改用他鍵者,等地圖 `idle` 才移除:引擎於移除圖片時重新處理仍引用它之舊圖磚,立即移除會報找不到圖片且圖標閃失.
   3. 移除時一併清除「最新意圖」,載入中者完成後即不登錄;同鍵其後再登錄者重新載入.
   4. **刻意不移除**:隱藏中之集合保留其圖片,再顯示時不重新載入.
+  5. **同一鍵只保留最新一筆等待中之載入**(`pend`;2026-12-29 ml1881,晚於 1.0.153):內容(來源與尺寸)相同者共用該筆之 Promise;不同者取代前一筆並中止其下載,前一筆之結果不登錄,其 Promise 於該次載入結束時照常完成.圖片連續更換時,等待中之筆數因此不增加.
 - **更新次序**:繪製之序號 `store.pointSeq` 於整張圖台遞增,不因集合移除而重來;各組重來者,移除後以同一 `key` 加回時,移除前仍在載入之舊輪會被當成現行者而覆寫新內容.
 - **盤點**(五條皆須跑;3～5 之範圍皆為 `-- src/components src/js ':!src/js/maplibreWorkerInline.mjs'`):
   1. `git grep -nE --untracked "isnum|cdbl\b|cint\b|isNumber\(|parseInt\(|parseFloat\(" -- src ':!src/js/maplibreWorkerInline.mjs' ':!src/App*'`.現有命中皆**刻意不套**,理由:
@@ -71,16 +76,17 @@
      - **已套**(經 `numOpts.mjs` 之讀取函數):`configProcessor.mjs` 之叢集八鍵與羅盤 `size` 二處;`basemapManager.mjs` `getDemSourceSpec`(地形與陰影共用);`layerRenderers.mjs` `renderPointSets`(所用之 `iconSize`、`iconAnchor` 皆為 `readPointIcon` 之結果或內建預設圖標);`popupManager.mjs` `createDirectionalPopup` 入口(其後與 `_dirMeta` 皆為轉換後之值);`WMaplibreglVue.vue` 之 `getPointAnchor` 二處.
      - **刻意不套**:`basemapManager.mjs` `applyBaseMaps` 與 `defTerrainMap.mjs` 之 `tileSize: 256`(程式常數,底圖之 `tileSize` 不開放設定).
      - 其餘命中為 JSDoc 與註解.
-  3. `git grep -nE --untracked "(copyOpt|touchOpt|listOpt|readOptItem|writeOpt)\("`:去除 `copyOpt.mjs` 自身(定義 5、內部呼叫 1)後為 30 列(其中 1 列同時含 `copyOpt` 與 `writeOpt`,故下列各項合計 31).
+  3. `git grep -nE --untracked "(copyOpt|touchOpt|listOpt|readOptItem|writeOpt)\("`:去除 `copyOpt.mjs` 自身後為 28 列(2026-12-29 實跑;`optSets.mjs` 1 列同時含 `readOptItem` 與 `listOpt`,故下列各項合計 29).
      - `copyOpt` 17 列:`WMaplibreglVue.vue` 5(`resizeModes`、`center` 之比對、`panelsOrder`、六型集合共用之 `processSetsChange`、`popupPoint` 所給之點)、`configProcessor.mjs` 11(底圖條目、底圖面板與其他七面板、內建地形、叢集各陣列)、`publicApi.mjs` 1(`needLatLng`:平移之座標與 `funLatLng` 之回傳值).
-     - `touchOpt` 2(設定、圖徵資料各一);`listOpt` 2(底圖清單、`inlineKinds`);`readOptItem` 1(集合顯隱之寫回對象);`writeOpt` 9(`zoom` 4、`center` 2、底圖 `visible`、`opacity`、集合 `visible`).
-  4. `git grep -nE --untracked "cloneDeep\(|deep: true|JSON\.parse\("`:15 列,**對使用端資料者 0**.`WMaplibreglVue.vue` 12(元件內各面板、底圖、地形之快照)、`basemapManager.mjs` 1(樣式檔之圖層)、`layerVisibility.mjs` 1(元件自組之清單)、`copyOpt.mjs` 1(`Date`、`Map` 等交 lodash).
+     - `touchOpt` 2(設定、圖徵資料各一);`listOpt` 4(底圖清單、`inlineKinds`、`optSets.mjs` 之集合清單 2);`readOptItem` 2(集合顯隱之寫回對象、`findOptSet`);`writeOpt` 4(位姿 1、底圖 `visible`、`opacity`、集合 `visible`).
+     - `git grep -nE --untracked "isEqualOpt\("`:去除定義後 4 列(第 10 點).
+  4. `git grep -nE --untracked "cloneDeep\(|deep: true|JSON\.parse\("`:16 列,**對使用端資料者 0**.`WMaplibreglVue.vue` 12(元件內各面板、底圖、地形之快照)、`basemapManager.mjs` 2(樣式檔之圖層、識別鍵自組之文字)、`layerVisibility.mjs` 1(元件自組之清單)、`copyOpt.mjs` 1(`Date`、`Map` 等交 lodash).
   5. `git grep -nE --untracked "(vo|this)\.opt\b" -- src/components`:每一列皆須為 `optReader(…)`、`writeOpt(…)`、`readClick(…)`,或把整個 `opt` 交給 `createMap`、`computeXxx`、`isOptBaseMapsChanged`(其內皆自建讀取器);唯一例外為設定監看之 `Object.keys(vo.opt || {})`(只列鍵名).
      - **刻意不套**:圖形資料(`points` 之座標、`latLngs`、`geojson`、`image`)於複製後以 `get` 讀取(已是元件自己之副本);公開方法之引數 `obj`、`opt` 本身由呼叫端當場給定,其存取器拋錯即拋給呼叫端.
 - **回呼與插槽所得集合物件之 `order`、`lineWidth`**:六型皆為採用值(點集合之 `lineWidth` 自 1.0.149 之後);其餘鍵維持使用端所給者.
 - **座標之有效性**(`latLng`、`latLngs`、`center`)見 R25.
 - **未套之同類**(未改):`contourSets[i].thresholds` 之元素.
-- **測試**:`test/unit-numOpts.test.mjs`、`test/unit-componentNums.test.mjs`(共用案集 `test/tools/numCases.mjs`;陣列鍵以 `badArrays` 對每一元素位置各放一次無效值)、`test/e2e-numopts.test.mjs` E2E-N1~N9(真地圖:影像略過、`setOverlayOpacity`、改 `opt`、圓點半徑、叢集半徑、地形 `tileSize`、彈窗位移、圖標尺寸;N5~N9 皆含「初始設定與其後改 `opt` 結果相同」;N10 圖片之回收;N11 設定內有讀取拋錯之鍵).複製、走訪、寫回與其於元件之效果見 `test/unit-copyOpt.test.mjs`(第 7～9 點,以真實掛載驗存取器拋錯、整份凍結、不改寫原件、類別實例),圖片之回收與更新次序見 `test/unit-pointIcons.test.mjs`(載入完成之先後由測試指定).
+- **測試**:`test/unit-numOpts.test.mjs`、`test/unit-componentNums.test.mjs`(共用案集 `test/tools/numCases.mjs`;陣列鍵以 `badArrays` 對每一元素位置各放一次無效值)、`test/e2e-numopts.test.mjs` E2E-N1~N9(真地圖:影像略過、`setOverlayOpacity`、改 `opt`、圓點半徑、叢集半徑、地形 `tileSize`、彈窗位移、圖標尺寸;N5~N9 皆含「初始設定與其後改 `opt` 結果相同」;N10 圖片之回收;N11 設定內有讀取拋錯之鍵).複製、走訪、寫回與其於元件之效果見 `test/unit-copyOpt.test.mjs`(第 7～10 點,以真實掛載驗存取器拋錯、整份凍結、不改寫原件、類別實例、循環與共用;`isEqualOpt` 與 `isEqual` 逐對比對),第 11 點見 `unit-numOpts`,圖片之回收與更新次序見 `test/unit-pointIcons.test.mjs`(載入完成之先後由測試指定).
 
 ## R25 座標之單一判定(`numOpts.mjs` 之 `readLatLng`、`readLatLngs`)
 
@@ -100,7 +106,7 @@
 | `renderPointSets`(圓點、圖標、叢集同一處) | 略過該點,每組每次繪製合計警告一次;未給(`undefined`、`null`、`[]`)者靜默.只被略過之點使用之圖片不登錄 |
 | `renderPolylineSets` | 略過該組並警告 |
 | `renderPolygonSets`(`readPolygonGeometry`) | 同上;頂點皆有效而構不成面(重複點、折返、兩環相同)者由逐組之 `try/catch` 接住,亦同.幾何快取仍以使用端所給之 `latLngs` 為鍵,命中者不再判定 |
-| `renderContourSets`(`buildContourSet`)之三鍵 | 略過該組、清空其 `legend` 與 `store.contourBands[kcs]` 並警告;`calcContours` 回 `{ err }`、使用端函數拋錯者同 |
+| `renderContourSets`(`buildContourSet`)之三鍵 | 略過該組、清空其 `legend` 並警告,且不列入 `store.contourBands`(每輪以本輪所繪之組重建,消失、隱藏、清空者即不留);`calcContours` 回 `{ err }`、使用端函數拋錯者同 |
 | `computeBasicOpt` 之 `center`(另要求長度恰為 2) | 用預設,不警告 |
 | `calcPanToCenter`、`getMapObject().panTo`(`needLatLng`) | 拋錯,拋錯前不移動地圖 |
 | `popupPoint` | 回 `null`,不開彈窗、不改 `activePoint` |

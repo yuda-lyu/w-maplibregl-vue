@@ -54,6 +54,12 @@
 //               coordinates 首角(左上)緯度須大於末角(左下)(補強)
 //   - E2E-016 點之巢狀自訂欄位: 點擊回呼所得之 point 唯讀(改寫即拋 TypeError), 彈窗插槽顯示原值;
 //               改 opt 內之原資料後再點, 回呼與插槽皆得新值(另掛元件實例, 父層持有響應式 opt; 範例頁無此欄位)
+//   - E2E-017 沒有插槽內容者: popupPoint、popupFeatureById 開文字彈窗, 標題與說明照原文顯示(粗體標題、換行、內距),
+//               popupResize.resizable 為 true 時有八個把手而可拖曳; 點擊圖徵只觸發回呼, 不開彈窗(另掛元件實例, 無 resizable／resizable 各一輪)
+//   - E2E-018 等值線圖例: title 照原文顯示; legendMsg 以 HTML 顯示(另掛元件實例)
+//   - E2E-019 圖標圖片載入途中折線重繪, 載完後整組換底圖、套用地形: 圖標與他型圖層皆在底圖與山影之上,
+//               疊序同以現行 opt 重新掛載者(displayOrderByType true、false 各一案)
+//   - E2E-020 圖標圖片載入途中折線重繪, 載完後開啟 clusterPoints: 圖標型與圓點型皆成叢集, 圖層同重新掛載者
 import assert from 'assert'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
 import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
@@ -545,5 +551,202 @@ describe('e2e-runtime', function() {
         await ready('n1')
         assert.deepStrictEqual((await click(2))[1], { err: 'TypeError', note: 'n1' }) //spec: 回呼得新值
         await page.locator('#e2ePointPopup', { hasText: /^n1$/ }).waitFor({ state: 'visible', timeout: 10000 }) //spec: 插槽得新值
+    })
+
+    //以下各案另掛元件實例(父層持有響應式 opt)
+    const genBase = (b64) => ({ terrainMap: {}, baseMaps: [{ name: 'flat', url: `data:image/png;base64,${b64}`, colorShade: 'light', visible: true }] })
+    const RING = [[23, 120.5], [23, 121.8], [24.3, 121.8], [23, 120.5]]
+    let waitIdle = (label) => waitUntilExist(page, label, () => window.__d.vm.state === 'idle' && window.__d.vm.map.loaded(), { timeout: 30000 })
+    //地圖上之圖層 id, 底圖併為 basemap
+    let readLayers = () => page.evaluate(() => window.__d.vm.map.getStyle().layers.map((l) => l.id.replace(/^basemap-layer-.*/, 'basemap')).filter((id) => id !== 'background'))
+
+    it('E2E-017 沒有插槽內容: popupPoint、popupFeatureById 之彈窗照原文顯示標題與說明, 可調整大小; 點擊圖徵只觸發回呼', async function() {
+        let read = () => page.evaluate(() => {
+            let box = document.querySelector('#e2eHost .maplibregl-popup-content')
+            if (!box) return null
+            let title = box.querySelector('b')
+            let body = title.parentElement
+            let cs = getComputedStyle(body)
+            return {
+                text: body.innerText,
+                tags: [...body.querySelectorAll('*')].map((el) => el.tagName),
+                bold: Number(getComputedStyle(title).fontWeight) >= 700,
+                pad: [cs.paddingTop, cs.paddingLeft],
+                size: [body.offsetWidth, body.offsetHeight],
+                handles: box.querySelectorAll('.rpf-handle').length,
+            }
+        })
+        for (let resizable of [false, true]) {
+            await mountHost(page, {
+                center: [23.5, 121],
+                zoom: 7,
+                projection: 'mercator',
+                panelBaseMaps: genBase(PNG_RED_B64),
+                popupResize: { resizable, width: 320, height: 220 },
+                pointSets: [{ title: 'S', size: 12, points: [{ id: 'p1', title: '點<b>1</b>', msg: '說明<hr>&amp;', latLng: [23.5, 121] }] }],
+                polylineSets: [{ title: '線<b>1</b>', msg: '線說明<hr>', latLngs: [[23, 120], [23.2, 120.4], [24, 121]] }],
+                polygonSets: [{ title: '面<b>1</b>', msg: '', latLngs: RING }],
+                pointSetsClick: null,
+            }, { waitBaseMap: false })
+            await page.evaluate(() => {
+                window.__clicks = []
+                window.__d.parent.opt.pointSetsClick = (msg) => window.__clicks.push(msg.point.title)
+            })
+            await waitUntilExist(page, '點已繪出且回呼已接上', () => {
+                let { vm } = window.__d
+                return vm.state === 'idle' && typeof (vm.pointSets[0] || {}).funSetsClick === 'function' && vm.map.queryRenderedFeatures([450, 300]).length > 0
+            }, { timeout: 30000 })
+            await page.mouse.click(450, 300)
+            await waitUntilExist(page, '點擊之回呼', () => window.__clicks.length === 1, { timeout: 10000 })
+            await page.waitForTimeout(300) //否定斷言之觀察窗
+            assert.strictEqual(await read(), null) //spec(R27): 沒有插槽內容者點擊不開彈窗
+
+            for (let [method, arg, text] of [
+                ['popupPoint', { point: { id: 'p1', latLng: [23.5, 121] } }, '點<b>1</b>\n說明<hr>&amp;'],
+                ['popupPoint', { point: { latLng: [23.5, 121], title: '他處', msg: 5 } }, '他處\n'],
+                ['popupFeatureById', 'polylineSet-0', '線<b>1</b>\n線說明<hr>'],
+                ['popupFeatureById', 'polygonSet-0', '面<b>1</b>\n'],
+            ]) {
+                assert.ok(await page.evaluate(([k, v]) => window.__d.vm[k](v), [method, arg]))
+                await page.locator('#e2eHost .maplibregl-popup-content b', { hasText: text.split('\n')[0] }).waitFor({ state: 'visible', timeout: 10000 })
+                let r = await read()
+                assert.deepStrictEqual([r.text.trimEnd(), r.tags, r.bold, r.pad], [text.trimEnd(), ['B', 'BR'], true, ['8px', '8px']], `${resizable} ${method}`) //spec(R27): 照原文顯示; 粗體標題、換行、內距
+                assert.deepStrictEqual([r.handles, resizable ? r.size : null], resizable ? [8, [320, 220]] : [0, null], `${resizable} ${method}`) //spec(R27): popupResize 同樣有效
+            }
+            if (!resizable) continue
+            //按住上緣把手往上拖 40: 高加 40
+            let bb = await page.locator('#e2eHost .maplibregl-popup-content .rpf-handle.top').boundingBox()
+            let [x, y] = [bb.x + bb.width / 2, bb.y + bb.height / 2]
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x, y - 40, { steps: 5 })
+            await page.mouse.up()
+            assert.deepStrictEqual((await read()).size, [320, 260])
+        }
+    })
+
+    it('E2E-018 等值線圖例: title 照原文顯示; legendMsg 與圖例文字之格式化結果以 HTML 顯示', async function() {
+        await mountHost(page, {
+            center: [23.5, 121],
+            zoom: 7,
+            panelBaseMaps: genBase(PNG_RED_B64),
+            panelLegends: { show: true, position: 'topleft' },
+            contourSets: [{ title: '雨量<b>1</b>', legendMsg: '單位<b>mm</b>', visible: true, points: [[23, 120.5, 1], [23, 121.5, 5], [24, 120.5, 9], [24, 121.5, 3]], thresholds: [0, 2, 4, 6, 8, 10], legendTextFormater: null }],
+        }, { waitBaseMap: false })
+        await page.evaluate(() => { //函數不能經由掛載之引數傳入頁面
+            window.__d.parent.opt.contourSets[0].legendTextFormater = ({ low, up }) => ({ low: `<b>L${low}</b>`, up, delimiter: '~' })
+        })
+        //圖例面板: 以 legendMsg 之粗體辨認(圖層清單面板亦列出同一 title)
+        let panel = page.locator('#e2eHost .clsPanel', { has: page.locator('b', { hasText: /^mm$/ }) }) //spec: legendMsg 以 HTML 顯示
+        await panel.waitFor({ state: 'visible', timeout: 10000 })
+        let rows = panel.locator('tr', { has: page.locator('b', { hasText: /^L\d+$/ }) })
+        await rows.first().waitFor({ state: 'visible', timeout: 10000 })
+        assert.deepStrictEqual((await panel.innerText()).split('\n').slice(0, 2), ['雨量<b>1</b>', '單位mm']) //spec: title 照原文顯示
+        assert.deepStrictEqual((await rows.allInnerTexts()).map((s) => s.replace(/\s/g, '')), ['L8~10', 'L6~8', 'L4~6', 'L2~4', 'L0~2']) //spec: 圖例文字之格式化結果以 HTML 顯示, 由大到小
+    })
+
+    //圖標圖片待 release() 才回應
+    const ICON_URL = 'https://tile.example/e2e-icon-hold.png'
+    const ICON = { type: 'icon', iconSrc: ICON_URL, iconSize: [20, 20], iconAnchor: [10, 20] } //未給 iconAnchor 者用預設圖標, 不會請求此圖
+    let holdIcon = async () => {
+        let release = null
+        let pmFree = new Promise((resolve) => (release = resolve))
+        let pmSeen = page.waitForRequest(ICON_URL, { timeout: 90000 }) //含進場與掛載之時間
+        pmSeen.catch(() => {}) //先於 await 之前失敗者, 由其後之 await 拋出
+        await page.route(ICON_URL, async (route) => {
+            await pmFree
+            await route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from(PNG_BLUE_B64, 'base64') })
+        })
+        return { pmSeen, release }
+    }
+    let waitIconLayer = (key) => waitUntilExist(page, `圖標 ${key} 之圖層`, (id) => !!window.__d.vm.map.getLayer(id), { timeout: 30000, arg: `point-k-${key}-symbol` })
+
+    for (let displayOrderByType of [true, false]) {
+        it(`E2E-019 圖標載入途中折線重繪, 載完後換底圖、套用地形(displayOrderByType ${displayOrderByType}): 資料圖層皆在底圖與山影之上, 疊序同以現行 opt 重新掛載者`, async function() {
+            const DEM = { url: 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png' }
+            const TERRAIN = { terrainSource: DEM, hillshadeSource: DEM }
+            const point = (key, more) => ({ key, title: key, points: [{ latLng: [23.5, 121] }], ...more })
+            let genOpt = (b64, terrainMap) => ({
+                zoom: 7,
+                center: [23.5, 121],
+                projection: 'mercator',
+                displayOrderByType,
+                panelBaseMaps: { ...genBase(b64), terrainMap },
+                pointSets: [point('a'), point('i', ICON), point('b'), point('c')],
+                polylineSets: [{ title: 'l0', latLngs: RING }, { title: 'l1', latLngs: RING }],
+                polygonSets: [{ title: 'g0', latLngs: [RING] }],
+            })
+            let { pmSeen, release } = await holdIcon()
+            await mountHost(page, genOpt(PNG_RED_B64, {}), { waitBaseMap: false })
+            await pmSeen
+            await page.evaluate(() => {
+                window.__d.parent.opt.polylineSets[0].title = 'l0b'
+            })
+            await waitUntilExist(page, '折線已重繪', () => window.__d.vm.polylineSets[0].title === 'l0b')
+            assert.strictEqual((await readLayers()).includes('point-k-i-symbol'), false, '前提: 圖標尚未載完')
+            release()
+            await waitIconLayer('i')
+            await waitIdle('圖標載完後靜止')
+            let ids0 = await readLayers()
+
+            await page.evaluate((baseMaps) => {
+                window.__d.parent.opt.panelBaseMaps.baseMaps = baseMaps
+            }, genBase(PNG_BLUE_B64).baseMaps)
+            await waitUntilExist(page, '底圖已更換', (b64) => Object.values(window.__d.vm.map.getStyle().sources).some((s) => (s.tiles || []).some((u) => u.includes(b64))), { arg: PNG_BLUE_B64 })
+            await waitIdle('換底圖後靜止')
+            assert.deepStrictEqual(await readLayers(), ids0) //spec(R30): 疊序與更換前相同, 底圖仍在最下
+
+            await page.evaluate((terrainMap) => {
+                window.__d.parent.opt.panelBaseMaps.terrainMap = terrainMap
+            }, TERRAIN)
+            await waitUntilExist(page, '山影已加入', () => !!window.__d.vm.map.getLayer('terrain-hillshade'))
+            await waitIdle('套用地形後靜止')
+            let ids = await readLayers()
+            assert.deepStrictEqual(ids, ['basemap', 'terrain-hillshade', ...ids0.slice(1)]) //spec(R30): 山影在底圖之上、全部資料圖層之下
+
+            await mountHost(page, genOpt(PNG_BLUE_B64, TERRAIN), { waitBaseMap: false })
+            await waitIconLayer('i')
+            await waitUntilExist(page, '山影已加入', () => !!window.__d.vm.map.getLayer('terrain-hillshade'))
+            await waitIdle('重新掛載後靜止')
+            assert.deepStrictEqual(ids, await readLayers()) //spec(R30): 同重新掛載者
+        })
+    }
+
+    it('E2E-020 圖標載入途中折線重繪, 載完後開啟叢集: 圖標型與圓點型點集合皆成為叢集, 圖層同以現行 opt 重新掛載者', async function() {
+        let genOpt = (clusterPoints) => ({
+            zoom: 7,
+            center: [23.5, 121],
+            projection: 'mercator',
+            clusterPoints,
+            panelBaseMaps: genBase(PNG_RED_B64),
+            pointSets: [['i', ICON, 120.5], ['c', {}, 121.5]].map(([key, more, lng]) => ({ key, title: key, points: [0, 1, 2].map((i) => ({ latLng: [23.5 + i / 100, lng] })), ...more })),
+            polylineSets: [{ title: 'l0', latLngs: RING }],
+        })
+        //畫面上之叢集: [來源, 點數]
+        let readClusters = () => page.evaluate(() => window.__d.vm.map.queryRenderedFeatures().filter((f) => f.properties.cluster).map((f) => `${f.source} ${f.properties.point_count}`).filter((v, i, a) => a.indexOf(v) === i).sort())
+        let { pmSeen, release } = await holdIcon()
+        await mountHost(page, genOpt(false), { waitBaseMap: false })
+        await pmSeen
+        await page.evaluate(() => {
+            window.__d.parent.opt.polylineSets[0].title = 'l0b'
+        })
+        await waitUntilExist(page, '折線已重繪', () => window.__d.vm.polylineSets[0].title === 'l0b')
+        release()
+        await waitIconLayer('i')
+        await waitIdle('圖標載完後靜止')
+        assert.deepStrictEqual(await readClusters(), [])
+
+        await page.evaluate(() => {
+            window.__d.parent.opt.clusterPoints = true
+        })
+        await waitUntilExist(page, '圓點已成叢集', () => window.__d.vm.map.queryRenderedFeatures().some((f) => f.properties.cluster && f.source === 'point-k-c-src'), { timeout: 30000 })
+        await waitIconLayer('i')
+        await waitIdle('開啟叢集後靜止')
+        assert.deepStrictEqual(await readClusters(), ['point-k-c-src 3', 'point-k-i-src 3']) //spec(R30): 兩型皆成叢集
+        let ids = await readLayers()
+        await mountHost(page, genOpt(true), { waitBaseMap: false })
+        await waitIconLayer('i')
+        await waitIdle('重新掛載後靜止')
+        assert.deepStrictEqual([[...ids].sort(), ['point-k-c-src 3', 'point-k-i-src 3']], [[...await readLayers()].sort(), await readClusters()]) //spec(R30): 同重新掛載者
     })
 })

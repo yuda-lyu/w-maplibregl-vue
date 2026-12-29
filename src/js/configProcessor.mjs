@@ -19,6 +19,9 @@ const PANEL_POSITIONS = ['topleft', 'topright', 'bottomleft', 'bottomright']
 
 const POPUP_POSITIONS = ['top', 'bottom', 'left', 'right']
 
+//地圖資訊區之項目, 亦為其預設次序
+const LABEL_ITEMS = ['lng', 'lat', 'zoom']
+
 //底部資訊列之預設文字
 const ATTRIBUTION_TEXT = { title: '圖資來源', close: '關閉', baseMap: '底圖', overlay: '套圖', terrain: '地形', other: '其他' }
 
@@ -161,10 +164,15 @@ export function computePanelCompass3d(opt) {
 }
 
 
-/** 計算地圖資訊面板配置 */
+/** 計算地圖資訊面板配置; useItems 只收 LABEL_ITEMS 所列者, 其餘略過並於 opt 或面板設定之 debug 為 true 時提示, 順序與重複照原樣 */
 export function computePanelLabels(opt) {
-    let def = { show: true, title: '', useItems: ['lng', 'lat', 'zoom'], lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', position: 'topright' }
-    let p = copyOpt(mergePanel(def, readPanel(opt, 'panelLabels'), PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
+    let def = { show: true, title: '', useItems: LABEL_ITEMS, lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', position: 'topright' }
+    let rdOpt = optReader(opt)
+    let rd = optReader(rdOpt.read('panelLabels'))
+    let p = copyOpt(mergePanel(def, rd, PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
+    let items = p.useItems.filter((v) => LABEL_ITEMS.includes(v))
+    if (items.length < p.useItems.length) (rdOpt.debug ? rdOpt : rd).warn('useItems', `an array of ${LABEL_ITEMS.map((v) => `'${v}'`).join(', ')}`)
+    p.useItems = items
     return p
 }
 

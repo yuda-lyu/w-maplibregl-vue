@@ -118,11 +118,12 @@ export function calcPolygonCenter(latLngs) {
 /**
  * 從 pointSets 中依 id 查找 point 資料
  * @param {Array} pointSets
- * @param {String} targetId
+ * @param {String} targetId - 未給或空字串者視為查無(清單內之點亦可能帶空字串之 id)
  * @returns {{ foundPt, foundPs, foundPsIndex }}
  */
 export function findPointById(pointSets, targetId) {
     let foundPt = null; let foundPs = null; let foundPsIndex = -1
+    if (targetId === '' || targetId === undefined || targetId === null) return { foundPt, foundPs, foundPsIndex }
     each(pointSets, (ps, kps) => {
         each(ps.points, (pt) => {
             if (pt.id === targetId) {
