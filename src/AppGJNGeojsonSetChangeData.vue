@@ -159,7 +159,6 @@ export default {
                         title: 'geojsonSet A',
                         msg: 'msg from geojsonSet A',
                         geojson: geojson6,
-                        keyStyle: 'properties.style',
                         visible: true,
                     },
                     {
@@ -194,7 +193,6 @@ export default {
                                 }
                             ]
                         },
-                        keyStyle: 'properties.style',
                         visible: false,
                     },
                 ],

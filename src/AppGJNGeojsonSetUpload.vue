@@ -90,7 +90,6 @@ export default {
                                 }
                             ]
                         },
-                        keyStyle: 'properties.style',
                         visible: true,
                     },
                 ],

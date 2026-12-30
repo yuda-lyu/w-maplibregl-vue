@@ -70,6 +70,10 @@ function createFakeMap(opt) {
         getCanvas: () => el,
         getStyle: () => ({ layers: [], sources: {} }),
         getLayer: () => null,
+        getTerrain: () => st.terrain || null,
+        setTerrain: (v) => {
+            st.terrain = v; map.ops.push(`setTerrain:${JSON.stringify(v)}`)
+        },
         isMoving: () => st.pan !== null,
         stop,
         setZoom: (z) => {
@@ -117,7 +121,7 @@ export async function loadMountOpt(nameTmp) {
         'maplibre-gl/dist/maplibre-gl.css': null,
         'wsemi/src/debounce.mjs': `export default () => { let run = (f) => { ${g}.dbc.set(run, f) }; run.cancel = () => { ${g}.dbc.delete(run) }; return run }`,
         '../js/mapCore.mjs': `export const createMap = (el, opt) => { let m = ${g}.createFakeMap(opt); ${g}.maps.push(m); return m }; export const applyProjection = (m, p) => { if (m) m.ops.push('projection:' + p) }; export const applyZoomRange = (m, b) => m.applyRange(b)`,
-        '../js/basemapManager.mjs': ['applyBaseMaps', 'addBaseMapStyles', 'applyTerrain', 'updateTerrainExaggeration', 'switchBaseMap', 'toggleOverlayVisible', 'setOverlayOpacity', 'previewOverlayOpacity', 'getBaseMapOpacity', 'updateBaseMapPaint', 'updateBaseMapsIncremental'].map((k) => `export const ${k} = (m, ...a) => { if (m && m.ops) { m.ops.push('${k}'); m.args.push(['${k}', ...a]) } }`).join('\n') + `\nexport { isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff } from '${new URL('../../src/js/basemapManager.mjs', import.meta.url).href}'`,
+        '../js/basemapManager.mjs': ['applyBaseMaps', 'addBaseMapStyles', 'applyTerrain', 'updateTerrainExaggeration', 'switchBaseMap', 'toggleOverlayVisible', 'setOverlayOpacity', 'previewOverlayOpacity', 'getBaseMapOpacity', 'updateBaseMapPaint', 'updateBaseMapsIncremental'].map((k) => `export const ${k} = (m, ...a) => { if (m && m.ops) { m.ops.push('${k}'); m.args.push(['${k}', ...a]) } }`).join('\n') + `\nexport { isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff, rebuildTerrain } from '${new URL('../../src/js/basemapManager.mjs', import.meta.url).href}'`,
         '../js/layerRenderers.mjs': RENDERS.map((k, i) => `export const ${k} = (m, sets, ...a) => { if (!m) return; m.ops.push('draw:${TYPES[i]}'); m.drawn.${TYPES[i]} = sets${k === 'renderPointSets' ? '; m.pointEvents = a[2]' : ''} }`).join('\n') + '\nexport const hasPendingPointSets = (m, sets) => { m.pendingOf = sets; return !!m.isPending }',
     }, nameTmp)).default
 

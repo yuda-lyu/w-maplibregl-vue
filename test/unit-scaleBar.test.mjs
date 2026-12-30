@@ -7,10 +7,14 @@
 //   J-lat   緯度 0 為有效值; 非有限數字或超出 ±90 才回退預設緯度 23.5
 //   J-text  1000 m 以上以 km(必為 1 以上整數), 其餘以 m(必小於 1000); 小於 1 m 以固定小數位表示, 不出現科學記號
 //   J-edge  極端輸入(緯度 ±90、層級極大極小、非數字)仍得有限之文字與 (40, 80] px 之色條寬
+//   J-meas  給量測函數者, 色條兩端之實際地面距離即為文字所示(容差 1%); 量不到者以公式計算
+//   J-comp  元件之比例尺以地圖實測為準, 於中心、層級更新與切換投影時重算; 地圖未就緒, 或仍在移動而未到達所設位姿者以公式計算
 //
-// 無 UI 之純函式; 畫面行為(色條實寬、box-sizing、與地圖實際距離之比值)見 e2e-zoomrange E2E-Z16/Z16b/Z16c、e2e-runtime E2E-005。
+// 純函式與元件之計算屬性(假地圖); 畫面行為(色條實寬、box-sizing、與地圖實際距離之比值)見 e2e-zoomrange E2E-Z16/Z16b/Z16c/Z16d、e2e-runtime E2E-005。
 import assert from 'assert'
-import { computeScaleBar, niceDistance } from '../src/js/scaleBar.mjs'
+import { computeScaleBar, measureRow, niceDistance } from '../src/js/scaleBar.mjs'
+import { loadMountOpt } from './tools/mountOpt.mjs'
+import { guardNet } from './tools/nodeNetGuard.mjs'
 
 //獨立於被測碼之每像素公尺(J-true 之依據)
 let mppOf = (lat, zoom) => 78271.51696 * Math.cos(lat * Math.PI / 180) / Math.pow(2, zoom)
@@ -143,6 +147,88 @@ describe('unit-scaleBar', function() {
         assert.deepStrictEqual(computeScaleBar(25, undefined), computeScaleBar(25, 7))
     })
 
+    it('U93 給量測函數者以實際距離計(J-meas): 每像素距離隨寬度增長時文字與色條仍相符, 量不到者以公式計算', function() {
+        let mpp = mppOf(0, 0)
+        //離中心愈遠每像素距離愈長者(形如地球投影於低層級): 寬 w px 之距離 = mpp × w × (1 + k × (w / 80)^2); k 取 0.06(層級 0 之實際量級)
+        for (let k of [0, 0.02, 0.06]) {
+            for (let zoom of zoomsAll().filter((v) => v <= 5)) {
+                let of = (w) => mppOf(0, zoom) * w * (1 + k * (w / 80) ** 2)
+                let r = computeScaleBar(0, zoom, of)
+                let tag = `k ${k}, zoom ${zoom}`
+                assert.ok(Math.abs(of(r.width) / r.meters - 1) < 0.01, `${tag} 色條兩端之實際距離為文字所示(實得 ${of(r.width)} 對 ${r.meters})`) //J-meas(容差 1%)
+                assert.ok(r.width > 40 - 1e-9 && r.width <= 80, `${tag} 色條寬(實得 ${r.width})`) //J-max
+                assert.strictEqual(r.meters, niceDistance(of(80)).meters, `${tag} 為 80px 內最大之整齊距離`) //J-nice
+            }
+        }
+        //先量 80px 定整齊距離, 再以所得之寬量一次(R15 第 1 點)
+        let asked = []
+        let far = (w) => {
+            asked.push(w)
+            return mpp * w * (1 + 0.06 * (w / 80) ** 2)
+        }
+        let r0 = computeScaleBar(0, 0, far)
+        assert.strictEqual(asked.length, 2)
+        assert.ok(asked[0] === 80 && Math.abs(asked[1] - 80 * r0.meters / far(80)) < 1e-9, `量測之寬(實得 ${asked})`)
+        //與公式不同之結果須來自量測: 80px 之距離為公式之 1.2 倍者, 距離與色條寬皆依量測
+        let r = computeScaleBar(0, 0, (w) => mpp * w * 1.2)
+        assert.deepStrictEqual([r.meters, r.text], [5000e3, '5000 km'])
+        assert.ok(Math.abs(r.width - 5000e3 / (mpp * 1.2)) < 1e-6, `色條寬(實得 ${r.width})`)
+        //量不到者(回 null)同未給
+        for (let zoom of [0, 7, 22]) assert.deepStrictEqual(computeScaleBar(24, zoom, () => null), computeScaleBar(24, zoom))
+        //只有修正色條寬時量不到者, 該次以公式計: 仍為有限之寬度且不超過 80 px
+        let n = 0
+        let half = computeScaleBar(0, 0, (w) => (n++ === 0 ? mpp * w : null))
+        assert.strictEqual(half.width, computeScaleBar(0, 0).width)
+    })
+
+    it('U94 修正後之色條寬不超過 80px(J-max): 80px 恰為整齊距離而第二次量得較短者', function() {
+        let i = 0
+        let r = computeScaleBar(0, 0, () => [1000, 900][i++])
+        assert.deepStrictEqual([r.meters, r.width, i], [1000, 80, 2])
+    })
+
+    //假地圖: 畫面 x 每 px 對應 0.01 度、中心在經度 121; 地球只有 [x0, x1] 之範圍, 其外之 unproject 回邊緣之點(同引擎於地平線外之行為)
+    let genMap = ({ w = 900, h = 600, x0 = -Infinity, x1 = Infinity, terrain = null, zoom = 3, k = 0 } = {}) => {
+        let asked = []
+        return {
+            asked,
+            getTerrain: () => terrain,
+            getZoom: () => zoom,
+            getContainer: () => ({ clientWidth: w, clientHeight: h }),
+            unproject: ([x, y]) => {
+                asked.push([x, y])
+                let xx = Math.min(Math.max(x, x0), x1)
+                return { x: xx, distanceTo: (p) => Math.abs(p.x - xx) * 1000 * (1 - k * Math.abs(p.x - xx)) }
+            },
+            project: (p) => ({ x: p.x, y: h / 2 }),
+        }
+    }
+
+    it('U95 量測: 於畫面中心列以中心為中點取 5 點, 相鄰各段距離相加', function() {
+        let map = genMap()
+        assert.strictEqual(measureRow(map, 80), 80000) //measureRow 之函式說明: 4 小段相加
+        assert.deepStrictEqual(map.asked, [[410, 300], [430, 300], [450, 300], [470, 300], [490, 300]])
+        //兩端直接取距離者為 80 × 1000 × (1 - 0.001 × 80) = 73600; 4 段相加為 80 × 1000 × (1 - 0.001 × 20) = 78400
+        assert.ok(Math.abs(measureRow(genMap({ k: 0.001 }), 80) - 78400) < 1e-6)
+    })
+
+    it('U96 量測不到者回 null: 端點在地球之外(任一側)、地形開啟而層級 5 以上、地圖未就緒、距離為 0 或非有限數', function() {
+        assert.strictEqual(measureRow(genMap({ x0: 409.5, x1: 490.5 }), 80), 80000) //對照: 端點恰在地球上
+        for (let range of [{ x1: 480 }, { x0: 420 }, { x0: 440, x1: 460 }, { x1: 489 }]) assert.strictEqual(measureRow(genMap(range), 80), null, JSON.stringify(range))
+        //地形開啟: 層級 5 以上不量, 未滿者照量
+        let terrain = { source: 't', exaggeration: 1 }
+        assert.deepStrictEqual([4.99, 5, 12].map((zoom) => measureRow(genMap({ terrain, zoom }), 80)), [80000, null, null])
+        assert.strictEqual(measureRow(genMap({ zoom: 12 }), 80), 80000) //對照: 未開啟地形者各層級皆量
+        //未就緒: 沒有地圖、方法拋錯
+        let unproject = () => {
+            throw new Error('not ready')
+        }
+        for (let map of [null, undefined, {}, { ...genMap(), unproject }, { ...genMap(), project: () => null }]) assert.strictEqual(measureRow(map, 80), null)
+        //距離無效
+        for (let d of [0, NaN, Infinity]) assert.strictEqual(measureRow({ ...genMap(), unproject: ([x]) => ({ x, distanceTo: () => d }) }, 80), null, String(d))
+        assert.strictEqual(measureRow({ ...genMap(), unproject: ([x]) => ({ x, distanceTo: () => 0.125 }) }, 80), 0.5) //對照: 不足 1 公尺者有效
+    })
+
     it('U61 Math.log10 偏小(其他引擎可能): 以 Math.log(x) / Math.LN10 暫代(Math.log(1000) / Math.LN10 = 2.9999999999999996), 恰為 10 的次方仍得 1 × 10^k', function() {
         //V8 之 Math.log10 於 10 的次方皆精確(U59 於本機走不到修正分支), 故以會偏小的實作暫代以鑑別「比較修正」是否存在
         let orig = Math.log10
@@ -163,4 +249,95 @@ describe('unit-scaleBar', function() {
         }
     })
 
+})
+
+describe('unit-scaleBar 元件', function() {
+
+    let guard = null
+    let t = null
+    let vm = null
+    before(async function() {
+        guard = guardNet()
+        t = await loadMountOpt('unit-scaleBar')
+    })
+    afterEach(function() {
+        if (vm) vm.$destroy() //U97 之假地圖恆為移動中, 不銷毀者狀態追蹤之計時器會一直重排而使行程不結束
+        vm = null
+        guard.assertNone()
+        assert.deepStrictEqual(t.errors, [])
+    })
+    after(function() {
+        t.cleanup()
+        guard.undo()
+    })
+
+    //使假地圖可量測: 每像素之地面距離為 mpp() 公尺
+    let setMpp = (map, mpp) => {
+        map.getContainer = () => ({ clientWidth: 900, clientHeight: 600 })
+        map.unproject = ([x]) => ({ x, distanceTo: (p) => Math.abs(p.x - x) * mpp() })
+        map.project = (p) => ({ x: p.x })
+    }
+    let baseMaps = [{ name: '甲', url: 'https://a.example/{z}/{x}/{y}.png', visible: true }]
+
+    //兩者相同: 假地圖之距離由座標相減而得, 色條寬帶浮點尾數, 故以 1e-9 px 為限
+    let assertBar = (bar, want, msg) => {
+        assert.deepStrictEqual([bar.text, bar.meters], [want.text, want.meters], msg)
+        assert.ok(Math.abs(bar.width - want.width) < 1e-9, `${msg || ''} 色條寬 ${bar.width} 應為 ${want.width}`)
+    }
+
+    it('U97 以地圖實測為準; 中心、層級更新與只切換投影時重算; 未到達所設位姿者以公式計算, 到達後再量', async function() {
+        vm = await t.mount({ center: [0, 121], zoom: 6, panelBaseMaps: { baseMaps } })
+        let { map } = vm
+        assert.deepStrictEqual(vm.scaleBar, computeScaleBar(0, 6)) //J-comp: 無從量測(假地圖沒有 unproject)者為公式
+        let mpp = 1000
+        setMpp(map, () => mpp)
+        let of = (v) => computeScaleBar(0, 6, (w) => w * v)
+
+        //建立地圖後尚未切換過投影者, 中心更新即改為量測
+        map.userMove([1, 121], 6)
+        assertBar(vm.scaleBar, computeScaleBar(1, 6, (w) => w * 1000)) //J-comp
+        mpp = 900
+        map.userMove([0, 121], 6)
+        assertBar(vm.scaleBar, of(900)) //J-comp
+
+        //只切換投影(中心與層級不變)
+        mpp = 1000
+        map.fire('projectiontransition')
+        assert.strictEqual(vm.scaleBar.text, '50 km')
+        assertBar(vm.scaleBar, of(1000)) //J-comp
+        mpp = 3000
+        map.fire('projectiontransition')
+        assert.strictEqual(vm.scaleBar.text, '200 km')
+        assertBar(vm.scaleBar, of(3000)) //J-comp
+
+        //層級、中心更新
+        mpp = 700
+        map.userMove([10, 121], 7)
+        assertBar(vm.scaleBar, computeScaleBar(10, 7, (w) => w * 700)) //J-comp
+        mpp = 400
+        map.userMove([20, 121], 7)
+        assertBar(vm.scaleBar, computeScaleBar(20, 7, (w) => w * 400)) //J-comp
+
+        //移動中: 地圖不在 currentCenter、currentZoom 所述之處者為公式, 已在該處者量測
+        map.isMoving = () => true
+        let at = { zoom: 7, lat: 20, lng: 121 }
+        map.getZoom = () => at.zoom
+        map.getCenter = () => ({ lat: at.lat, lng: at.lng })
+        for (let [k, v] of [['zoom', 6], ['lat', 25], ['lng', 100]]) {
+            let v0 = at[k]
+            at[k] = v
+            vm.projectionTick++
+            assert.deepStrictEqual(vm.scaleBar, computeScaleBar(20, 7), k) //J-comp
+            at[k] = v0
+            vm.projectionTick++
+            assertBar(vm.scaleBar, computeScaleBar(20, 7, (w) => w * 400), k) //J-comp
+        }
+    })
+
+    it('U98 建立地圖之前以公式計算, 不拋錯', async function() {
+        vm = await t.mount({ center: [0, 121], zoom: 6, panelBaseMaps: { baseMaps } })
+        vm.map = null
+        vm.projectionTick++
+        assert.deepStrictEqual(vm.scaleBar, computeScaleBar(0, 6)) //J-comp
+    })
 })

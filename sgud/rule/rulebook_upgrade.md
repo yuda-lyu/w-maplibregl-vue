@@ -67,3 +67,44 @@
 | popup、marker、控制項 | `popup.ts`、`marker.ts` 兩版相同;`NavigationControl` 僅內部訂閱型別改動(本套件不用內建控制項) | 讀碼 |
 
 **日後升版須重評**:①R17 之 `isCrossOrigin`／`workerFactory`／`createWorkerFromBlobUrl`(U52 釘住前二者;`createWorkerFromBlobUrl` 只撤銷 maplibre 自建之 Blob URL,本套件交給 `setWorkerUrl` 之 URL 不在其內——若日後改為撤銷傳入之 URL,R3 之 `restart()` 與地圖移除後重建即失敗,E2E-F7 釘住後者);②globe＋地形之相機行為(E2E-Z22);③前次列之 `map._delegatedListeners`、觸控 `touchmove` 項照舊;④圖示載入之中止與重設所依之 `map.style._spriteRequest`、`map.style.setSprite` 之完成通知,及載入結束時之樣式 `data` 事件會觸發重繪(`style.ts` `_loadSprite`、`map.ts`,R22〈圖示載入之中止〉;E2E-F13 釘住前二者,E2E-F11、F14–F16 釘住結果).
+
+## 破壞性變更紀錄:maplibre-gl 6.22.0 → 6.23.1(2026-12-30 ml1903)
+
+升版依據:維護者「有新版且沒問題就升,破壞性更新得連動更新」之規則;6.23.0 於地球投影加地形、層級 9～11 使文字與圖標消失(上游已知),6.23.1 修正,故越過 6.23.0 直接採 6.23.1.作法依 R1:`package.json` 改確切版本並安裝 → `node toolg/gDistRollupWorkerFuncs.mjs`(只執行,toolg 未改;內嵌 `maplibreVersion` 6.23.1、`classicLength` 525576 → 508804、檔大小 529,932 → 513,234 位元組).執行期相依:style-spec ^27.0.0 → ^27.6.0、mlt ^1.4.0 → ^1.6.0、vt-pbf ^4.3.3 → ^4.3.5、earcut ^3.2.4 → ^3.2.5,移除 quickselect.發布包不含 CHANGELOG(本輪不連外),下列變更由兩版 `src/`、`dist/` 比對與實測推得.
+
+核對方法:①兩版 `src/` 非測試檔逐檔比對;②`d.ts` 之宣告 716 → 701、匯出區塊 161 → 161 名;③**舊引擎(6.22.0)對新引擎(6.23.1)以同一份本套件原始碼各建一份 `dist` 並排渲染**(Chromium headless shell、本地圖磚與 DEM、對外請求 0、各版各拍 2 次,同版重拍差除 2 格外皆 0〔環境遺失後之 1 格為既有缺陷;切換樣式檔底圖之 1 格新版兩次重拍差 1,340 像素,其後兩版各再拍 14 次皆 0,未能重現〕):126 格,逐像素比對;④把有差異之格以「新引擎只改回某一處」之變體重拍,逐一歸因;⑤滾輪(快、慢、反向、縮放中平移)以真滑鼠滾輪各 20 次,比 `zoom` 序列、終值與 `opt.zoom` 之寫回;⑥繪圖環境遺失期間更改設定,比恢復後與重新掛載之畫面.
+
+| 變更 | 本專案用到 | 處置與依據 |
+|---|---|---|
+| **地球投影之近平面**由固定 0.5 改為 `max(0.5, 相機高 / 50)` | 是:預設投影自動(層級 ≤ 8 為 globe)＋地形 | **使用端可見(細微,不改碼)**:地球投影加地形於層級 5～8、及明設 `projection: 'globe'` 加地形於層級 9～11,畫面有零散細線與小塊之像素改變(900×600 圖台內 11～1,774 像素;最大連通塊 148 像素,最大實心方塊 5×5);底圖內容、點、圖標、文字相同.變體只把近平面改回 0.5 即 0 差,成因確定.無地形者 0 差;墨卡托者不受此項影響(另見下列〈DEM 鄰磚清單〉) |
+| **DEM 鄰磚清單**改於圖磚載入完成時設定(`raster_dem_tile_source.ts`) | 是:`terrainMap` | 地形於圖磚邊界之高程回填較完整;跨層級縮放之 2 格(層級 8.2、8.4,墨卡托投影)差 59、64 像素(每通道至多 4/255).變體改回舊時點即 0 差,成因確定 |
+| **地球投影加地形之圖標與文字之遮擋判定**(`calculate_visibility` 改以 `projectTileFor3D`) | 是:`pointSets`(圖標、點、提示文字) | 預設投影層級 6～13、明設地球投影層級 9～13 逐級各拍,圖標、圓點、提示文字之像素數兩版相同,無一級消失(6.23.0 之缺陷不在 6.23.1) |
+| 繪圖環境遺失與恢復(`_createStyleSnapshot`、`_contextLost`、`_contextRestored`) | 是:R29 | 三函數兩版逐字相同:遺失期間加入之圖層仍會遺失,本套件之補做(R29)仍須保留.另查得兩版皆有之缺陷:**地形開啟中遺失者,恢復後底圖、線、面畫在錯誤之圖磚或成空白**(引擎把舊環境之地形貼圖放入新環境之回收區);本套件於恢復後重建地形(`rebuildTerrain`,R29 第 4 點),24 格與重新掛載者 0 差.引擎於恢復時刪除舊環境之物件仍會印出 `INVALID_OPERATION` 警告(每次恢復約 13 則,未重建地形者 61～86 則),畫面不受影響 |
+| 滾輪縮放(`scroll_zoom.ts`、`handler_inertia.ts`、`camera.ts`)改動 | 是 | 差異僅為新選項 `zoomSnapOffset` 之計算,未設 `zoomSnap` 者不變;實測結果見下方〈滾輪〉 |
+| 新增 `MapOptions.zoomSnapOffset`、`Map#getZoomSnapOffset`、`setZoomSnapOffset` | 否 | 未開放;使用端可經 `getMapObject()` 設定 |
+| `RequestTransformFunction` 之第二引數改必給 | 否(不設 `transformRequest`) | 只影響型別 |
+| `d.ts`:Bucket 類別移出;Texture、Framebuffer、Context、Uniform、`TileManager`、`TileCache` 之內部成員改動 | 否(私有) | 讀碼 |
+| 縮小時之替代圖磚改取覆蓋率最高之一代子圖磚(`tile_manager.ts`) | 是:全部圖磚來源 | 並排之縮小情境,靜止後之畫面差異已全部歸於上列近平面;載入途中之過渡畫面可能不同(讀碼) |
+| 移除圖層、樣式時釋放 GPU 資源;`setFilter` 先編譯再設定;feature-state 改無原型物件;圓形之命中判定改用實際投影 | 是:面板切換、圖徵更新、hover 與點擊 | 讀碼;既有 e2e 之點擊、hover、執行期變更各案綠 |
+| `fill-extrusion` 之屋頂與環境遮蔽、`light` 之陰影、大氣混合改 screen、霧於 globe 加地形亦繪 | 否(本套件不設 sky、light、屋頂) | 讀碼;僅 `style` 型底圖或使用端經 `getMapObject()` 自設者可見 |
+| `LngLat#distanceTo` 仍為球面(同一半徑),算式由反餘弦改為反正切 | 是:比例尺之實測(R15) | 舊式於極短距離失去精度(反餘弦之引數貼近 1),新式無此問題;比例尺於高層級量數公尺以下之距離時受益 |
+| 樣式表:來源標示收合鈕開啟後不再設 `visibility: visible`;其餘為選擇器合併 | `maplibregl-ctrl-attrib` 出現次數相同;本套件預設以自有版面顯示來源(R22、R24) | `e2e-attribution`、`e2e-attributionbar` 綠 |
+| popup 關閉鈕之 `aria-label` 每次開啟皆設;marker 可以鍵盤觸發點擊;影片來源加 `playsInline`;`createImageBitmap` 改 `await` | popup 是,其餘否 | 讀碼;無版面影響 |
+| R17、R22 所依之內部:`util/web_worker.ts`、`worker_pool.ts`、`trusted_types.ts`、`style/load_sprite.ts`、`render/image_manager.ts`、`attribution_control.ts`、`ui/events.ts`、`source/load_tilejson.ts` | 是 | 兩版逐檔相同;`style.ts` 之 `_loadSprite`、`setSprite`、`addSprite`、`removeSprite` 逐字相同,`_spriteRequest`、`_delegatedListeners`、`createWorkerFromBlobUrl`、`isCrossOrigin`、`workerFactory` 於 `dist` 之出現次數相同 |
+
+**並排渲染總表**(6.22.0 對 6.23.1).34 格不同者,33 格以變體重拍得 0 差(近平面 31 格,DEM 鄰磚 2 格),另 1 格為環境遺失後兩版皆錯亂者:
+
+| 段 | 內容 | 格數 | 不同 | 差異之範圍 |
+|---|---|---|---|---|
+| a | 地形加圖標、點、提示文字,層級 6～13 | 32 | 6 | 層級 6～8 之地球投影加地形(14～90 像素);9～13 全同 |
+| b | 線、面、GeoJSON、等值線、圖標、圓點,傾斜 0～60,有無地形 | 40 | 10 | 層級 5、7 之地球投影加地形(26～111 像素) |
+| c | 底圖與疊加層、叢集展開、影像、跨層級縮放(投影隨之切換)、縮小、`resize`、環境遺失 | 39 | 9 | 地形開啟者(14～74 像素);其中環境遺失後之 1 格為兩版皆有之缺陷(上表,已修) |
+| d | 明設地球投影加地形,層級 9～13 | 15 | 9 | 層級 9～11(11～1,774 像素,零散細線與小塊);12、13 之圖標、圓點、提示文字兩版皆同 |
+
+**滾輪**(真滑鼠滾輪;平面、地形各以快、慢、反向〔先放大 7 格再縮小 7 格〕、縮放中平移,每格各 20 次;比 `zoom` 序列有無往回跳、終值、`opt.zoom` 之寫回):
+
+- 快、慢與縮放中平移:往回至多 0.0048 層級,兩版相近.平面之反向:終值偏離 0.1 以上者舊版 1 次、新版 0 次.停妥後 `opt.zoom` 與地圖層級之差:其後有記錄此值之 40 次皆在 1e-12 內(首輪 320 次中有 8 次差 0.1514～0.1516〔舊版 5、新版 3〕,恰為一格滾輪之縮放量,是紀錄在最後一格剛送達時即結束,不是寫回遺漏).
+- 地形開啟之反向:首輪(兩版分別連跑,整機高負載)新版 20 次中有 7 次終值偏離(5.81～7.39,應為約 6.6),另 1 次終值正常而峰值偏高(8.06),舊版 0 次.其後兩版逐次交錯各 20 次,40 次終值全為 6.583.再以連發事件(不等待)交錯各 10 次,**兩版各偏離 1 次且同為 5.94,偏離者恰為引擎判為觸控板之那一次**;只把該頁 CPU 節流 6 倍(事件間隔 36 毫秒以上)者 20 次皆不偏離.
+- 判定:引擎以事件間隔區分滑鼠滾輪與觸控板(兩者每格縮放量差 4.5 倍),事件擠在一起送達即可能誤判,**此種偏離兩版皆有**.首輪未記錄判定類型,故首輪之偏離屬同一成因為推定.
+
+**日後升版須重評**:①R17 之 `isCrossOrigin`／`workerFactory`／`createWorkerFromBlobUrl` 照舊(前節①);②`rebuildTerrain`:上游修正恢復時之地形貼圖後即可移除,判法為拿掉該步驟而 `e2e-contextlost` E2E-C6 仍綠;③遺失期間加入之圖層是否改由引擎保留(R29);④`map._delegatedListeners`、觸控 `touchmove`、`map.style._spriteRequest` 與 `setSprite` 之完成通知照前節;⑤`zoomSnapOffset` 若開放為選項,須一併重測滾輪與 `opt.zoom` 之寫回.

@@ -435,7 +435,7 @@ export function readGradient(contourSet) {
 }
 
 
-//DEM 圖磚邊長之下限: MapLibre 對小於 16 者於建立來源時拋錯(maplibre-gl 6.22.0 source/load_tilejson.ts 之 MIN_TILE_SIZE)
+//DEM 圖磚邊長之下限: MapLibre 對小於 16 者於建立來源時拋錯(maplibre-gl 6.23.1 source/load_tilejson.ts 之 MIN_TILE_SIZE)
 const DEM_TILE_SIZE_MIN = 16
 
 

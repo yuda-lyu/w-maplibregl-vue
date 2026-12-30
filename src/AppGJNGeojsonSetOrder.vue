@@ -117,7 +117,6 @@ export default {
                                 }
                             ]
                         },
-                        keyStyle: 'properties.style',
                         visible: true,
                         order: 1,
                     },
@@ -153,7 +152,6 @@ export default {
                                 }
                             ]
                         },
-                        keyStyle: 'properties.style',
                         visible: false,
                         order: 0,
                     },

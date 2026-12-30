@@ -657,7 +657,7 @@ describe('unit-baseMapStyles', function() {
         }
         return m
     }
-    //仿引擎之圖示載入(maplibre-gl 6.22.0 之 Style.setSprite、addSprite 與 _loadSprite; 真引擎由 e2e-fileprotocol E2E-F11、F13–F16 驗):
+    //仿引擎之圖示載入(maplibre-gl 6.23.1 之 Style.setSprite、addSprite 與 _loadSprite; 真引擎由 e2e-fileprotocol E2E-F11、F13–F16 驗):
     //各次獨立, 完成即換上並通知; 中止者不換而通知錯誤, 但解碼中(late)才中止者仍會換上並通知成功; 結束時一律清空欄位
     let genSpriteMap = (m = {}) => {
         Object.assign(m, { icons: null, loads: [], sprites: [], style: { _spriteRequest: null } })
@@ -1558,7 +1558,7 @@ describe('unit-baseMapStyles', function() {
         it('SC14 連續切換三份圖示來源不同之底圖再切回: 先前未完成之圖示載入皆已中止, 較晚到達者不蓋掉可見底圖之圖示; 載入途中銷毀者亦中止', async function() {
             let [a, b, c] = [genUrl(), genUrl(), genUrl()]
             let { vm } = await open({ baseMaps: [bmStyle('A', a), bmStyle('B', b, { visible: false }), bmStyle('C', c, { visible: false })] })
-            //仿引擎之圖示載入(maplibre-gl 6.22.0 之 Style._loadSprite; 真引擎由 e2e-fileprotocol E2E-F11 驗): 各次獨立, 完成即換上; 中止者不換; 結束時一律清空欄位
+            //仿引擎之圖示載入(maplibre-gl 6.23.1 之 Style._loadSprite; 真引擎由 e2e-fileprotocol E2E-F11 驗): 各次獨立, 完成即換上; 中止者不換; 結束時一律清空欄位
             let loads = []
             let icons = null
             map.style = { _spriteRequest: null }

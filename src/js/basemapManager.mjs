@@ -428,6 +428,21 @@ export function updateTerrainExaggeration(map, terrainMap) {
 
 
 /**
+ * 以現行設定重建 3D 地形, 來源與圖層不變; 未啟用地形者不動作
+ *
+ * 供繪圖環境恢復後使用: 引擎(maplibre-gl 6.23.1 及以前)恢復時, 把遺失前之地形貼圖放入新繪圖環境之回收區再取用, 線、面與底圖因而畫在錯誤之圖磚或成為空白。
+ * 先移除地形即清空回收區, 其後重建者不受影響。
+ * @param {Object} map - MapLibre 地圖實例
+ */
+export function rebuildTerrain(map) {
+    let terrain = map.getTerrain()
+    if (!terrain) return
+    map.setTerrain(null)
+    map.setTerrain({ ...terrain })
+}
+
+
+/**
  * 套用 3D 地形（清除舊地形後重新設定）
  * @param {Object} map - MapLibre 地圖實例
  * @param {Object} terrainMap - 地形配置物件

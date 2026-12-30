@@ -118,6 +118,8 @@
 
             <AppPC3Position v-if="showSubCmp==='panelCompass3d.position'"></AppPC3Position>
 
+            <AppPLBType v-if="showSubCmp==='panelLabels.type'"></AppPLBType>
+
             <AppPLBShow v-if="showSubCmp==='panelLabels.show'"></AppPLBShow>
 
             <AppPLBPosition v-if="showSubCmp==='panelLabels.position'"></AppPLBPosition>
@@ -344,6 +346,7 @@ import AppPCRWithPanel from './AppPCRWithPanel.vue'
 import AppPCRIconSrcDarkLight from './AppPCRIconSrcDarkLight.vue'
 import AppPC3Show from './AppPC3Show.vue'
 import AppPC3Position from './AppPC3Position.vue'
+import AppPLBType from './AppPLBType.vue'
 import AppPLBShow from './AppPLBShow.vue'
 import AppPLBPosition from './AppPLBPosition.vue'
 import AppPLBTitle from './AppPLBTitle.vue'
@@ -474,6 +477,7 @@ export default {
         AppPCRIconSrcDarkLight,
         AppPC3Show,
         AppPC3Position,
+        AppPLBType,
         AppPLBShow,
         AppPLBPosition,
         AppPLBTitle,
@@ -617,6 +621,7 @@ export default {
                     'panelCompass3d.position',
                 ],
                 panelLabels: [
+                    'panelLabels.type',
                     'panelLabels.show',
                     'panelLabels.position',
                     'panelLabels.title',

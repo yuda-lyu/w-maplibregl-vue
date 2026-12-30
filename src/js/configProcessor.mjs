@@ -25,6 +25,17 @@ const LABEL_ITEMS = ['lng', 'lat', 'zoom']
 //底部資訊列之預設文字
 const ATTRIBUTION_TEXT = { title: '圖資來源', close: '關閉', baseMap: '底圖', overlay: '套圖', terrain: '地形', other: '其他' }
 
+//深色資訊區塊(底部資訊列、橫排之地圖資訊區)之預設顏色
+const DARK_COLORS = {
+    backgroundColor: 'rgba(17,22,30,0.82)',
+    lineColor: 'rgba(255,255,255,0.12)',
+    textColor: 'rgba(255,255,255,0.88)',
+    textColorSecondary: 'rgba(255,255,255,0.55)',
+}
+
+//3D指北針之預設提示文字
+const COMPASS3D_TEXT = { faceNorth: 'Click to face north', reset2d: 'Click to reset 2D north-up view' }
+
 
 //使用端一個面板設定之讀取器: 一次計算只建一個, 供該面板之各鍵共用
 function readPanel(opt, name) {
@@ -160,16 +171,17 @@ export function computePanelCompassRose(opt, uiResData) {
 /** 計算 3D 指北針面板配置 */
 export function computePanelCompass3d(opt) {
     let def = { show: true, position: 'topright', size: 44 }
-    return copyOpt(mergePanel(def, readPanel(opt, 'panelCompass3d'), ['size']))
+    let rd = readPanel(opt, 'panelCompass3d')
+    return copyOpt({ ...mergePanel(def, rd, ['size']), text: readTexts(optReader(rd.read('text')), COMPASS3D_TEXT) })
 }
 
 
-/** 計算地圖資訊面板配置; useItems 只收 LABEL_ITEMS 所列者, 其餘略過並於 opt 或面板設定之 debug 為 true 時提示, 順序與重複照原樣 */
+/** 計算地圖資訊面板配置; useItems 只收 LABEL_ITEMS 所列者, 其餘略過並於 opt 或面板設定之 debug 為 true 時提示, 順序與重複照原樣; 各顏色只供 type 為 'bar' 時使用 */
 export function computePanelLabels(opt) {
     let def = { show: true, title: '', useItems: LABEL_ITEMS, lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', position: 'topright' }
     let rdOpt = optReader(opt)
     let rd = optReader(rdOpt.read('panelLabels'))
-    let p = copyOpt(mergePanel(def, rd, PANEL_SIZE_KEYS)); p.style = buildPanelStyle(p)
+    let p = copyOpt({ ...mergePanel(def, rd, PANEL_SIZE_KEYS), type: rd.enum('type', 'table', ['table', 'bar']), ...readTexts(rd, DARK_COLORS) }); p.style = buildPanelStyle(p)
     let items = p.useItems.filter((v) => LABEL_ITEMS.includes(v))
     if (items.length < p.useItems.length) (rdOpt.debug ? rdOpt : rd).warn('useItems', `an array of ${LABEL_ITEMS.map((v) => `'${v}'`).join(', ')}`)
     p.useItems = items
@@ -225,13 +237,7 @@ export function computePanelAttribution(opt) {
         height: rd.num('height', 28, { min: 16 }, 'a number greater than or equal to 16'),
         maxWidth: rd.num('maxWidth', 300, SPEC_POSITIVE, 'a number greater than 0'),
         maxHeight: rd.num('maxHeight', 240, SPEC_POSITIVE, 'a number greater than 0'),
-        ...readTexts(rd, {
-            backgroundColor: 'rgba(17,22,30,0.82)',
-            lineColor: 'rgba(255,255,255,0.12)',
-            textColor: 'rgba(255,255,255,0.88)',
-            textColorSecondary: 'rgba(255,255,255,0.55)',
-            iconColorActive: '#ff5c93',
-        }),
+        ...readTexts(rd, { ...DARK_COLORS, iconColorActive: '#ff5c93' }),
         text: readTexts(optReader(rd.read('text')), ATTRIBUTION_TEXT),
     }
 }

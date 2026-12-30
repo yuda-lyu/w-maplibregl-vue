@@ -11,6 +11,7 @@
 // 按鈕全清單比對: 以真滑鼠點底圖面板之 radio 與圖層面板之核取方塊; 執行期變更由父層改響應式 opt(同使用端用法)。
 // 標準圖政策: 無標準圖(語意斷言與當次像素取樣)。無 i18n, 單一變體。每個 it() 各自 new browser。
 import assert from 'assert/strict'
+import { PNG } from 'pngjs'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
 import { closeE2eBrowser, assertE2eBrowsersClosed } from './tools/e2eNetGuard.mjs'
 import { startServer, waitUntilExist } from './tools/e2e-setup.mjs'
@@ -253,5 +254,52 @@ describe('e2e-contextlost', function() {
         await page.waitForTimeout(500) //否定斷言之觀察窗: 銷毀後之排程不拋錯
         assert.equal(await ev(() => window.__d.vm.map), null)
         assertQuiet() //J-err
+    })
+
+    //圖台之畫面: 連拍至相鄰兩張相同
+    let shot = async () => {
+        await page.mouse.move(0, 700)
+        let prev = null
+        for (let i = 0; i < 20; i++) {
+            let buf = await page.locator('#e2eHost').screenshot()
+            if (prev && prev.equals(buf)) return PNG.sync.read(buf)
+            prev = buf
+            await page.waitForTimeout(200)
+        }
+        throw new Error('圖台之畫面 20 次連拍未穩定')
+    }
+    let countDiff = (a, b) => {
+        assert.deepEqual([a.width, a.height], [b.width, b.height])
+        let n = 0
+        for (let p = 0; p < a.data.length; p += 4) if ([0, 1, 2].some((c) => Math.abs(a.data[p + c] - b.data[p + c]) > 8)) n++
+        return n
+    }
+
+    it('E2E-C6 地形開啟中遺失: 恢復後之畫面同遺失前; 期間換底圖、加入圖徵者同重新掛載, 線與面不錯位、不消失', async function() {
+        let opt = genOpt({ panelBaseMaps: { show: true, baseMaps: bms(0), terrainMap: { terrainSource: { url: DEM } } } })
+        await mount(opt)
+        assert.equal((await read()).isTerrain, true, '前提: 地形已開啟')
+        let before = await shot()
+        await lose()
+        await restore()
+        await waitIdle()
+        let after = await shot()
+        assert.ok(countDiff(before, after) < 100, `遺失前後之畫面相差 ${countDiff(before, after)} 像素`) //J-keep(修前 30 萬像素以上)
+        await lose()
+        await ev(([baseMaps, latLngs]) => {
+            let { opt: o } = window.__d.parent
+            o.panelBaseMaps.baseMaps = baseMaps
+            o.polygonSets.push({ title: '面二', visible: true, latLngs: [latLngs] })
+        }, [bms(1), [[23.6, 121.2], [23.6, 121.7], [24, 121.7], [23.6, 121.2]]])
+        await waitItems('-點一,點二,線一,面一,面二')
+        await restore()
+        await waitIdle()
+        let got = await shot()
+        assert.ok(countDiff(after, got) > 100000, '前提: 期間之更改使畫面不同')
+        assertQuiet()
+        let now = await ev(() => JSON.parse(JSON.stringify(window.__d.parent.opt)))
+        await mount(now)
+        let want = await shot()
+        assert.ok(countDiff(got, want) < 100, `恢復後與重新掛載之畫面相差 ${countDiff(got, want)} 像素`) //J-now
     })
 })

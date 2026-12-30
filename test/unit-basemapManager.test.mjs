@@ -14,7 +14,7 @@
 //   J-diff isBaseMapsPaintOnlyDiff/isBaseMapsStructuralDiff 之函式說明(僅 paint → P1; 僅順序/可見性/paint → 增量; 其餘 → 完整重建)
 import assert from 'assert'
 import { createBaseMapStyleLoader, getBaseMapStyle } from '../src/js/baseMapStyles.mjs'
-import { addBaseMapStyles, applyBaseMaps, applyTerrain, createBaseMapFinder, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, previewOverlayOpacity, setOverlayOpacity, switchBaseMap, toggleOverlayVisible, updateBaseMapPaint, updateBaseMapsIncremental } from '../src/js/basemapManager.mjs'
+import { addBaseMapStyles, applyBaseMaps, applyTerrain, createBaseMapFinder, isBaseMapsStructuralDiff, isBaseMapsPaintOnlyDiff, getBaseMapOpacity, previewOverlayOpacity, rebuildTerrain, setOverlayOpacity, switchBaseMap, toggleOverlayVisible, updateBaseMapPaint, updateBaseMapsIncremental } from '../src/js/basemapManager.mjs'
 import defBaseMaps from '../src/js/defBaseMaps.mjs'
 
 
@@ -187,6 +187,26 @@ describe('unit-basemapManager', function() {
         applyTerrain(map3, { terrainSource: { url: '//s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png', layerType: 'raster-dem', encoding: 'terrarium', tileSize: 256, maxzoom: 13 } }, [])
         //J-tm: 預設設定(defTerrainMap)之 source 與未支援前逐鍵相同(opt-in)
         assert.deepStrictEqual(map3.sources['terrain-src'], { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], tileSize: 256, encoding: 'terrarium', maxzoom: 13 })
+    })
+
+    it('U92 重建地形: 先移除再以同一來源與高程倍率設定, 來源與圖層不變; 未啟用地形者不動作', function() {
+        let map = genMap()
+        let calls = []
+        let terrain = null
+        map.setTerrain = (v) => {
+            calls.push(v); terrain = v
+        }
+        map.getTerrain = () => terrain
+        rebuildTerrain(map)
+        assert.deepStrictEqual(calls, []) //rebuildTerrain 之函式說明: 未啟用地形者不動作
+        applyTerrain(map, { terrainSource: { url: 'https://t/{z}/{x}/{y}.png' }, exaggeration: 2 }, [])
+        let set = calls.pop()
+        let before = JSON.stringify([map.sources, map.layers])
+        calls.length = 0
+        rebuildTerrain(map)
+        assert.deepStrictEqual(calls, [null, set]) //以現行設定重建, 先移除
+        assert.strictEqual(set.exaggeration, 2)
+        assert.strictEqual(JSON.stringify([map.sources, map.layers]), before) //來源與圖層不變
     })
 
     it('U13 陰影: 與地形同 url 時共用地形來源; 地形來源無效時不建陰影', function() {

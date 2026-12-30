@@ -67,7 +67,7 @@ export function needBaseMapStyle(bm) {
 }
 
 
-//引擎現行之圖示載入之中止控制器(內部欄位, 依 maplibre-gl 6.22.0 之 src/style/style.ts _loadSprite); 沒有進行中者或讀不到為 null
+//引擎現行之圖示載入之中止控制器(內部欄位, 依 maplibre-gl 6.23.1 之 src/style/style.ts _loadSprite); 沒有進行中者或讀不到為 null
 function getSpriteCtrl(map) {
     try {
         return map.style._spriteRequest

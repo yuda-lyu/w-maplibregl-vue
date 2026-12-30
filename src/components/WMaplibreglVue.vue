@@ -12,8 +12,11 @@
             style="width:100%; height:100%;"
         ></div>
 
-        <!-- 輔助區 -->
-        <div v-if="!loading">
+        <!-- 輔助區; 有橫排之地圖資訊者, 該列(上或下)左右兩角同處一彈性容器(見樣式 .clsFit) -->
+        <div
+            :class="labelsBarCorner === '' ? null : ['clsFit', 'clsFit-'+labelsBarCorner.replace(/left|right/, '')]"
+            v-if="!loading"
+        >
 
             <!-- 底部資訊列(取代右下角之來源標示行與比例尺面板, R24) -->
             <CmpAttributionBar
@@ -31,7 +34,7 @@
             <!-- 四角面板容器，面板依順序由上往下堆疊，不重疊 -->
             <div
                 class="clsCorner"
-                :class="'clsCorner-'+corner"
+                :class="['clsCorner-'+corner, { 'clsCorner-bar': corner===labelsBarCorner }]"
                 :style="getCornerStyle(corner)"
                 :key="corner"
                 v-for="corner in corners"
@@ -51,7 +54,7 @@
                 <!-- 3D 指北針（含視角傾斜效果，點擊恢復 2D 正北） -->
                 <div
                     :style="{ order: getPanelOrder('panelCompass3d', corner), cursor:'pointer', display:'inline-block', lineHeight:'0' }"
-                    :title="currentPitch > 0 ? 'Click to reset 2D north-up view' : 'Click to face north'"
+                    :title="currentPitch > 0 ? panelCompass3d.text.reset2d : panelCompass3d.text.faceNorth"
                     @click="resetTo2d"
                     v-if="panelCompass3d.show && panelCompass3d.position===corner"
                 >
@@ -156,7 +159,7 @@
                 <div
                     class="clsPanel"
                     :style="{ order: getPanelOrder('panelLabels', corner), background: panelBackgroundColor }"
-                    v-if="panelLabels.show && panelLabels.position===corner"
+                    v-if="panelLabels.show && panelLabels.type!=='bar' && panelLabels.position===corner"
                 >
 
                     <div :style="{ overflow:'auto', ...panelLabels.style }">
@@ -167,11 +170,26 @@
                         <table><tbody>
                             <tr v-for="(u, ku) in panelLabels.useItems" :key="ku">
                                 <td style="text-align:right;">{{ panelLabels[u] }}</td><td> : </td>
-                                <td>{{ u==='lng'||u==='lat' ? showLoc[u] : u==='zoom' ? Math.max(0, Math.round(currentZoom*1e5)/1e5) : '' }}</td>
+                                <td>{{ getLabelValue(u) }}</td>
                             </tr>
                         </tbody></table>
                     </div>
 
+                </div>
+
+                <!-- 地圖資訊（經緯度/縮放）橫排 -->
+                <div
+                    class="clsLabelsBar"
+                    :style="{ order: getPanelOrder('panelLabels', corner), background: panelLabels.backgroundColor, color: panelLabels.textColor, '--wml-line': panelLabels.lineColor, '--wml-text2': panelLabels.textColorSecondary }"
+                    v-if="corner===labelsBarCorner"
+                >
+                    <div class="clsLabelsBarItems" :style="panelLabels.style">
+                        <span class="clsLabelsBarItem" v-if="panelLabels.title !== ''">{{ panelLabels.title }}</span>
+                        <span class="clsLabelsBarItem" v-for="(u, ku) in panelLabels.useItems" :key="ku">
+                            <span class="clsLabelsBarName" v-if="panelLabels[u] !== ''">{{ panelLabels[u] }}</span>
+                            <span class="clsLabelsBarValue" :class="'clsLabelsBarValue-'+u">{{ getLabelValue(u) }}</span>
+                        </span>
+                    </div>
                 </div>
 
                 <!-- 縮放按鈕 -->
@@ -437,9 +455,9 @@ import { createMoveState, MOVE_STATE_MOVING } from '../js/moveState.mjs'
 import { createReadyState } from '../js/readyState.mjs'
 import { createPoseEcho, isPoseNear } from '../js/poseEcho.mjs'
 import { createBaseMapStyleLoader, stopBaseMapSprite, resumeBaseMapSprite } from '../js/baseMapStyles.mjs'
-import { applyBaseMaps, addBaseMapStyles, applyTerrain, updateTerrainExaggeration, switchBaseMap as _switchBaseMap, toggleOverlayVisible as _toggleOverlayVisible, setOverlayOpacity as _setOverlayOpacity, previewOverlayOpacity as _previewOverlayOpacity, getBaseMapOpacity, updateBaseMapPaint, isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff, updateBaseMapsIncremental } from '../js/basemapManager.mjs'
+import { applyBaseMaps, addBaseMapStyles, applyTerrain, rebuildTerrain, updateTerrainExaggeration, switchBaseMap as _switchBaseMap, toggleOverlayVisible as _toggleOverlayVisible, setOverlayOpacity as _setOverlayOpacity, previewOverlayOpacity as _previewOverlayOpacity, getBaseMapOpacity, updateBaseMapPaint, isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff, updateBaseMapsIncremental } from '../js/basemapManager.mjs'
 import { computeBasicOpt, isOptBaseMapsChanged, computePanelBaseMaps, computePanelCompassRose, computePanelCompass3d, computePanelLabels, computePanelItems, computePanelZoom, computePanelScale, computePanelAttribution, computePanelLegends, computeClusterOpts } from '../js/configProcessor.mjs'
-import { computeScaleBar } from '../js/scaleBar.mjs'
+import { computeScaleBar, measureRow } from '../js/scaleBar.mjs'
 import { clearTrackedByPrefix, buildItemsList, countVisible } from '../js/layerVisibility.mjs'
 import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage, hasPopupSlot } from '../js/popupManager.mjs'
 import { renderPointSets as renderPointSetsImpl, renderPolylineSets as renderPolylineSetsImpl, renderPolygonSets as renderPolygonSetsImpl, renderGeojsonSets as renderGeojsonSetsImpl, renderImageSets as renderImageSetsImpl, renderContourSets as renderContourSetsImpl, hasPendingPointSets } from '../js/layerRenderers.mjs'
@@ -655,6 +673,11 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.panelBaseMaps.terrainMap.hillshadeExaggeration=0.5] 輸入陰影強度數字，預設0.5，須為0~1之有效數字(數字或數字字串)，超出範圍與無效視為未給
  * @vue-prop {Boolean} [opt.panelLabels.show=true] 輸入是否顯示地圖資訊區布林值，非布林視為未給，預設true
  * @vue-prop {String} [opt.panelLabels.position='topright'] 輸入地圖資訊區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topright'
+ * @vue-prop {String} [opt.panelLabels.type='table'] 輸入地圖資訊區呈現方式字串，可選'table'(直排，各項目一列)、'bar'(橫排於一列，各項目以直線分隔，列內放不下時折行)，其餘值視為未給，預設'table'
+ * @vue-prop {String} [opt.panelLabels.backgroundColor='rgba(17,22,30,0.82)'] 輸入type為'bar'時之背景顏色字串，預設'rgba(17,22,30,0.82)'，本區各顏色非字串或為空白字串者用預設；type為'table'時背景由opt.panelBackgroundColor設定
+ * @vue-prop {String} [opt.panelLabels.lineColor='rgba(255,255,255,0.12)'] 輸入type為'bar'時之外框與分隔線顏色字串，預設'rgba(255,255,255,0.12)'
+ * @vue-prop {String} [opt.panelLabels.textColor='rgba(255,255,255,0.88)'] 輸入type為'bar'時之標題與數值顏色字串，預設'rgba(255,255,255,0.88)'
+ * @vue-prop {String} [opt.panelLabels.textColorSecondary='rgba(255,255,255,0.55)'] 輸入type為'bar'時之項目標注顏色字串，預設'rgba(255,255,255,0.55)'
  * @vue-prop {String} [opt.panelLabels.title=''] 輸入地圖資訊區內標題字串，非字串視為未給，預設''
  * @vue-prop {String} [opt.panelLabels.lng='Longitude'] 輸入地圖資訊區內標注經度字串，非字串視為未給，預設'Longitude'
  * @vue-prop {String} [opt.panelLabels.lat='Latitude'] 輸入地圖資訊區內標注緯度字串，非字串視為未給，預設'Latitude'
@@ -674,6 +697,8 @@ function removeMap(vo) {
  * @vue-prop {Boolean} [opt.panelCompass3d.show=true] 輸入是否顯示3D指北針區布林值(可點擊重設正北/俯仰)，非布林視為未給，預設true
  * @vue-prop {String} [opt.panelCompass3d.position='topright'] 輸入3D指北針區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topright'
  * @vue-prop {Number} [opt.panelCompass3d.size=44] 輸入3D指北針尺寸數字，單位px，預設44，須大於等於0之有效數字(數字或數字字串)，無效視為未給
+ * @vue-prop {String} [opt.panelCompass3d.text.faceNorth='Click to face north'] 輸入滑鼠停留於3D指北針且視角未傾斜時之提示文字字串，非字串或為空白字串者用預設，預設'Click to face north'
+ * @vue-prop {String} [opt.panelCompass3d.text.reset2d='Click to reset 2D north-up view'] 輸入滑鼠停留於3D指北針且視角有傾斜時之提示文字字串，非字串或為空白字串者用預設，預設'Click to reset 2D north-up view'
  * @vue-prop {Boolean} [opt.panelZoom.show=true] 輸入是否顯示縮放按鈕區布林值，非布林視為未給，預設true
  * @vue-prop {String} [opt.panelZoom.position='bottomleft'] 輸入縮放按鈕區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'bottomleft'
  * @vue-prop {String} [opt.panelZoom.backgroundColor='rgba(255,255,255,0.95)'] 輸入縮放按鈕背景顏色字串，預設'rgba(255,255,255,0.95)'，本區各顏色非字串或為空白字串者用預設
@@ -837,6 +862,7 @@ export default {
             dataTick: 0, //資料鍵之監看觸發次數
             optTick: 0, //遞增即令 opt 設定之監看再執行一次
             currentZoom: 7,
+            projectionTick: 0, //切換投影之次數, 供比例尺重算(中心與層級可能不變)
             currentCenter: [23.5, 121.1],
             currentPitch: 0,
             currentBearing: 0,
@@ -857,9 +883,9 @@ export default {
             panelBaseMaps: { show: true, position: 'topleft', baseMaps: [], style: {}, stopWheel: false },
             panelCompassRose: { show: false, position: 'topright', size: 120, withPanel: false, iconSrc: null, iconSrcLight: uiRes.iconCompassRoseLight, iconSrcDark: uiRes.iconCompassRoseDark },
             panelCompassRoseTemp: {},
-            panelCompass3d: { show: true, position: 'topright', size: 44 },
+            panelCompass3d: { show: true, position: 'topright', size: 44, text: {} },
             panelCompass3dTemp: {},
-            panelLabels: { show: true, position: 'topright', useItems: ['lng', 'lat', 'zoom'], lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', title: '', style: {} },
+            panelLabels: { show: true, type: 'table', position: 'topright', useItems: ['lng', 'lat', 'zoom'], lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', title: '', style: {} },
             panelLabelsTemp: {},
             panelItems: { show: true, position: 'topleft', stopWheel: false, style: {} },
             panelItemsTemp: {},
@@ -1014,9 +1040,24 @@ export default {
             return shade
         },
 
-        /** 比例尺之距離文字與色條寬(R15; 緯度 0 為有效值, 非有限數字才回退預設緯度, 見 scaleBar.mjs) */
+        /**
+         * 比例尺之距離文字與色條寬(R15; 緯度 0 為有效值, 非有限數字才回退預設緯度, 見 scaleBar.mjs)
+         * 於中心或層級更新(移動、縮放結束)與切換投影時重算; 地圖仍在前往所設位姿之途中者, 尚量不到該處, 以公式計算, 到達後再量
+         */
         scaleBar() {
-            return computeScaleBar(this.currentCenter[0], this.currentZoom)
+            let { map, currentCenter, currentZoom, projectionTick } = this
+            let isThere = () => {
+                let c = map.getCenter()
+                return !map.isMoving() || isPoseNear([map.getZoom(), c.lat, c.lng], [currentZoom, ...currentCenter])
+            }
+            let measure = (w) => projectionTick >= 0 && map && isThere() ? measureRow(map, w) : null
+            return computeScaleBar(currentCenter[0], currentZoom, measure)
+        },
+
+        /** 橫排之地圖資訊所在之角, 沒有者為空字串 */
+        labelsBarCorner() {
+            let p = this.panelLabels
+            return p.show && p.type === 'bar' && this.corners.includes(p.position) ? p.position : ''
         },
 
         /** 來源標示是否改用底部資訊列(R24) */
@@ -1146,6 +1187,7 @@ export default {
             //切換投影(含使用端經 getMapObject().setProjection、load 後自動投影、changeOpt 之 opt.projection): maplibre 帶約束遷移 transform 且不發 zoomend/moveend,
             //層級與中心可能被約束改動 → 事件於遷移後同步發出, 在此重讀(R12-6)
             on('projectiontransition', () => {
+                vo.projectionTick++
                 vo.syncZoomFromMap()
                 vo.syncCenterFromMap()
             })
@@ -1204,6 +1246,12 @@ export default {
 
         onAttribNoteSize() {
             if (this.updateNoteHeight && !this.destroyed) this.updateNoteHeight()
+        },
+
+        /** 地圖資訊區一個項目之值: 經緯度為滑鼠所在位置(尚未移入者為地圖中心), 縮放為目前層級 */
+        getLabelValue(item) {
+            if (item === 'zoom') return Math.max(0, Math.round(this.currentZoom * 1e5) / 1e5)
+            return this.showLoc[item]
         },
 
         /** 四角面板容器之樣式: 底部兩角以下緣外距讓出來源標示行之高度(該行不出現時為 0, 位置同樣式之 bottom:10px) */
@@ -1679,7 +1727,9 @@ export default {
             if (!lost.isLoaded) return //地圖載入前即遺失: 其 load 事件於恢復後才發出, 屆時全部套用
             vo.mapLoaded = true
             let { projection, terrain, ...sets } = lost.todo
-            let steps = {}
+            let steps = {
+                rebuildTerrain: () => rebuildTerrain(vo.map),
+            }
             if (projection) steps.applyProjection = () => vo.applyProjection()
             steps.redrawBaseMaps = () => {
                 resumeBaseMapSprite(vo.map)
@@ -2505,6 +2555,26 @@ export default {
 .clsCorner-bottomright { bottom:10px; right:10px; align-items:flex-end; }
 
 .clsPanel { display:flex; flex-direction:column; padding:3px 8px; box-shadow:0 0 15px rgba(0,0,0,0.2); border-radius:5px; font-size:0.8rem; font-family:'Microsoft JhengHei','Avenir','Helvetica'; }
+
+/* 橫排之地圖資訊區所在之列(上或下): 左右兩角同處一彈性容器, 另一角先占其寬, 橫排區塊於剩餘之寬度內折行, 剩餘寬度放不下一個項目者改為自成一列, 不蓋住另一角之面板; 另一列之兩角不變.
+   容器與圖台同大且不攔滑鼠; 底部資訊列不參與排列 */
+.clsFit { position:absolute; top:0; right:0; bottom:0; left:0; box-sizing:border-box; padding:10px; display:flex; flex-wrap:wrap; gap:8px; pointer-events:none; }
+.clsFit > :not(.clsCorner) { display:contents; pointer-events:auto; }
+.clsFit-top { align-items:flex-start; align-content:flex-start; }
+.clsFit-bottom { align-items:flex-end; align-content:flex-end; }
+.clsFit-top > .clsCorner-topleft, .clsFit-top > .clsCorner-topright, .clsFit-bottom > .clsCorner-bottomleft, .clsFit-bottom > .clsCorner-bottomright { position:relative; top:auto; right:auto; bottom:auto; left:auto; flex:none; }
+.clsFit-top > .clsCorner-topright, .clsFit-bottom > .clsCorner-bottomright { margin-left:auto; }
+.clsFit > .clsCorner-bar { flex:1 1 calc(5.7rem + 28px); min-width:0; }
+
+/* 橫排之地圖資訊區: 各項目左側之分隔線以內層左移 1px 藏去每列之首條, 折行後亦然; 數值以最長之字數留寬(數字等寬), 位數或正負號改變時不折行、不位移; 一項仍放不下時標注與數值分為兩列 */
+.clsLabelsBar { display:flex; box-sizing:border-box; max-width:100%; padding:8px 0; overflow:hidden; border:1px solid var(--wml-line); border-radius:10px; font-size:0.8rem; line-height:16px; font-family:'Microsoft JhengHei','Avenir','Helvetica'; font-variant-numeric:tabular-nums; }
+.clsLabelsBarItems { flex:0 1 auto; min-width:0; display:flex; flex-wrap:wrap; row-gap:6px; margin-left:-1px; overflow:auto; }
+.clsLabelsBarItem { flex:0 1 auto; padding:0 13px; border-left:1px solid var(--wml-line); }
+.clsLabelsBarName { margin-right:4px; color:var(--wml-text2); font-size:0.7rem; }
+.clsLabelsBarValue { display:inline-block; white-space:nowrap; }
+.clsLabelsBarValue-lng { min-width:12ch; }
+.clsLabelsBarValue-lat { min-width:11ch; }
+.clsLabelsBarValue-zoom { min-width:8ch; }
 
 /* 自訂縮放按鈕 */
 .clsZoomBtn { width:30px; height:30px; border:none; background:var(--wmz-bg); color:var(--wmz-icon); cursor:pointer; font-size:1.2rem; font-weight:bold; display:flex; align-items:center; justify-content:center; }

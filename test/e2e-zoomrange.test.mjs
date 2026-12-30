@@ -46,7 +46,8 @@
 //   - E2E-Z13 容器 resize 後 opt.zoom 與地圖一致
 //   - E2E-Z14 初始超界 opt.zoom=25 於建圖後寫回 22; opt 未宣告 zoom 鍵者不新增鍵; Z14c 未宣告 zoom 鍵而預設 6 落在範圍外(maxZoom=4)時回寫且其後無關之 opt 變更不 setZoom/jumpTo
 //   - E2E-Z15 叢集點擊展開層級 > 18 不彈回
-//   - E2E-Z16 比例尺文字為色條實際地面距離(兩組 zoom/緯度); Z16b 取整邊界(修前文字與色條差 +28%、-30%、-4%)仍相符; Z16c 緯度 × 層級網格(含小於 1 m 之文字)文字、色條寬、整齊距離皆成立
+//   - E2E-Z16 比例尺文字為色條實際地面距離(兩組 zoom/緯度); Z16b 取整邊界(修前文字與色條差 +28%、-30%、-4%)仍相符; Z16c 緯度 × 層級網格(含小於 1 m 之文字)文字、色條寬、整齊距離皆成立;
+//     Z16d 層級 0～8 × 緯度 0、30、60、80 × 兩種投影, 文字與獨立算出之大圓距離相符(1%), 只切換投影時亦更新
 //   - E2E-Z17 center=[91,121] 非法值+zoom 同 tick: 不崩潰, center 用預設, zoom 生效; Z17b 建圖時同
 //   - E2E-Z18~Z21 開啟地形(離線平坦 DEM)之代表案例: 連按放大鈕不彈回、同 tick center+zoom、範圍拉入+center、平移動畫中改 zoom
 //   - E2E-Z22 預設投影(globe)加非平坦地形(DEM 覆寫為均一 4000 m)並傾斜 45 度: opt 之中心與層級不變, 中心點在畫面中央;
@@ -656,6 +657,74 @@ describe('e2e-zoomrange', function() {
                 if (exp) assert.strictEqual(r.text, exp, `${tag} 之文字`)
             }
         }
+    })
+
+    //獨立算出之大圓距離(公尺): 畫面中心列上以中心為中點、寬 w px 之兩端. 地球半徑同引擎之 distanceTo
+    //  墨卡托: 兩端之經度差為 w / 世界寬 × 360 度, 緯度同中心, 以半正矢公式計
+    //  地球: 球半徑(px)為世界寬 / 2π / cos(中心緯度), 相機距畫面中心 D = 圖台高 / 2 / tan(視角 / 2), 由視線與球面之交點求圓心角
+    const EARTH_R = 6371008.8
+    const FOV = 0.6435011087932844 //引擎之預設垂直視角
+    let rowDistance = (type, w, { zoom, lat, height }) => {
+        let world = 512 * 2 ** zoom
+        let c = Math.cos(lat * Math.PI / 180)
+        if (type === 'mercator') return 2 * EARTH_R * Math.asin(c * Math.sin(w / world * Math.PI))
+        let r = world / 2 / Math.PI / c
+        let d = height / 2 / Math.tan(FOV / 2)
+        let t = w / 2 / d //視線之斜率
+        let k = ((d + r) - Math.sqrt(r * r * (1 + t * t) - t * t * (d + r) ** 2)) / (1 + t * t) //相機至交點沿視軸之距離
+        return 2 * EARTH_R * Math.atan2(t * k, d + r - k)
+    }
+    let readScale = async () => {
+        let { meters, text } = await scaleMeters()
+        let r = await page.evaluate(() => {
+            let m = window.__getMap()
+            return { width: document.querySelector('.clsScale > div > div').getBoundingClientRect().width, type: m.getProjection().type, zoom: m.getZoom(), lat: m.getCenter().lat, height: m.getContainer().clientHeight }
+        })
+        return { meters, text, ...r, real: rowDistance(r.type, r.width, r), real80: rowDistance(r.type, 80, r) }
+    }
+    it('E2E-Z16d 層級 0～8 × 緯度 0、30、60、80 × 兩種投影: 文字與獨立算出之大圓距離相符(容差 1%); 中心與層級不變而切換投影時亦更新', async function() {
+        await gotoExample()
+        let goTo = async (zoom, lat) => {
+            await page.evaluate(([z, la]) => window.__getMap().jumpTo({ zoom: z, center: [121, la] }), [zoom, lat])
+            await settle(60)
+        }
+        let n = 0
+        let far = 0 //與公式(不分投影)相差逾 2% 之格數
+        for (let type of ['globe', 'mercator']) {
+            if (type === 'mercator') { //預設投影於層級 8 以下為地球; 改墨卡托須由 opt.projection(以 API 切換者, 層級一變即換回)
+                await click('#btnMercator')
+                await waitUntilExist(page, 'opt.projection 已更新', () => document.querySelector('#optProj').innerText === 'mercator')
+            }
+            for (let lat of [0, 30, 60, 80]) {
+                for (let zoom = 0; zoom <= 8; zoom++) {
+                    await goTo(zoom, lat)
+                    let r = await readScale()
+                    let tag = `${type} 緯度 ${lat}(實際 ${r.lat.toFixed(2)}) 層級 ${zoom}(實際 ${r.zoom.toFixed(2)})「${r.text}」${r.width.toFixed(2)} px`
+                    assert.strictEqual(r.type, type, tag)
+                    assert.ok(Math.abs(r.meters / r.real - 1) < 0.01, `${tag} 獨立算出 ${r.real.toFixed(0)} m`) //J-scale
+                    assert.ok(r.width > 40 && r.width <= 80 + 1e-6, tag) //J-scale
+                    assert.ok(r.meters <= r.real80 * 1.01 && [1, 2, 3, 5].includes(Number(r.meters.toExponential().split('e')[0])), tag) //J-scale: 80px 內之整齊距離
+                    if (Math.abs(r.real / (78271.51696 * Math.cos(r.lat * Math.PI / 180) / 2 ** r.zoom * r.width) - 1) > 0.02) far++
+                    n++
+                }
+            }
+        }
+        assert.strictEqual(n, 72)
+        assert.ok(far >= 2, `對照: 低層級之地球投影確與公式不同, 逾 2% 者 ${far} 格`)
+        //中心與層級皆不變, 只切換投影
+        await goTo(0, 0)
+        let widths = {}
+        for (let type of ['globe', 'mercator', 'globe']) {
+            await page.evaluate((v) => {
+                window.__getMap().setProjection({ type: v })
+            }, type)
+            await settle(60)
+            let r = await readScale()
+            assert.deepStrictEqual([r.type, r.zoom, Math.abs(r.lat) < 1e-9], [type, 0, true])
+            assert.ok(Math.abs(r.meters / r.real - 1) < 0.01, `${type} 「${r.text}」${r.width} px, 獨立算出 ${r.real.toFixed(0)} m`) //J-scale
+            widths[type] = r.width
+        }
+        assert.ok(widths.mercator - widths.globe > 1, JSON.stringify(widths))
     })
 
     it('E2E-Z17 center=[91,121] 非法值+zoom=14 同一 tick: 不崩潰, center 用預設 [23.5,121.1], zoom 生效', async function() {

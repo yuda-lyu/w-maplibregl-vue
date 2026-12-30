@@ -1,5 +1,6 @@
 node_modules
 test/_tmp
+testPending
 .agents
 CLAUDE*.md
 AGENTS*.md

@@ -118,7 +118,6 @@ export default {
                             ]
                         },
                         fillColor: 'rgba(50,100,200,0.7)',
-                        keyStyle: '', //use settings
                         visible: true,
                     },
                     {
@@ -153,7 +152,6 @@ export default {
                                 }
                             ]
                         },
-                        keyStyle: '', //use settings
                         visible: false,
                     },
                 ],

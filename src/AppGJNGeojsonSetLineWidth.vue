@@ -118,7 +118,6 @@ export default {
                             ]
                         },
                         lineWidth: 1,
-                        keyStyle: '', //use settings
                         visible: true,
                     },
                     {
@@ -153,7 +152,6 @@ export default {
                                 }
                             ]
                         },
-                        keyStyle: '', //use settings
                         visible: false,
                     },
                 ],

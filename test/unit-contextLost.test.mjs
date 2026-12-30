@@ -78,6 +78,27 @@ describe('繪圖環境遺失與恢復(R29)', function() {
         vm.$destroy()
     })
 
+    it('地形開啟中遺失者, 恢復後先移除再以同一設定重建地形, 早於其餘補做; 期間又改地形設定者照樣套用', async function() {
+        const terrain = { source: 'terrain-source', exaggeration: 1.5 }
+        let rebuilt = ['setTerrain:null', `setTerrain:${JSON.stringify(terrain)}`]
+        let vm = await open()
+        vm.map.st.terrain = terrain
+        lose(vm)
+        vm.opt.polygonSets.splice(0, 1)
+        await T.settle()
+        assert.deepEqual(vm.map.ops, []) //R29: 期間不動地圖
+        await restore(vm)
+        assert.deepEqual(vm.map.ops, [...rebuilt, CHECK, 'draw:polygonSets']) //R29: 恢復後重建地形
+        assert.ok(vm.map.st.terrain !== terrain) //交給地圖者為副本
+        vm.map.ops = []
+        lose(vm)
+        vm.opt.panelBaseMaps.terrainMap = { terrainSource: { url: 'https://t.example/{z}/{x}/{y}.png' } }
+        await T.settle()
+        await restore(vm)
+        assert.deepEqual(vm.map.ops, [...rebuilt, CHECK, 'applyTerrain'])
+        vm.$destroy()
+    })
+
     //遺失期間之更改 → 恢復後對地圖補做者(依序)
     let changes = {
         '六型資料: 點': [(vm) => vm.opt.pointSets[0].points.push({ latLng: [23.2, 121] }), ['draw:pointSets']],
