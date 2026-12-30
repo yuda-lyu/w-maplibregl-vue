@@ -50,6 +50,7 @@ const DEF_ZOOM = {
     iconColor: '#000',
     iconColorHover: '#000',
     lineColor: '#ccc',
+    text: { zoomIn: '放大', zoomOut: '縮小' },
 }
 //文字鍵之無效值: null、種類不合、超出範圍(沒有內容)
 const BAD_TEXT = [undefined, null, 5, true, {}, ['#abc'], () => '#abc', '', '  ']

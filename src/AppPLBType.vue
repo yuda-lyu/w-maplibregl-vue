@@ -13,6 +13,7 @@
                 <button style="margin:0px 3px 3px 0px;" @click="opt.panelLabels.type='table'">table(default)</button>
                 <button style="margin:0px 3px 3px 0px;" @click="setDark">bar</button>
                 <button style="margin:0px 3px 3px 0px;" @click="setLight">bar(light)</button>
+                <button style="margin:0px 3px 3px 0px;" @click="setDigits">bar(zoomDigits:2)</button>
             </div>
 
             <div style="display:flex; padding-bottom:40px; overflow-x:auto;">
@@ -61,6 +62,12 @@ export default {
                         reset2d: 'North up, no tilt',
                     },
                 },
+                panelZoom: {
+                    text: {
+                        zoomIn: 'Zoom in',
+                        zoomOut: 'Zoom out',
+                    },
+                },
             },
             'action': [
             ],
@@ -87,6 +94,10 @@ export default {
         setLight: function() {
             let vo = this
             vo.opt.panelLabels = { type: 'bar', backgroundColor: 'rgba(255,255,255,0.92)', lineColor: 'rgba(0,0,0,0.12)', textColor: '#333', textColorSecondary: '#666' }
+        },
+        setDigits: function() {
+            let vo = this
+            vo.opt.panelLabels = { type: 'bar', zoomDigits: 2 }
         },
         showOptJson: function() {
             let vo = this

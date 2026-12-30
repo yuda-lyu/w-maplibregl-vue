@@ -5,12 +5,13 @@
 //   L-in    不超出圖台, 不與其他面板重疊, 各角之面板貼齊所在之側(左右各距 10px)(圖台寬 1100、340、230 × 瀏覽器縮放 100%、125% × 四角)
 //   L-val   經緯度為滑鼠所在位置, 縮放為目前層級; 滑鼠移入地圖後隨之更新
 //   L-still 滑鼠移動、縮放而位數或正負號改變時, 區塊之位置與尺寸不變; 元件重繪次數不多於 'table'
+//   L-digit 給 zoomDigits 者, 縮放之位數固定, 任何層級之區塊同寬, 且右側留白與左側相差不逾 15px; 未給者各層級亦同寬
 //   L-run   執行期變更 type、各色、指北針提示文字立即生效, opt 不被寫入
 //   L-rest  底部資訊列與其餘各角之面板不受影響: 位置與直排時相同, 按鈕照常可點
 //   L-size  width、maxWidth、height、maxHeight 皆套用於區塊, 內容超出者可捲動看全; title 有內容者為第一項
 //
 // 真實 user path: 開圖台 → 滑鼠移入地圖看座標 → 縮放 → 窄圖台(手機寬)看同一區塊; 於範例頁點按鈕切換呈現方式。
-// 按鈕全清單比對: 範例頁 AppPLBType 之 table(default)、bar、bar(light) 三鈕, 全數 covered。
+// 按鈕全清單比對: 範例頁 AppPLBType 之 table(default)、bar、bar(light)、bar(zoomDigits:2) 四鈕, 全數 covered。
 // 標準圖: 寬圖台一列、窄圖台折行各一張(test/pics/labelsbar); 其餘為語意斷言。無 i18n, 單一變體。每個 it() 各自 new browser。
 import assert from 'assert/strict'
 import launchE2eBrowser, { ensureE2eBrowser, PW_INSTALL_BUDGET_MS } from './tools/e2eLaunch.mjs'
@@ -226,6 +227,40 @@ describe('e2e-labelsbar', function() {
         assert.ok(runs.bar.nMove <= runs.table.nMove, JSON.stringify(runs)) //L-still
     })
 
+    it('E2E-L7 縮放層級之小數位數: 各層級之區塊同寬; 給二位者左右留白相近', async function() {
+        let run = async (labels) => {
+            await mount(genOpt({ ...N, type: 'bar', ...labels }), 1100)
+            let rs = []
+            for (let zoom of [0.5, 7, 7.5, 12.34567, 22]) {
+                await page.evaluate((z) => {
+                    window.__d.vm.getMapObject().jumpTo({ zoom: z })
+                }, zoom)
+                await waitUntilExist(page, `層級 ${zoom} 已更新`, (z) => Math.abs(window.__d.vm.currentZoom - z) < 1e-6 && !window.__d.vm.getMapObject().isMoving(), { arg: zoom })
+                await waitUntilExist(page, `層級 ${zoom} 已顯示`, (z) => Math.abs(Number(document.querySelector('#e2eHost .clsLabelsBarValue-zoom').textContent) - z) < 0.006, { arg: zoom })
+                rs.push(await page.evaluate(() => {
+                    let of = (el) => { //文字本身之範圍
+                        let r = document.createRange()
+                        r.selectNodeContents(el)
+                        return r.getBoundingClientRect()
+                    }
+                    let bar = document.querySelector('#e2eHost .clsLabelsBar').getBoundingClientRect()
+                    let value = document.querySelector('#e2eHost .clsLabelsBarValue-zoom')
+                    return { text: value.textContent, width: bar.width, left: of(document.querySelector('#e2eHost .clsLabelsBarName')).left - bar.left, right: bar.right - of(value).right }
+                }))
+            }
+            return rs
+        }
+        let a = await run({ zoomDigits: 2 })
+        let b = await run({})
+        console.log(`      左右留白: ${JSON.stringify([a, b].map((rs) => rs.map((v) => [v.text, Math.round(v.width), Math.round(v.left), Math.round(v.right)])))}`)
+        assert.deepEqual(a.map((v) => v.text), ['0.50', '7.00', '7.50', '12.35', '22.00']) //L-digit
+        assert.deepEqual(b.map((v) => v.text), ['0.5', '7', '7.5', '12.34567', '22']) //L-digit
+        for (let rs of [a, b]) assert.ok(rs.every((v) => Math.abs(v.width - rs[0].width) < 0.6), JSON.stringify(rs)) //L-digit
+        assert.ok(a.every((v) => v.right >= v.left - 1 && v.right - v.left < 15), JSON.stringify(a)) //L-digit
+        assert.ok(b[1].right - b[1].left > 30, '對照: 未給位數者整數層級之右側留白較大')
+        assert.ok(a[0].width < b[0].width)
+    })
+
     it('E2E-L4 範例頁: 點按鈕切換直排、橫排與淺色, 立即生效且不寫入 opt', async function() {
         await gotoApp(page)
         await page.locator('.clsMainMenu-basic', { hasText: 'panelLabels' }).first().click()
@@ -242,7 +277,7 @@ describe('e2e-labelsbar', function() {
                 color: get(bar, 'color'),
                 line: get(bar, 'borderTopColor'),
                 name: get(document.querySelector('.clsLabelsBarName'), 'color'),
-                tip: !!document.querySelector('[title="North up"]'),
+                tip: !!document.querySelector('[title="North up"]') && !!document.querySelector('[title="Zoom in"]') && !!document.querySelector('[title="Zoom out"]'),
                 opt: JSON.parse(JSON.stringify(el.__vue__.opt.panelLabels)),
             }
         })
@@ -250,6 +285,9 @@ describe('e2e-labelsbar', function() {
         assert.deepEqual(await read(), dark) //L-run
         await page.getByRole('button', { name: 'bar(light)', exact: true }).click()
         assert.deepEqual(await read(), { isTable: false, background: 'rgba(255, 255, 255, 0.92)', color: 'rgb(51, 51, 51)', line: 'rgba(0, 0, 0, 0.12)', name: 'rgb(102, 102, 102)', tip: true, opt: { type: 'bar', backgroundColor: 'rgba(255,255,255,0.92)', lineColor: 'rgba(0,0,0,0.12)', textColor: '#333', textColorSecondary: '#666' } }) //L-run
+        await page.getByRole('button', { name: 'bar(zoomDigits:2)', exact: true }).click()
+        assert.deepEqual(await read(), { ...dark, opt: { type: 'bar', zoomDigits: 2 } }) //L-run
+        assert.match(await page.locator('.clsLabelsBarValue-zoom').textContent(), /^\d+\.\d\d$/) //L-digit
         await page.getByRole('button', { name: 'table(default)', exact: true }).click()
         let t = await read()
         assert.deepEqual([t.isTable, t.background, t.opt.type], [true, null, 'table']) //L-run

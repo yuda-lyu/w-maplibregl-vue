@@ -180,7 +180,7 @@
                 <!-- 地圖資訊（經緯度/縮放）橫排 -->
                 <div
                     class="clsLabelsBar"
-                    :style="{ order: getPanelOrder('panelLabels', corner), background: panelLabels.backgroundColor, color: panelLabels.textColor, '--wml-line': panelLabels.lineColor, '--wml-text2': panelLabels.textColorSecondary }"
+                    :style="{ order: getPanelOrder('panelLabels', corner), background: panelLabels.backgroundColor, color: panelLabels.textColor, '--wml-line': panelLabels.lineColor, '--wml-text2': panelLabels.textColorSecondary, '--wml-zoomw': zoomLabelWidth }"
                     v-if="corner===labelsBarCorner"
                 >
                     <div class="clsLabelsBarItems" :style="panelLabels.style">
@@ -198,9 +198,9 @@
                     :style="{ order: getPanelOrder('panelZoom', corner), padding: '0', '--wmz-bg': panelZoom.backgroundColor, '--wmz-bg-hover': panelZoom.backgroundColorHover, '--wmz-icon': panelZoom.iconColor, '--wmz-icon-hover': panelZoom.iconColorHover }"
                     v-if="panelZoom.show && panelZoom.position===corner"
                 >
-                    <button class="clsZoomBtn" @click="zoomIn" title="放大">+</button>
+                    <button class="clsZoomBtn" @click="zoomIn" :title="panelZoom.text.zoomIn">+</button>
                     <div :style="{ borderTop: `1px solid ${panelZoom.lineColor}` }"></div>
-                    <button class="clsZoomBtn" @click="zoomOut" title="縮小">−</button>
+                    <button class="clsZoomBtn" @click="zoomOut" :title="panelZoom.text.zoomOut">−</button>
                 </div>
 
                 <!-- 比例尺 -->
@@ -682,6 +682,7 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.panelLabels.lng='Longitude'] 輸入地圖資訊區內標注經度字串，非字串視為未給，預設'Longitude'
  * @vue-prop {String} [opt.panelLabels.lat='Latitude'] 輸入地圖資訊區內標注緯度字串，非字串視為未給，預設'Latitude'
  * @vue-prop {String} [opt.panelLabels.zoom='Zoom'] 輸入地圖資訊區內標注顯示層級字串，非字串視為未給，預設'Zoom'
+ * @vue-prop {Number} [opt.panelLabels.zoomDigits=null] 輸入地圖資訊區內顯示層級之小數位數整數，可為0至5(數字或數字字串)，給予時固定顯示該位數(四捨五入，不略去尾端之0)，type為'bar'時該值之保留寬亦隨之縮小，使右側留白接近左側；未給或無效時至多5位並略去尾端之0，預設null
  * @vue-prop {Array} [opt.panelLabels.useItems=['lng','lat','zoom']] 輸入地圖資訊區內呈現項目陣列，各元素給字串，'lng'代表經度，'lat'代表緯度，'zoom'代表顯示層級，其他值略過(opt.debug為true時提示)，非陣列視為未給，預設['lng','lat','zoom']
  * @vue-prop {Number} [opt.panelLabels.width=null] 輸入地圖資訊區寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.panelLabels.maxWidth=null] 輸入地圖資訊區最大寬度數字，單位px，預設null，須大於等於0之有效數字(數字或數字字串)，無效視為未給
@@ -706,6 +707,8 @@ function removeMap(vo) {
  * @vue-prop {String} [opt.panelZoom.iconColor='#000'] 輸入縮放按鈕符號顏色字串，預設'#000'
  * @vue-prop {String} [opt.panelZoom.iconColorHover='#000'] 輸入滑鼠移入時縮放按鈕符號顏色字串，預設'#000'
  * @vue-prop {String} [opt.panelZoom.lineColor='#ccc'] 輸入兩縮放按鈕間之分隔線顏色字串，預設'#ccc'
+ * @vue-prop {String} [opt.panelZoom.text.zoomIn='放大'] 輸入滑鼠停留於放大按鈕時之提示文字字串，非字串或為空白字串者用預設，預設'放大'
+ * @vue-prop {String} [opt.panelZoom.text.zoomOut='縮小'] 輸入滑鼠停留於縮小按鈕時之提示文字字串，非字串或為空白字串者用預設，預設'縮小'
  * @vue-prop {Boolean} [opt.panelScale.show=true] 輸入是否顯示比例尺區布林值，非布林視為未給，預設true
  * @vue-prop {String} [opt.panelScale.position='bottomright'] 輸入比例尺區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，opt.panelAttribution.type為'bar'時比例尺固定於底部資訊列之左側，本欄位無作用，預設'bottomright'
  * @vue-prop {String} [opt.panelAttribution.type='strip'] 輸入來源標示的顯示方式字串，可選'strip'(右下角之來源標示行，全部常駐，比例尺為獨立面板)、'bar'(圖台底部之資訊列，由左而右為比例尺、底圖服務之標誌、來源文字與圖資來源鈕，點該鈕開啟逐層列出來源之面板)，圖層未隱藏者即列出(含目前縮放層級下不繪製者，與底圖面板之勾選一致)，沒有任何來源標示時不出現圖資來源鈕，預設'strip'
@@ -885,11 +888,11 @@ export default {
             panelCompassRoseTemp: {},
             panelCompass3d: { show: true, position: 'topright', size: 44, text: {} },
             panelCompass3dTemp: {},
-            panelLabels: { show: true, type: 'table', position: 'topright', useItems: ['lng', 'lat', 'zoom'], lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', title: '', style: {} },
+            panelLabels: { show: true, type: 'table', position: 'topright', useItems: ['lng', 'lat', 'zoom'], lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', zoomDigits: null, title: '', style: {} },
             panelLabelsTemp: {},
             panelItems: { show: true, position: 'topleft', stopWheel: false, style: {} },
             panelItemsTemp: {},
-            panelZoom: { show: true, position: 'bottomleft' },
+            panelZoom: { show: true, position: 'bottomleft', text: {} },
             panelZoomTemp: {},
             panelScale: { show: true, position: 'bottomright' },
             panelScaleTemp: {},
@@ -1052,6 +1055,13 @@ export default {
             }
             let measure = (w) => projectionTick >= 0 && map && isThere() ? measureRow(map, w) : null
             return computeScaleBar(currentCenter[0], currentZoom, measure)
+        },
+
+        /** 橫排時顯示層級之保留寬, 未給位數者為 null(用樣式之預設) */
+        zoomLabelWidth() {
+            let nd = this.panelLabels.zoomDigits
+            if (nd === null) return null
+            return `${nd > 0 ? 3 + nd : 2}ch` //整數至多二位(層級至多 24), 有小數者另加小數點
         },
 
         /** 橫排之地圖資訊所在之角, 沒有者為空字串 */
@@ -1248,10 +1258,12 @@ export default {
             if (this.updateNoteHeight && !this.destroyed) this.updateNoteHeight()
         },
 
-        /** 地圖資訊區一個項目之值: 經緯度為滑鼠所在位置(尚未移入者為地圖中心), 縮放為目前層級 */
+        /** 地圖資訊區一個項目之值: 經緯度為滑鼠所在位置(尚未移入者為地圖中心), 縮放為目前層級(給 zoomDigits 者固定位數, 否則至多 5 位) */
         getLabelValue(item) {
-            if (item === 'zoom') return Math.max(0, Math.round(this.currentZoom * 1e5) / 1e5)
-            return this.showLoc[item]
+            if (item !== 'zoom') return this.showLoc[item]
+            let z = Math.max(0, this.currentZoom)
+            let nd = this.panelLabels.zoomDigits
+            return nd === null ? Math.round(z * 1e5) / 1e5 : z.toFixed(nd)
         },
 
         /** 四角面板容器之樣式: 底部兩角以下緣外距讓出來源標示行之高度(該行不出現時為 0, 位置同樣式之 bottom:10px) */
@@ -2574,7 +2586,7 @@ export default {
 .clsLabelsBarValue { display:inline-block; white-space:nowrap; }
 .clsLabelsBarValue-lng { min-width:12ch; }
 .clsLabelsBarValue-lat { min-width:11ch; }
-.clsLabelsBarValue-zoom { min-width:8ch; }
+.clsLabelsBarValue-zoom { min-width:var(--wml-zoomw, 8ch); }
 
 /* 自訂縮放按鈕 */
 .clsZoomBtn { width:30px; height:30px; border:none; background:var(--wmz-bg); color:var(--wmz-icon); cursor:pointer; font-size:1.2rem; font-weight:bold; display:flex; align-items:center; justify-content:center; }

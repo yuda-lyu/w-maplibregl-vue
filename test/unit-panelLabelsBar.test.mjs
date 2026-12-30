@@ -4,6 +4,8 @@
 //   LB-type  type 為 'table'(預設)者維持直排之表格, 'bar' 者改為一列, 兩者不同時出現; 可執行期切換
 //   LB-item  依 useItems 之順序列出, 標注與值各一, 標注為空字串者只列值; 標題有內容才列
 //   LB-value 值與直排者相同: 經緯度為滑鼠所在位置, 縮放為目前層級, 皆隨之更新
+//   LB-digit 給 zoomDigits 者縮放固定顯示該位數(兩種呈現皆然), 橫排之保留寬為整數二位加所給之小數位數; 未給者至多 5 位且略去尾端之 0, 保留寬用樣式之預設
+//   LB-zoom  縮放按鈕之提示文字為所給者
 //   LB-color 四色與面板尺寸寫入該區, 不使用 panelBackgroundColor
 //   LB-panel 位置、顯隱、面板順序與直排者同一套設定
 //   LB-fit   橫排者所在之列(上或下)左右兩角同處一彈性容器, 該角可縮窄; 直排、隱藏或位置無效者不套用, 四角之版面與改前相同
@@ -68,6 +70,51 @@ describe('unit-panelLabelsBar', function() {
         assert.deepEqual(items(vm), ['位置', '縮放|0', '121.5']) //LB-value
         vm.currentZoom = 0.25
         assert.deepEqual(items(vm), ['位置', '縮放|0.25', '121.5']) //LB-value
+    })
+
+    it('LB8 zoomDigits: 固定位數, 不略去尾端之 0; 橫排之保留寬隨位數改變; 執行期移除者回到未給之顯示', async function() {
+        let zooms = [0, 7, 7.5, 12.34567, 12.999, 22, -1e-9]
+        let width = (vm) => bars(vm)[0].style['--wml-zoomw']
+        for (let [zoomDigits, want, w] of [
+            [0, ['0', '7', '8', '12', '13', '22', '0'], '2ch'],
+            [1, ['0.0', '7.0', '7.5', '12.3', '13.0', '22.0', '0.0'], '4ch'],
+            [2, ['0.00', '7.00', '7.50', '12.35', '13.00', '22.00', '0.00'], '5ch'],
+            [5, ['0.00000', '7.00000', '7.50000', '12.34567', '12.99900', '22.00000', '0.00000'], '8ch'],
+            [undefined, ['0', '7', '7.5', '12.34567', '12.999', '22', '0'], null],
+        ]) {
+            let labels = { ...N, useItems: ['zoom'], ...(zoomDigits === undefined ? {} : { zoomDigits }) }
+            let vm = await mount({ panelLabels: { ...labels, type: 'bar' } })
+            assert.deepEqual(zooms.map((z) => {
+                vm.currentZoom = z
+                return items(vm)[0]
+            }), want.map((v) => `縮放|${v}`), String(zoomDigits)) //LB-digit
+            assert.equal(width(vm), w) //LB-digit
+            t.Vue.set(vm.opt, 'panelLabels', { ...labels, type: 'table' })
+            await t.settle()
+            assert.deepEqual(zooms.map((z) => {
+                vm.currentZoom = z
+                return rows(vm)[0][1]
+            }), want, String(zoomDigits)) //LB-digit
+        }
+        let vm = await mount({ panelLabels: { ...N, type: 'bar', zoomDigits: 2, useItems: ['zoom'] } })
+        vm.currentZoom = 7
+        assert.deepEqual([items(vm)[0], width(vm)], ['縮放|7.00', '5ch'])
+        t.Vue.set(vm.opt, 'panelLabels', { ...N, type: 'bar', useItems: ['zoom'] })
+        await t.settle()
+        vm.currentZoom = 7
+        assert.deepEqual([items(vm)[0], width(vm)], ['縮放|7', null]) //LB-digit
+    })
+
+    it('LB9 縮放按鈕之提示文字: 未給者為預設, 給予者為所給者, 執行期改變即更新', async function() {
+        let vm = await mount({ panelZoom: {} })
+        let tips = () => findAll(view(vm), 'clsZoomBtn').map((v) => [textOf(v), v.attrs.title])
+        assert.deepEqual(tips(), [['+', '放大'], ['−', '縮小']]) //LB-zoom
+        t.Vue.set(vm.opt, 'panelZoom', { text: { zoomIn: 'Zoom in', zoomOut: 'Zoom out' } })
+        await t.settle()
+        assert.deepEqual(tips(), [['+', 'Zoom in'], ['−', 'Zoom out']]) //LB-zoom
+        t.Vue.set(vm.opt, 'panelZoom', { text: { zoomOut: 'Zoom out' } })
+        await t.settle()
+        assert.deepEqual(tips(), [['+', '放大'], ['−', 'Zoom out']]) //LB-zoom
     })
 
     it('LB3 四色與面板尺寸寫入該區, 不使用 panelBackgroundColor', async function() {

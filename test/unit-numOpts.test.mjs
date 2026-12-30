@@ -406,6 +406,14 @@ describe('unit-numOpts', function() {
             assert.deepStrictEqual(run(throwing('type')), run({}))
         })
 
+        it('panelLabels.zoomDigits: 限 0 至 5 之整數(可為數字字串), 其餘視為未給; 不讀繼承鍵, 讀取拋錯不影響其他鍵', function() {
+            let run = (o) => computePanelLabels({ panelLabels: o })
+            for (let [v, exp] of [[0, 0], [2, 2], [5, 5], ['2', 2]]) assert.strictEqual(run({ zoomDigits: v }).zoomDigits, exp, JSON.stringify(v))
+            for (let v of [undefined, null, -1, 6, 1.5, NaN, Infinity, '', 'abc', '1.5', true, {}, [2]]) assert.strictEqual(run({ zoomDigits: v }).zoomDigits, null, String(v))
+            assert.strictEqual(withInherited('zoomDigits', 2, () => run({})).zoomDigits, null)
+            assert.deepStrictEqual(run(throwing('zoomDigits')), run({}))
+        })
+
         it('panelLabels 之四個顏色: 須為有內容之字串, 其餘取預設; 不讀繼承鍵, 讀取拋錯不影響其他鍵', function() {
             let defs = { backgroundColor: 'rgba(17,22,30,0.82)', lineColor: 'rgba(255,255,255,0.12)', textColor: 'rgba(255,255,255,0.88)', textColorSecondary: 'rgba(255,255,255,0.55)' }
             let run = (o) => {
@@ -421,18 +429,23 @@ describe('unit-numOpts', function() {
             }
         })
 
-        it('panelCompass3d.text: 各鍵須為有內容之字串, 其餘取預設; 不讀繼承鍵, 讀取拋錯不影響其他鍵', function() {
-            let defs = { faceNorth: 'Click to face north', reset2d: 'Click to reset 2D north-up view' }
-            let run = (text) => computePanelCompass3d({ panelCompass3d: { text } }).text
-            for (let v of [undefined, null, '', 5, 'x', []]) assert.deepStrictEqual(run(v), defs, JSON.stringify(v))
-            for (let k of Object.keys(defs)) {
-                assert.deepStrictEqual(run({ [k]: '甲' }), { ...defs, [k]: '甲' }, k)
-                for (let v of [undefined, null, '', ' ', 5, {}]) assert.deepStrictEqual(run({ [k]: v }), defs, `${k}=${JSON.stringify(v)}`)
-                assert.deepStrictEqual(withInherited(k, '甲', () => run({})), defs, `${k} 繼承`)
-                assert.deepStrictEqual(run(throwing(k)), defs, `${k} 讀取拋錯`)
-            }
-            assert.deepStrictEqual(computePanelCompass3d({ panelCompass3d: throwing('text') }).text, defs)
-        })
+        let TEXTS = [
+            ['panelCompass3d', computePanelCompass3d, { faceNorth: 'Click to face north', reset2d: 'Click to reset 2D north-up view' }],
+            ['panelZoom', computePanelZoom, { zoomIn: '放大', zoomOut: '縮小' }],
+        ]
+        for (let [name, compute, defs] of TEXTS) {
+            it(`${name}.text: 各鍵須為有內容之字串, 其餘取預設; 不讀繼承鍵, 讀取拋錯不影響其他鍵`, function() {
+                let run = (text) => compute({ [name]: { text } }).text
+                for (let v of [undefined, null, '', 5, 'x', []]) assert.deepStrictEqual(run(v), defs, JSON.stringify(v))
+                for (let k of Object.keys(defs)) {
+                    assert.deepStrictEqual(run({ [k]: '甲' }), { ...defs, [k]: '甲' }, k)
+                    for (let v of [undefined, null, '', ' ', 5, {}]) assert.deepStrictEqual(run({ [k]: v }), defs, `${k}=${JSON.stringify(v)}`)
+                    assert.deepStrictEqual(withInherited(k, '甲', () => run({})), defs, `${k} 繼承`)
+                    assert.deepStrictEqual(run(throwing(k)), defs, `${k} 讀取拋錯`)
+                }
+                assert.deepStrictEqual(compute({ [name]: throwing('text') }).text, defs)
+            })
+        }
 
         it('panelZoom 之五個顏色: 須為有內容之字串, 其餘取預設; 不讀繼承鍵, 讀取拋錯不影響其他鍵', function() {
             let defs = { backgroundColor: 'rgba(255,255,255,0.95)', backgroundColorHover: 'rgba(230,230,230,1)', iconColor: '#000', iconColorHover: '#000', lineColor: '#ccc' }
@@ -1069,7 +1082,7 @@ describe('unit-numOpts', function() {
                 ['panelBaseMaps', (o) => computePanelBaseMaps(o, [], null, null, [], {}).panelBaseMaps, { show: true, position: 'topleft', ...size, baseMaps: [{ url: 'u' }], terrainMap: {}, 自訂: 1 }],
                 ['panelCompassRose', (o) => computePanelCompassRose(o, {}), { show: true, position: 'topleft', size: 5, 自訂: 1 }],
                 ['panelCompass3d', computePanelCompass3d, { show: true, position: 'topleft', size: 5, 自訂: 1 }],
-                ['panelLabels', computePanelLabels, { show: true, type: 'bar', position: 'topleft', ...size, title: 'x', lng: 'x', useItems: ['lat'], backgroundColor: 'red', lineColor: 'red', textColor: 'red', textColorSecondary: 'red', 自訂: 1 }],
+                ['panelLabels', computePanelLabels, { show: true, type: 'bar', position: 'topleft', ...size, title: 'x', lng: 'x', zoomDigits: 2, useItems: ['lat'], backgroundColor: 'red', lineColor: 'red', textColor: 'red', textColorSecondary: 'red', 自訂: 1 }],
                 ['panelItems', computePanelItems, { show: true, position: 'topleft', ...size, 自訂: 1 }],
                 ['panelZoom', computePanelZoom, { show: true, position: 'topleft', backgroundColor: 'red', iconColor: 'red', lineColor: 'red', 自訂: 1 }],
                 ['panelScale', computePanelScale, { show: true, position: 'topleft', 自訂: 1 }],
@@ -1283,6 +1296,7 @@ describe('unit-numOpts', function() {
             expectWarn(() => computePanelLabels({ panelLabels: bad('position') }), 'position', oneOf('topleft', 'topright', 'bottomleft', 'bottomright'))
             expectWarn(() => computePanelLabels({ panelLabels: bad('show') }), 'show', 'a boolean')
             expectWarn(() => computePanelLabels({ panelLabels: bad('type') }), 'type', oneOf('table', 'bar'))
+            expectWarn(() => computePanelLabels({ panelLabels: bad('zoomDigits') }), 'zoomDigits', 'an integer from 0 to 5')
             expectWarn(() => computePanelLabels({ panelLabels: { debug: true, title: 5 } }), 'title', 'a string')
             expectWarn(() => computePanelLabels({ panelLabels: bad('useItems') }), 'useItems', 'an array')
             for (let [d1, d2, num] of [[true, undefined, 1], [undefined, true, 1], [true, true, 1], [undefined, undefined, 0]]) { //opt 或面板設定之 debug

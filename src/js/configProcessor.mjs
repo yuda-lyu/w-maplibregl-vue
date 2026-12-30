@@ -36,6 +36,9 @@ const DARK_COLORS = {
 //3D指北針之預設提示文字
 const COMPASS3D_TEXT = { faceNorth: 'Click to face north', reset2d: 'Click to reset 2D north-up view' }
 
+//縮放按鈕之預設提示文字
+const ZOOM_TEXT = { zoomIn: '放大', zoomOut: '縮小' }
+
 
 //使用端一個面板設定之讀取器: 一次計算只建一個, 供該面板之各鍵共用
 function readPanel(opt, name) {
@@ -181,7 +184,7 @@ export function computePanelLabels(opt) {
     let def = { show: true, title: '', useItems: LABEL_ITEMS, lng: 'Longitude', lat: 'Latitude', zoom: 'Zoom', position: 'topright' }
     let rdOpt = optReader(opt)
     let rd = optReader(rdOpt.read('panelLabels'))
-    let p = copyOpt({ ...mergePanel(def, rd, PANEL_SIZE_KEYS), type: rd.enum('type', 'table', ['table', 'bar']), ...readTexts(rd, DARK_COLORS) }); p.style = buildPanelStyle(p)
+    let p = copyOpt({ ...mergePanel(def, rd, PANEL_SIZE_KEYS), type: rd.enum('type', 'table', ['table', 'bar']), zoomDigits: rd.int('zoomDigits', null, { min: 0, max: 5 }, 'an integer from 0 to 5'), ...readTexts(rd, DARK_COLORS) }); p.style = buildPanelStyle(p)
     let items = p.useItems.filter((v) => LABEL_ITEMS.includes(v))
     if (items.length < p.useItems.length) (rdOpt.debug ? rdOpt : rd).warn('useItems', `an array of ${LABEL_ITEMS.map((v) => `'${v}'`).join(', ')}`)
     p.useItems = items
@@ -208,7 +211,7 @@ export function computePanelZoom(opt) {
         lineColor: '#ccc',
     }
     let rd = readPanel(opt, 'panelZoom')
-    return copyOpt({ ...mergePanel(def, rd), ...readTexts(rd, defColors) })
+    return copyOpt({ ...mergePanel(def, rd), ...readTexts(rd, defColors), text: readTexts(optReader(rd.read('text')), ZOOM_TEXT) })
 }
 
 
