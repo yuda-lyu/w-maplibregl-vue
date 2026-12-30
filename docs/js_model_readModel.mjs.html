@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>js/model/readModel.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Modules</h3><ul><li><a href="module-CmpAttributionBar.html">CmpAttributionBar</a><ul class='methods'><li data-type='method'><a href="module-CmpAttributionBar.html#getNoteHeight">getNoteHeight</a></li></ul></li><li><a href="module-CmpPopupResizable.html">CmpPopupResizable</a></li><li><a href="module-WMaplibreglVue.html">WMaplibreglVue</a><ul class='methods'><li data-type='method'><a href="module-WMaplibreglVue.html#centerTo">centerTo</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#getCornerStyle">getCornerStyle</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#getLabelValue">getLabelValue</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#getMapObject">getMapObject</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#getRootEl">getRootEl</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#modifyItemsVisible">modifyItemsVisible</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#panTo">panTo</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#popupFeatureById">popupFeatureById</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#popupPoint">popupPoint</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li data-type='method'><a href="module-WMaplibreglVue.html#setOverlayOpacity">setOverlayOpacity</a></li></ul></li></ul><h3>Global</h3><ul><li><a href="global.html#CONTOUR_AGG_SRC">CONTOUR_AGG_SRC</a></li><li><a href="global.html#GEOJSON_AGG_PTS_SRC">GEOJSON_AGG_PTS_SRC</a></li><li><a href="global.html#KEY_HOVER_MANAGER">KEY_HOVER_MANAGER</a></li><li><a href="global.html#KEY_SETS_STORE">KEY_SETS_STORE</a></li><li><a href="global.html#MOVE_IDLE_WAIT_MS">MOVE_IDLE_WAIT_MS</a></li><li><a href="global.html#MOVE_STATE_MOVING">MOVE_STATE_MOVING</a></li><li><a href="global.html#MOVE_WHEEL_WAIT_MS">MOVE_WHEEL_WAIT_MS</a></li><li><a href="global.html#PAD">PAD</a></li><li><a href="global.html#POLYGON_AGG_SRC">POLYGON_AGG_SRC</a></li><li><a href="global.html#POLYLINE_AGG_SRC">POLYLINE_AGG_SRC</a></li><li><a href="global.html#RADIUS">RADIUS</a></li><li><a href="global.html#SETS_KEYS">SETS_KEYS</a></li><li><a href="global.html#addBaseMapStyles">addBaseMapStyles</a></li><li><a href="global.html#applyBaseMaps">applyBaseMaps</a></li><li><a href="global.html#applyProjection">applyProjection</a></li><li><a href="global.html#applyTerrain">applyTerrain</a></li><li><a href="global.html#applyZoomRange">applyZoomRange</a></li><li><a href="global.html#buildClassicWorkerUrl">buildClassicWorkerUrl</a></li><li><a href="global.html#buildContourLegend">buildContourLegend</a></li><li><a href="global.html#buildItemsList">buildItemsList</a></li><li><a href="global.html#buildPolygonGeometry">buildPolygonGeometry</a></li><li><a href="global.html#calcFloatRange">calcFloatRange</a></li><li><a href="global.html#calcPanToCenter">calcPanToCenter</a></li><li><a href="global.html#calcPolygonCenter">calcPolygonCenter</a></li><li><a href="global.html#calcPolylineCenter">calcPolylineCenter</a></li><li><a href="global.html#calcTextRoom">calcTextRoom</a></li><li><a href="global.html#clampLat">clampLat</a></li><li><a href="global.html#clampUnit">clampUnit</a></li><li><a href="global.html#cleanAttribution">cleanAttribution</a></li><li><a href="global.html#clearTrackedByPrefix">clearTrackedByPrefix</a></li><li><a href="global.html#computeBasicOpt">computeBasicOpt</a></li><li><a href="global.html#computeClusterOpts">computeClusterOpts</a></li><li><a href="global.html#computePanelAttribution">computePanelAttribution</a></li><li><a href="global.html#computePanelBaseMaps">computePanelBaseMaps</a></li><li><a href="global.html#computePanelCompass3d">computePanelCompass3d</a></li><li><a href="global.html#computePanelCompassRose">computePanelCompassRose</a></li><li><a href="global.html#computePanelItems">computePanelItems</a></li><li><a href="global.html#computePanelLabels">computePanelLabels</a></li><li><a href="global.html#computePanelLegends">computePanelLegends</a></li><li><a href="global.html#computePanelScale">computePanelScale</a></li><li><a href="global.html#computePanelZoom">computePanelZoom</a></li><li><a href="global.html#computeScaleBar">computeScaleBar</a></li><li><a href="global.html#computeViewOpt">computeViewOpt</a></li><li><a href="global.html#computeZoomRange">computeZoomRange</a></li><li><a href="global.html#copyOpt">copyOpt</a></li><li><a href="global.html#countVisible">countVisible</a></li><li><a href="global.html#createBaseMapFinder">createBaseMapFinder</a></li><li><a href="global.html#createBaseMapStyleLoader">createBaseMapStyleLoader</a></li><li><a href="global.html#createDirectionalPopup">createDirectionalPopup</a></li><li><a href="global.html#createMap">createMap</a></li><li><a href="global.html#createModelMatrix">createModelMatrix</a></li><li><a href="global.html#createModelRunner">createModelRunner</a></li><li><a href="global.html#createModelScene">createModelScene</a></li><li><a href="global.html#createMoveState">createMoveState</a></li><li><a href="global.html#createPoseEcho">createPoseEcho</a></li><li><a href="global.html#createReadyState">createReadyState</a></li><li><a href="global.html#defBaseMaps">defBaseMaps</a></li><li><a href="global.html#defTerrainMap">defTerrainMap</a></li><li><a href="global.html#dropIconImage">dropIconImage</a></li><li><a href="global.html#ensureWorkerUrl">ensureWorkerUrl</a></li><li><a href="global.html#fastRingGroupToPolygons">fastRingGroupToPolygons</a></li><li><a href="global.html#findClickedRow">findClickedRow</a></li><li><a href="global.html#findModelPlace">findModelPlace</a></li><li><a href="global.html#findOptSet">findOptSet</a></li><li><a href="global.html#findPointById">findPointById</a></li><li><a href="global.html#findSetRow">findSetRow</a></li><li><a href="global.html#findSkins">findSkins</a></li><li><a href="global.html#freezeCoordField">freezeCoordField</a></li><li><a href="global.html#getBaseMapOpacity">getBaseMapOpacity</a></li><li><a href="global.html#getBaseMapStyle">getBaseMapStyle</a></li><li><a href="global.html#getContourColor">getContourColor</a></li><li><a href="global.html#getDepthRange">getDepthRange</a></li><li><a href="global.html#getEye">getEye</a></li><li><a href="global.html#getFeatureRank">getFeatureRank</a></li><li><a href="global.html#getMapObject">getMapObject</a></li><li><a href="global.html#getOptBaseMaps">getOptBaseMaps</a></li><li><a href="global.html#getPointAnchor">getPointAnchor</a></li><li><a href="global.html#getPointDraws">getPointDraws</a></li><li><a href="global.html#getRay">getRay</a></li><li><a href="global.html#getSafeHref">getSafeHref</a></li><li><a href="global.html#getSetFields">getSetFields</a></li><li><a href="global.html#getTracked">getTracked</a></li><li><a href="global.html#haltBaseMapSprite">haltBaseMapSprite</a></li><li><a href="global.html#hasPendingPointSets">hasPendingPointSets</a></li><li><a href="global.html#hasPopupSlot">hasPopupSlot</a></li><li><a href="global.html#isBaseMapShown">isBaseMapShown</a></li><li><a href="global.html#isBaseMapSpriteHalted">isBaseMapSpriteHalted</a></li><li><a href="global.html#isBaseMapsPaintOnlyDiff">isBaseMapsPaintOnlyDiff</a></li><li><a href="global.html#isBaseMapsStructuralDiff">isBaseMapsStructuralDiff</a></li><li><a href="global.html#isEqualOpt">isEqualOpt</a></li><li><a href="global.html#isOptBaseMapsChanged">isOptBaseMapsChanged</a></li><li><a href="global.html#isPoseNear">isPoseNear</a></li><li><a href="global.html#isSetRowsChanged">isSetRowsChanged</a></li><li><a href="global.html#keepPointDraws">keepPointDraws</a></li><li><a href="global.html#listAttributionItems">listAttributionItems</a></li><li><a href="global.html#listOpt">listOpt</a></li><li><a href="global.html#maplibreVersion">maplibreVersion</a></li><li><a href="global.html#measureRow">measureRow</a></li><li><a href="global.html#needBaseMapStyle">needBaseMapStyle</a></li><li><a href="global.html#needClassicWorker">needClassicWorker</a></li><li><a href="global.html#niceDistance">niceDistance</a></li><li><a href="global.html#offDelegatedListenersByLayer">offDelegatedListenersByLayer</a></li><li><a href="global.html#offLayerHover">offLayerHover</a></li><li><a href="global.html#optReader">optReader</a></li><li><a href="global.html#pointInRing">pointInRing</a></li><li><a href="global.html#previewOverlayOpacity">previewOverlayOpacity</a></li><li><a href="global.html#ptOnSeg">ptOnSeg</a></li><li><a href="global.html#readAnchor">readAnchor</a></li><li><a href="global.html#readContourNums">readContourNums</a></li><li><a href="global.html#readDemTileSize">readDemTileSize</a></li><li><a href="global.html#readGradient">readGradient</a></li><li><a href="global.html#readImageBounds">readImageBounds</a></li><li><a href="global.html#readImageOpacity">readImageOpacity</a></li><li><a href="global.html#readImageSetNums">readImageSetNums</a></li><li><a href="global.html#readItems">readItems</a></li><li><a href="global.html#readLatLng">readLatLng</a></li><li><a href="global.html#readLatLngs">readLatLngs</a></li><li><a href="global.html#readLegendNumDig">readLegendNumDig</a></li><li><a href="global.html#readLevelColors">readLevelColors</a></li><li><a href="global.html#readLevelNums">readLevelNums</a></li><li><a href="global.html#readMapError">readMapError</a></li><li><a href="global.html#readMeshs">readMeshs</a></li><li><a href="global.html#readModel">readModel</a></li><li><a href="global.html#readModelSets">readModelSets</a></li><li><a href="global.html#readOptItem">readOptItem</a></li><li><a href="global.html#readOverlayOpacity">readOverlayOpacity</a></li><li><a href="global.html#readPointCircle">readPointCircle</a></li><li><a href="global.html#readPointDraw">readPointDraw</a></li><li><a href="global.html#readPointIcon">readPointIcon</a></li><li><a href="global.html#readPointNum">readPointNum</a></li><li><a href="global.html#readPointSet">readPointSet</a></li><li><a href="global.html#readPointType">readPointType</a></li><li><a href="global.html#readPopupGap">readPopupGap</a></li><li><a href="global.html#readPopupSizes">readPopupSizes</a></li><li><a href="global.html#readSetBase">readSetBase</a></li><li><a href="global.html#readSetIndex">readSetIndex</a></li><li><a href="global.html#readSetNums">readSetNums</a></li><li><a href="global.html#readSetRows">readSetRows</a></li><li><a href="global.html#readText">readText</a></li><li><a href="global.html#rebuildTerrain">rebuildTerrain</a></li><li><a href="global.html#recheckSinglePopupDir">recheckSinglePopupDir</a></li><li><a href="global.html#registerIconImage">registerIconImage</a></li><li><a href="global.html#renderImageSets">renderImageSets</a></li><li><a href="global.html#renderPointSets">renderPointSets</a></li><li><a href="global.html#resolveFeatureById">resolveFeatureById</a></li><li><a href="global.html#resumeBaseMapSprite">resumeBaseMapSprite</a></li><li><a href="global.html#ringBBox">ringBBox</a></li><li><a href="global.html#ringsHaveCrossing">ringsHaveCrossing</a></li><li><a href="global.html#setBaseMapSprite">setBaseMapSprite</a></li><li><a href="global.html#setDepth">setDepth</a></li><li><a href="global.html#setOverlayOpacity">setOverlayOpacity</a></li><li><a href="global.html#simplifySkin">simplifySkin</a></li><li><a href="global.html#stopBaseMapSprite">stopBaseMapSprite</a></li><li><a href="global.html#switchBaseMap">switchBaseMap</a></li><li><a href="global.html#toggleOverlayVisible">toggleOverlayVisible</a></li><li><a href="global.html#touchOpt">touchOpt</a></li><li><a href="global.html#tryBuildPolygonGeometryFast">tryBuildPolygonGeometryFast</a></li><li><a href="global.html#updateBaseMapPaint">updateBaseMapPaint</a></li><li><a href="global.html#updateBaseMapsIncremental">updateBaseMapsIncremental</a></li><li><a href="global.html#updateTerrainExaggeration">updateTerrainExaggeration</a></li><li><a href="global.html#writeOpt">writeOpt</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">js/model/readModel.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>/**
+ * readModel.mjs
+ * getModel 回傳值之檢查與轉換; 純計算。readModel 只看結構而不逐元素讀取, 於主執行緒執行; readMeshs 逐元素檢查, 於背景執行緒執行。
+ * 有誤者一律拋錯而整個模型不顯示, 訊息只說明是哪個部位之第幾個元素, 不含資料內容
+ */
+import isarr from 'wsemi/src/isarr.mjs'
+import isobj from 'wsemi/src/isobj.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
+import oc from 'wsemi/src/color.mjs'
+
+
+//座標絕對值之上限(公尺): 地球半徑約 6.4e6 公尺, 逾此者切平面已無意義, 多為直接給了大地座標(單精度於 270 萬公尺處只能分辨 0.25 公尺)
+export const COORD_MAX = 1e6
+export const COLOR_DEF = '#999999'
+
+const TYPES = ['Float32Array', 'Float64Array', 'Int8Array', 'Uint8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Array']
+
+
+//種類名稱, 如 Float32Array、DataView、Undefined; 資料可能來自另一個執行環境(iframe), 故不用 instanceof
+let getType = (v) => Object.prototype.toString.call(v).slice(8, -1)
+
+
+//顏色轉為 #rrggbb, 無法解析者為 null
+let toHex = (v) => {
+    try {
+        return oc.toHexString(v)
+    }
+    catch (err) {
+        return null
+    }
+}
+
+
+/**
+ * 檢查 getModel 回傳值之結構
+ * @param {*} model
+ * @returns {{ parts: Array, meshs: Array, warns: Array }} parts 各元素為 { key, color }(color 為 #rrggbb), warns 為不影響顯示之說明
+ */
+export function readModel(model) {
+    let { parts, meshs } = isobj(model) ? model : {}
+    if (!isarr(parts) || !isarr(meshs) || parts.length !== meshs.length || parts.length === 0) {
+        throw new Error('須回傳 { parts, meshs }, 兩者為等長且不為空之陣列')
+    }
+    let badColors = []
+    let sames = []
+    let keys = new Set()
+    let rs = Array.from(parts, (p, k) => {
+        if (!isobj(p)) throw new Error(`parts[${k}] 須為物件`)
+        let key = isestr(p.key) ? p.key : ''
+        if (key !== '' &amp;&amp; keys.has(key)) sames.push(k)
+        keys.add(key)
+        let hex = p.color === undefined ? COLOR_DEF : toHex(p.color)
+        if (hex === null) badColors.push(k)
+        return { key, color: hex === null ? COLOR_DEF : hex }
+    })
+    let ms = Array.from(meshs, (m, k) => {
+        if (!isobj(m)) throw new Error(`meshs[${k}] 須為物件`)
+        let { position, normal, index } = m
+        for (let [name, v] of Object.entries({ position, normal, index })) {
+            if (!TYPES.includes(getType(v))) throw new Error(`meshs[${k}].${name} 為 ${getType(v)}, 須為數字之型別陣列或陣列`)
+            if (v.length % 3 !== 0) throw new Error(`meshs[${k}].${name} 之長度須為 3 之倍數`)
+        }
+        if (position.length !== normal.length) throw new Error(`meshs[${k}] 之 position 與 normal 長度須相同`)
+        return { position, normal, index }
+    })
+    let warns = []
+    if (badColors.length > 0) warns.push(`parts 第 ${badColors.join('、')} 個(自 0 起)之 color 無法解析, 改用預設色`)
+    if (sames.length > 0) warns.push(`parts 第 ${sames.join('、')} 個(自 0 起)之 key 與前面之部位重複, 共用同一組樣式`)
+    return { parts: rs, meshs: ms, warns }
+}
+
+
+//轉為單精度陣列, 已是者沿用; 各元素須為有限數且絕對值不逾 max
+let toFloats = (vs, name, max) => {
+    let r = getType(vs) === 'Float32Array' ? vs : new Float32Array(vs.length)
+    for (let i = 0; i &lt; vs.length; i++) {
+        let v = vs[i]
+        if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error(`${name}[${i}] 不是有限數`)
+        if (v > max || v &lt; -max) throw new Error(`${name}[${i}] 之絕對值逾 ${max} 公尺, 座標須為相對於原點之公尺, 不可直接給大地座標`)
+        if (r !== vs) r[i] = v
+    }
+    return r
+}
+
+
+//法向只取方向而不論長度, 故整數型別不必換算; Int16Array 原樣沿用以節省記憶體
+let toNormals = (vs, name) => (getType(vs) === 'Int16Array' ? vs : toFloats(vs, name, 3e38))
+
+
+//轉為 Uint32Array, 已是者沿用; 各元素須為小於頂點數之非負整數
+let toIndex = (vs, name, num) => {
+    let r = getType(vs) === 'Uint32Array' ? vs : new Uint32Array(vs.length)
+    for (let i = 0; i &lt; vs.length; i++) {
+        let v = vs[i]
+        if (!Number.isInteger(v) || v &lt; 0) throw new Error(`${name}[${i}] 不是非負整數`)
+        if (v >= num) throw new Error(`${name}[${i}] 超出頂點數 ${num}`)
+        if (r !== vs) r[i] = v
+    }
+    return r
+}
+
+
+/**
+ * 逐元素檢查各網格並轉為繪製所用之型別, 不改寫傳入之陣列
+ * @param {Array} meshs - readModel 之 meshs
+ * @returns {Array} 各元素為 { position: Float32Array, normal: Float32Array|Int16Array, index: Uint32Array }
+ */
+export function readMeshs(meshs) {
+    let rs = meshs.map((m, k) => ({
+        position: toFloats(m.position, `meshs[${k}].position`, COORD_MAX),
+        normal: toNormals(m.normal, `meshs[${k}].normal`),
+        index: toIndex(m.index, `meshs[${k}].index`, m.position.length / 3),
+    }))
+    if (rs.every((m) => m.index.length === 0)) throw new Error('meshs 沒有任何三角形')
+    return rs
+}
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 05:15:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>

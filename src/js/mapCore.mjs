@@ -3,7 +3,7 @@
  * 地圖實例建立、投影管理
  */
 import * as maplibregl from 'maplibre-gl' //maplibre-gl 6.x 起為 ESM-only 且移除 default export, 須以 namespace 方式匯入
-import { computeBasicOpt } from './configProcessor.mjs'
+import { computeBasicOpt, computeViewOpt } from './configProcessor.mjs'
 import { ensureWorkerUrl } from './maplibreWorker.mjs'
 
 
@@ -22,6 +22,8 @@ export function createMap(container, opt) {
     let basic = computeBasicOpt(opt)
     if (basic.ignoredMin) console.warn(`[mapCore] opt.minZoom 大於 opt.maxZoom(有效 maxZoom=${basic.maxZoom}), 忽略 minZoom`)
 
+    let view = computeViewOpt(opt)
+
     return new maplibregl.Map({
         container,
         style: {
@@ -34,7 +36,8 @@ export function createMap(container, opt) {
         minZoom: basic.minZoom,
         maxZoom: basic.maxZoom,
         attributionControl: { compact: false }, //來源標示須常駐顯示(圖磚服務之條款), 不收合成按鈕; 版面見 WMaplibreglVue.vue 之 watchAttribution 與樣式
-        antialias: true,
+        maxPitch: view.maxPitch,
+        canvasContextAttributes: { antialias: view.antialias }, //maplibre-gl 6 起移至此處, 寫在外層者無作用
     })
 }
 

@@ -33,6 +33,8 @@
 //   - E2E-F15 B 之圖示檔已下載完而瀏覽器解碼中時切回 A(中止不及): 解碼完成後仍為 A 之圖示
 //   - E2E-F16 連續切換兩份後於圖示載入途中銷毀: 兩份之請求皆中止
 //   - E2E-F17 圖示檔下載途中清空底圖清單、關閉最後一份可見之 style 型底圖: 該請求中止且主控台無錯誤, 使用端自行加入之圖示不受影響; 尚有其他可見者不中止; 再顯示時重新載入(R22)
+//   - E2E-F18 載入兩個 dist 檔(w-maplibregl-vue、w-maplibregl-vue-model)之頁面(test/fixtures/modelSets.html): 三維模型顯示且點得到, 以背景執行緒計算(規則帳本 R33)
+//   - E2E-F19 同上而頁面之 CSP 不許任何 worker: 模型改於主執行緒計算, 仍顯示且點得到, 說明一次
 //   F8 至 F17 以真 HTTP 伺服器(tools/styleServer.mjs; 127.0.0.1, 埠由系統指派)供應頁面(test/fixtures/styleCache.html)與樣式檔, 不掛任何 route: 掛了 route 之情境瀏覽器停用 HTTP 快取, 測不到快取之作用
 //   F5、F6 之 CSP(connect-src 'self')同時擋下本測試頁之 data: 底圖圖磚(底圖僅見灰底), 故兩案只斷言 worker、點位與面板
 //
@@ -166,6 +168,10 @@ describe('e2e-fileprotocol', function() {
         let head = code.slice(0, 1200)
         let ver = JSON.parse(fs.readFileSync(path.join(DIR_TMP, 'package.json'), 'utf8')).version
         assert.ok(head.indexOf(`w-maplibregl-vue v${ver}`) >= 0, `banner 須含 w-maplibregl-vue v${ver}`)
+        //三維模型之引擎為另一個檔, three 只在該檔(規則帳本 R33)
+        let codeModel = fs.readFileSync(path.join(DIR_DIST, 'w-maplibregl-vue-model.umd.js'), 'utf8')
+        assert.ok(/\["w-maplibregl-vue-model"\]=\w\(\)/.test(codeModel.slice(0, 1200)), '引擎之 umd 須以全域名 w-maplibregl-vue-model 匯出')
+        assert.deepStrictEqual([code, codeModel].map((s) => s.includes('WebGLRenderer')), [false, true], '元件本體不得含 three')
         assert.ok(/\["w-maplibregl-vue"\]=\w\(\)/.test(head), 'umd 須以全域名 w-maplibregl-vue 匯出(測試頁取 window[\'w-maplibregl-vue\'])')
         assert.ok(/module\.exports=\w\(\):"function"==typeof define&&define\.amd\?define\(\w\)/.test(head), 'umd 不得有 external(define 與 module.exports 皆無相依參數)')
     })
@@ -318,6 +324,39 @@ describe('e2e-fileprotocol', function() {
         //須確有新建 worker(否則 worker 沿用, 本案無鑑別力)
         assert.ok(workers.length > first.length, `重新掛載須再建立 worker(前 ${first.length} 後 ${workers.length})`)
         assert.deepStrictEqual([...new Set(workers.map((w) => w.type))], ['classic'], 'file:// 須以 classic worker 載入')
+    })
+
+    //三維模型(規則帳本 R33): 兩個 dist 檔以 file:// 使用
+    let assertModelShown = async (fp) => {
+        await page.goto(pathToFileURL(fp).href, { waitUntil: 'load' })
+        assert.strictEqual(await page.evaluate(() => location.protocol), 'file:', '須為 file:// 頁面')
+        await page.evaluate(() => window.__m.waitHue('red'))
+        await page.mouse.click(400, 250)
+        await page.waitForFunction(() => window.__m.clicks.length > 0)
+        return page.evaluate(() => {
+            let m = window.__m
+            return { clicks: m.clicks, ev: m.ev, errs: m.errs, logs: m.logs, isDown: m.state().isDown, own: window.__workers.filter((w) => w.type === 'classic').length }
+        })
+    }
+    let FP_MODEL = path.join(ROOT, 'test', 'fixtures', 'modelSets.html')
+
+    it('E2E-F18 以 file:// 開啟載入兩個 dist 檔之頁面: 三維模型顯示且點得到, 以背景執行緒計算', async function() {
+        let r = await assertModelShown(FP_MODEL)
+        assert.deepStrictEqual([r.clicks, r.errs, r.logs, r.isDown], [['A/0'], [], [], false])
+        assert.deepStrictEqual(r.ev, ['loading:true', 'loading:false'])
+    })
+
+    it('E2E-F19 以 file:// 開啟且頁面之 CSP 不許任何 worker(worker-src \'none\'): 三維模型改於主執行緒計算, 仍顯示且點得到, 說明一次', async function() {
+        let fp = path.join(DIR_TMP, 'modelSetsCsp.html')
+        let s = fs.readFileSync(FP_MODEL, 'utf8')
+        let t = s.replace('../../node_modules/', '../../../node_modules/').split('../_tmp/e2e-fileprotocol/dist/').join('dist/').replace('./modelSets.js', '../../fixtures/modelSets.js')
+            .replace('<meta charset="utf-8">', `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="worker-src 'none'">`)
+        assert.ok(t.includes('worker-src') && t.split('src="dist/').length === 3 && t.includes('../../fixtures/modelSets.js'), '須已改寫相對路徑')
+        fs.writeFileSync(fp, t, 'utf8')
+        let r = await assertModelShown(fp)
+        assert.deepStrictEqual([r.clicks, r.isDown], [['A/0'], true])
+        assert.strictEqual(r.logs.filter((v) => v.includes('背景執行緒不能使用')).length, 1, r.logs.join('\n'))
+        await assertCspInForce(page.mainFrame())
     })
 
     describe('樣式檔經真 HTTP 伺服器', function() {

@@ -274,6 +274,8 @@
 
             <AppIMGImageSetUpload v-if="showSubCmp==='imageSet-upload'"></AppIMGImageSetUpload>
 
+            <AppMDLModelSets v-if="showSubCmp==='modelSets'"></AppMDLModelSets>
+
             <AppPIMShow v-if="showSubCmp==='panelItems.show'"></AppPIMShow>
 
             <AppPIMPosition v-if="showSubCmp==='panelItems.position'"></AppPIMPosition>
@@ -424,6 +426,7 @@ import AppCTRContourSetLargeSet from './AppCTRContourSetLargeSet.vue'
 import AppCTRContourSetInterp2 from './AppCTRContourSetInterp2.vue'
 import AppIMGImageSets from './AppIMGImageSets.vue'
 import AppIMGImageSetUpload from './AppIMGImageSetUpload.vue'
+import AppMDLModelSets from './AppMDLModelSets.vue'
 import AppPIMShow from './AppPIMShow.vue'
 import AppPIMPosition from './AppPIMPosition.vue'
 import AppPIMWidth from './AppPIMWidth.vue'
@@ -555,6 +558,7 @@ export default {
         AppCTRContourSetInterp2,
         AppIMGImageSets,
         AppIMGImageSetUpload,
+        AppMDLModelSets,
         AppPIMShow,
         AppPIMPosition,
         AppPIMWidth,
@@ -727,6 +731,9 @@ export default {
                 image: [
                     'imageSets',
                     'imageSet-upload',
+                ],
+                model: [
+                    'modelSets',
                 ],
                 popup: [
                     'popupPosition',

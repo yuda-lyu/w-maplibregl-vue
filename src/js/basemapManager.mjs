@@ -18,6 +18,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isenum from 'wsemi/src/isenum.mjs'
 import isarr from 'wsemi/src/isarr.mjs'
 import { optReader, readText, isBaseMapShown, clampUnit, readOverlayOpacity, readDemTileSize, SPEC_NONNEG, SPEC_RATIO } from './numOpts.mjs'
+import { getFeatureRank } from './layerOrder.mjs'
 import { getBaseMapStyle, needBaseMapStyle, setBaseMapSprite, haltBaseMapSprite, isBaseMapSpriteHalted } from './baseMapStyles.mjs'
 
 
@@ -718,11 +719,10 @@ export function updateBaseMapsIncremental(map, baseMaps) {
     })
     // 2) 疊加層(colorShade 空字串)依陣列序 moveLayer 至「hillshade(若有)之下, 否則首個資料圖層之下」;
     //    維持「底圖 < 疊加層 < hillshade < 資料」疊序與完整重建路徑一致, 底圖恆在最底, 不動
-    let dataPrefixes = ['image-', 'contour-', 'polygon-', 'geojson-', 'polyline-', 'point-']
     let beforeId
     let style = map.getStyle()
     if (style && isarr(style.layers)) {
-        let hit = style.layers.find((l) => l && isestr(l.id) && (l.id === 'terrain-hillshade' || dataPrefixes.some((p) => l.id.indexOf(p) === 0)))
+        let hit = style.layers.find((l) => l && isestr(l.id) && (l.id === 'terrain-hillshade' || getFeatureRank(l.id) >= 0))
         if (hit) beforeId = hit.id
     }
     let ids = [] //疊加層由下而上之應有次序; style 型別為整組, 維持組內相對順序

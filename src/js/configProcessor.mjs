@@ -345,6 +345,21 @@ export function computeZoomRange(opt) {
     return { minZoom, maxZoom, ignoredMin }
 }
 
+
+/**
+ * 計算檢視三維內容所需之建圖設定
+ * @param {Object} opt
+ * @returns {{ antialias: Boolean, maxPitch: Number }}
+ */
+export function computeViewOpt(opt) {
+    let rd = optReader(opt)
+    return {
+        antialias: rd('antialias', false, isbol, 'a boolean'),
+        maxPitch: rd.num('maxPitch', 60, { min: 0, max: 90 }, 'a number from 0 to 90'), //60 為 maplibre 之預設
+    }
+}
+
+
 /**
  * 計算基本 opt 設定（zoom, minZoom, maxZoom, center, panelBackgroundColor 等）。對任何輸入皆回合法值且不拋錯(R13)
  * @param {Object} opt

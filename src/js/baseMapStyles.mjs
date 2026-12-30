@@ -1,7 +1,7 @@
 /**
  * baseMapStyles.mjs
  * type 為 'style' 之底圖之樣式檔(style JSON)下載: 首次要顯示時才下載, 失敗(含逾時與內容無法套用)後自動再試, 過期之結果不套用
- * 樣式檔與圖示載入之狀態只存於本檔; 各狀態對各事件之處置見 sgud/rule/rulebook_basemap.md R22〈樣式檔之下載與恢復〉
+ * 樣式檔與圖示載入之狀態只存於本檔; 各狀態對各事件之處置見 sgud/rule/rulebook_basemap_style.md R22〈樣式檔之下載與恢復〉
  */
 import each from 'lodash-es/each.js'
 import find from 'lodash-es/find.js'

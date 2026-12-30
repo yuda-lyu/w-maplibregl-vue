@@ -7,10 +7,12 @@
 //            maplibreVersion = 安裝版, classicLength = findClassicLength(default)
 //   J-sync   重跑結果與入版控之產製物(src/js/maplibreWorkerInline.mjs)一致(忽略換行差異): 產製物不得與腳本、安裝版脫節(maplibre-gl 升版後須重跑)
 //   J-head  產製物與腳本檔頭所述之 classic 版供給方式與 src/js/maplibreWorker.mjs 之現行作法一致: Blob URL, 結尾 '#.cjs', 不是 data: URL
+//   J-model  同一腳本亦產製三維模型之背景執行緒 src/js/model/modelWorkerInline.mjs(R33): 為可獨立執行之 classic script(不含 import、export、require), 與入版控者一致
 //   J-pin    package.json 之 dependencies.maplibre-gl 非固定版號(^、~、未指定)或與安裝版不符, 腳本須非零離開並說明原因, 且不產出(R1 守門①)
 import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
+import vm from 'vm'
 import { fileURLToPath, pathToFileURL } from 'url'
 import { findClassicLength } from '../toolg/gDistRollupWorkerFuncs.mjs'
 import { copyToCopy, runNodeInCopy } from './tools/toolgCopy.mjs'
@@ -22,6 +24,12 @@ let FP_OUT = path.join(DIR_TMP, 'src', 'js', 'maplibreWorkerInline.mjs')
 let FP_REPO_PRODUCT = path.join(ROOT, 'src', 'js', 'maplibreWorkerInline.mjs')
 
 let VER_INSTALLED = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'maplibre-gl', 'package.json'), 'utf8')).version
+
+//三維模型之執行緒: 其輸入(不含產製物)與產製物
+let FD_MODEL = 'src/js/model/'
+let FILES_MODEL = ['modelWorker.mjs', 'readModel.mjs', 'findSkins.mjs', 'simplifySkin.mjs'].map((f) => FD_MODEL + f)
+let FP_OUT_MODEL = path.join(DIR_TMP, FD_MODEL, 'modelWorkerInline.mjs')
+let FP_REPO_MODEL = path.join(ROOT, FD_MODEL, 'modelWorkerInline.mjs')
 
 let readLf = (fp) => fs.readFileSync(fp, 'utf8').replace(/\r\n/g, '\n')
 
@@ -36,6 +44,8 @@ describe('unit-workerBuild', function() {
             'package.json',
             'node_modules/maplibre-gl/package.json',
             'node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs',
+            'node_modules/three/package.json',
+            'node_modules/three/examples/jsm/libs/meshopt_simplifier.module.js',
         ])
     })
     beforeEach(function() {
@@ -43,6 +53,7 @@ describe('unit-workerBuild', function() {
         copyToCopy(ROOT, DIR_TMP, ['package.json'])
         fs.rmSync(path.join(DIR_TMP, 'src'), { recursive: true, force: true })
         fs.mkdirSync(path.join(DIR_TMP, 'src', 'js'), { recursive: true })
+        copyToCopy(ROOT, DIR_TMP, FILES_MODEL)
     })
     after(function() {
         fs.rmSync(DIR_TMP, { recursive: true, force: true })
@@ -100,6 +111,24 @@ describe('unit-workerBuild', function() {
             assert.ok(re.test(r.stderr), `${name}: 須說明原因 ${re}, 實為: ${r.stderr.slice(-600)}`)
             assert.ok(!fs.existsSync(FP_OUT), `${name}: 不得產出`)
         }
+    })
+
+    it('WM1 同一腳本產製三維模型之背景執行緒: 可獨立執行之 classic script, 且與入版控之產製物一致', async function() {
+        let r = await runNodeInCopy(DIR_TMP, ['toolg/gDistRollupWorkerFuncs.mjs'])
+        assert.strictEqual(r.code, 0, `產製腳本須成功離開(實得 ${r.code}): ${(r.stdout + r.stderr).slice(-1500)}`)
+
+        // J-model: 只匯出原始碼; 為 classic script(vm.Script 不接受 import、export)且不依賴他檔
+        let mod = await import(pathToFileURL(FP_OUT_MODEL).href)
+        assert.deepStrictEqual(Object.keys(mod), ['default'], '匯出名')
+        assert.doesNotThrow(() => new vm.Script(mod.default))
+        assert.ok(!/\brequire\(|\bimport\(|importScripts\(/.test(mod.default), '不得載入他檔')
+        //獨立執行: 載入即回報 ready, 並掛上訊息處理
+        let self = { sent: [], postMessage: (d) => self.sent.push(d.type) }
+        // eslint-disable-next-line no-new-func
+        new Function('self', mod.default)(self)
+        assert.deepStrictEqual([self.sent, typeof self.onmessage], [['ready'], 'function'])
+
+        assert.strictEqual(readLf(FP_OUT_MODEL), readLf(FP_REPO_MODEL), 'src/js/model/modelWorkerInline.mjs 與重跑結果不一致: 其來源或 three 版本已變, 須重跑 node toolg/gDistRollupWorkerFuncs.mjs 並入版控')
     })
 
 })

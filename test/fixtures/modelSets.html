@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>modelSets</title>
+<!-- 三維模型之 file:// 測試頁: 只載入本機檔(vue 與 e2e-fileprotocol 建置之兩個 umd), 不連外 -->
+<script src="../../node_modules/vue/dist/vue.min.js"></script>
+<script src="../_tmp/e2e-fileprotocol/dist/w-maplibregl-vue.umd.js"></script>
+<script src="../_tmp/e2e-fileprotocol/dist/w-maplibregl-vue-model.umd.js"></script>
+<script src="./modelSets.js"></script>
+</head>
+<body style="margin:0;">
+<script>
+    __m.Vue = window.Vue
+    __m.Cmp = window['w-maplibregl-vue']
+    __m.engine = window['w-maplibregl-vue-model']
+    __m.mount(__m.genOpt())
+</script>
+</body>
+</html>

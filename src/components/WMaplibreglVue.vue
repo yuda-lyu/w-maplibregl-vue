@@ -12,10 +12,21 @@
             style="width:100%; height:100%;"
         ></div>
 
+        <!-- 地圖建立失敗之說明 -->
+        <div
+            class="clsMapError"
+            v-if="mapError"
+        >
+            <slot name="map-error"
+                :message="mapError.message"
+                :reason="mapError.reason"
+            >{{ mapError.reason === 'webgl2' ? 'WebGL2 is not available in this browser, so the map cannot be displayed.' : 'The map could not be created. See the browser console for details.' }}</slot>
+        </div>
+
         <!-- 輔助區; 有橫排之地圖資訊者, 該列(上或下)左右兩角同處一彈性容器(見樣式 .clsFit) -->
         <div
             :class="labelsBarCorner === '' ? null : ['clsFit', 'clsFit-'+labelsBarCorner.replace(/left|right/, '')]"
-            v-if="!loading"
+            v-if="!loading && !mapError"
         >
 
             <!-- 底部資訊列(取代右下角之來源標示行與比例尺面板, R24) -->
@@ -451,18 +462,21 @@ import defBaseMaps from '../js/defBaseMaps.mjs'
 import defTerrainMap from '../js/defTerrainMap.mjs'
 import uiRes from '../uiRes.mjs'
 import { createMap, applyProjection as _applyProjection, applyZoomRange } from '../js/mapCore.mjs'
+import { readMapError } from '../js/mapError.mjs'
 import { createMoveState, MOVE_STATE_MOVING } from '../js/moveState.mjs'
 import { createReadyState } from '../js/readyState.mjs'
 import { createPoseEcho, isPoseNear } from '../js/poseEcho.mjs'
 import { createBaseMapStyleLoader, stopBaseMapSprite, resumeBaseMapSprite } from '../js/baseMapStyles.mjs'
 import { applyBaseMaps, addBaseMapStyles, applyTerrain, rebuildTerrain, updateTerrainExaggeration, switchBaseMap as _switchBaseMap, toggleOverlayVisible as _toggleOverlayVisible, setOverlayOpacity as _setOverlayOpacity, previewOverlayOpacity as _previewOverlayOpacity, getBaseMapOpacity, updateBaseMapPaint, isBaseMapsPaintOnlyDiff, isBaseMapsStructuralDiff, updateBaseMapsIncremental } from '../js/basemapManager.mjs'
-import { computeBasicOpt, isOptBaseMapsChanged, computePanelBaseMaps, computePanelCompassRose, computePanelCompass3d, computePanelLabels, computePanelItems, computePanelZoom, computePanelScale, computePanelAttribution, computePanelLegends, computeClusterOpts } from '../js/configProcessor.mjs'
+import { computeBasicOpt, computeViewOpt, isOptBaseMapsChanged, computePanelBaseMaps, computePanelCompassRose, computePanelCompass3d, computePanelLabels, computePanelItems, computePanelZoom, computePanelScale, computePanelAttribution, computePanelLegends, computeClusterOpts } from '../js/configProcessor.mjs'
 import { computeScaleBar, measureRow } from '../js/scaleBar.mjs'
 import { clearTrackedByPrefix, buildItemsList, countVisible } from '../js/layerVisibility.mjs'
 import { createDirectionalPopup, recheckSinglePopupDir, registerIconImage, hasPopupSlot } from '../js/popupManager.mjs'
 import { renderPointSets as renderPointSetsImpl, renderPolylineSets as renderPolylineSetsImpl, renderPolygonSets as renderPolygonSetsImpl, renderGeojsonSets as renderGeojsonSetsImpl, renderImageSets as renderImageSetsImpl, renderContourSets as renderContourSetsImpl, hasPendingPointSets } from '../js/layerRenderers.mjs'
 import { getMapObject as _getMapObject, calcPanToCenter, findPointById, resolveFeatureById } from '../js/publicApi.mjs'
 import { copyOpt, touchOpt, isEqualOpt, readOptItem, writeOpt } from '../js/copyOpt.mjs'
+import { readModelSets } from '../js/modelSets.mjs'
+import { FEATURE_TYPES, getFeatureRank, findModelPlace } from '../js/layerOrder.mjs'
 import { SETS_KEYS, readSetRows, isSetRowsChanged, findSetRow, findOptSet, findClickedRow } from '../js/optSets.mjs'
 import { optReader, readText, readPopupSizes, readSetBase, getSetFields, readSetNums, readPointSet, readPointType, readPointNum, readPointCircle, readPointDraw, keepPointDraws, getPointAnchor, readImageSetNums, readContourNums, readGradient, readLatLng } from '../js/numOpts.mjs'
 import CmpPopupResizable from './CmpPopupResizable.vue'
@@ -483,6 +497,9 @@ const dataWatchs = {
     geojsonSetsClick: 'changeGeojsonSetsDebounce',
     contourSets: 'changeContourSetsDebounce',
     contourSetsClick: 'changeContourSetsDebounce',
+    modelSets: 'changeModelSetsDebounce',
+    modelSetsClick: 'changeModelSetsDebounce',
+    modelEngine: 'changeModelSetsDebounce',
 }
 const defPanelsOrder = ['panelBaseMaps', 'panelLabels', 'panelScale', 'panelCompassRose', 'panelCompass3d', 'panelZoom', 'panelItems', 'panelLegends']
 
@@ -611,6 +628,8 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.maxZoom=22] 輸入地圖可放大至之最大顯示層級數字，給法同minZoom(夾在0~24)，可於執行期變更(須於opt預先宣告此鍵)，預設22；此為地圖顯示層級上限，與圖磚層級不同(256px圖磚於地圖層級z約請求z+1級)，各底圖服務之層級上限請以baseMaps[i].maxzoom設定(超過時改以該級圖磚放大顯示)，勿以本欄位遷就單一圖資；欲還原舊版上限18可給18
  * @vue-prop {String} [opt.panelBackgroundColor='rgba(255,255,255,0.95)'] 輸入各顯示資訊區背景顏色字串，非字串視為未給，預設'rgba(255,255,255,0.95)'
  * @vue-prop {String} [opt.projection=''] 輸入地圖投影方式字串，''代表自動(顯示層級≤8用球面globe、以上用平面mercator)，可選'globe'、'mercator'，其餘值視為''，預設''
+ * @vue-prop {Number} [opt.maxPitch=60] 輸入地圖可傾斜至之最大角度數字，單位度，預設60，須為0~90之有效數字(數字或數字字串)，無效視為未給，可於執行期變更(須於opt預先宣告此鍵)，小於現行傾斜角時地圖轉回至該角度
+ * @vue-prop {Boolean} [opt.antialias=false] 輸入是否平滑三維圖形邊緣布林值，只有true才開啟，預設false，僅於建立地圖時讀取，沒有顯示卡之電腦開啟後繪製變慢
  * @vue-prop {Boolean} [opt.displayOrderByType=true] 輸入是否依圖徵型別面積序堆疊布林值，開啟時圖層由上而下為點>線>面>等值線>影像，且點擊命中最上層型別(小面積優先)，非布林視為未給，預設true
  * @vue-prop {String} [opt.popupPosition='top'] 輸入popup預設彈出方向字串，可選'top'、'bottom'、'left'、'right'，其餘值視為未給，靠近地圖邊緣時會自動翻轉，預設'top'
  * @vue-prop {String} [opt.tooltipPosition='left'] 輸入tooltip預設彈出方向字串，可選'top'、'bottom'、'left'、'right'，其餘值視為未給，預設'left'
@@ -828,9 +847,21 @@ function removeMap(vo) {
  * @vue-prop {Boolean} [opt.imageSets[i].visible=false] 輸入是否顯示第i個影像集合布林值，預設false
  * @vue-prop {Object} [opt.imageSets[i].image={}] 輸入第i個影像集合的影像來源物件，含url(影像連結字串)與lngMin/lngMax/latMin/latMax(四至經緯度，有效數字或數字字串，皆為必要值：任一缺漏或無效即略過該影像並console.warn，不影響其他影像)，預設{}。四至以實際數值判定東西南北(較大緯度即為北邊)，不依欄位命名方向，故latMin填北緯之像素列慣例亦可正確貼合不致上下顛倒
  * @vue-prop {Number} [opt.imageSets[i].opacity=1] 輸入第i個影像集合的透明度數字，範圍0~1，超出範圍將夾限，非有效數字(含NaN、±Infinity)視為未給，預設1
+ * @vue-prop {Function} [opt.modelEngine=null] 輸入三維模型之繪製引擎函數，為獨立檔案w-maplibregl-vue-model.umd.js之匯出(瀏覽器為window['w-maplibregl-vue-model'])，給modelSets時須一併給入，未給者模型不顯示並console.warn，預設null，引擎於首次有模型時建立，其後更換不生效
+ * @vue-prop {Array} [opt.modelSets=[]] 輸入三維模型集合陣列，各元素為物件，用法、座標與限制詳見README，預設[]
+ * @vue-prop {String} [opt.modelSets[i].key=''] 輸入第i個三維模型集合的穩定識別鍵字串，需於陣列內唯一，提供後陣列插入或重排時不重新載入，未給則以陣列索引識別，預設''
+ * @vue-prop {String} [opt.modelSets[i].title=''] 輸入第i個三維模型集合的標題字串，預設''
+ * @vue-prop {Boolean} [opt.modelSets[i].visible=true] 輸入是否顯示第i個三維模型集合布林值，預設true
+ * @vue-prop {Array} opt.modelSets[i].origin 輸入第i個三維模型集合之模型座標(0,0)所在之點陣列，陣列為WGS84[緯度,經度]，為必要值，無效即略過該集合並console.warn
+ * @vue-prop {Function} opt.modelSets[i].getModel 輸入第i個三維模型集合取得模型資料之函數，無引數，回傳{ parts, meshs }或Promise，為必要值，無效即略過該集合並console.warn。首次要顯示時才呼叫，其後換成另一個函數才重新載入，故須給固定之函數。parts各元素為{ key, color }，由上而下排列；meshs與parts等長，各元素為{ position, normal, index }，為數字之型別陣列或陣列：position為各頂點之x(東)、y(北)、z(海拔高)，單位公尺，x與y自origin起算；normal為各頂點之法向；index為各三角形之頂點編號，自外側看為逆時針。資料有誤者整個模型不顯示並console.warn說明是第幾個部位之第幾個元素
+ * @vue-prop {Number} [opt.modelSets[i].scaleZ=1] 輸入第i個三維模型集合的垂直放大倍率數字，預設1，須大於0之有效數字(數字或數字字串)，無效視為未給
+ * @vue-prop {Number} [opt.modelSets[i].lift=0] 輸入第i個三維模型集合的整體抬升高度數字，單位公尺，可為負值，於垂直放大後計算，預設0，有效數字(數字或數字字串)，無效視為未給
+ * @vue-prop {Object} [opt.modelSets[i].parts={}] 輸入第i個三維模型集合各部位之樣式物件，鍵為部位之key，值為{ visible, opacity }，visible為是否顯示布林值(預設true)，opacity為透明度數字(須為0~1之有效數字，預設1)，未列之部位為顯示且不透明，預設{}
+ * @vue-prop {Function} [opt.modelSetsClick=function(){}] 輸入全域三維模型集合的click呼叫函數，引數為{ ev, modelSet, kmodelSet, part, point }，modelSet為{ key, title }，part為所點部位之key，point為所點之模型座標[x,y,z](單位公尺，未含scaleZ與lift)，同一點有點、線、面、GeoJSON或等值線者由該圖徵處理而不呼叫，預設function(){}
  * @vue-event {Boolean} loading - 載入階段開始時送出true、結束時送出false，各一次，根節點之loading屬性同步出現與移除，面板於結束後才顯示。地圖load之後，maplibre首次idle事件、state轉為idle、滿3秒(仍在移動亦然)，任一先到即結束(載入時某一圖層之處理拋錯者console.error記錄，其餘照做，載入階段照常結束)，故結束時圖磚未必已載完，要等圖磚載完者請用maplibre之idle事件。事件送出時根節點屬性與面板尚未重繪，要讀畫面者請等下一次更新($nextTick)；處理函數內可銷毀元件
  * @vue-event {Number} attrib-height - 右下角來源標示行(opt.panelAttribution.type為'bar'時為底部資訊列)之實際高度改變時送出，值為高度(px)，折行時為多行之高，該行不出現時為0(初始即不出現者不送)，供疊在圖台上之自有面板讓位；處理函數內可直接改變其他元素之位置與尺寸，使該行之高度又改變者，於下一次重繪後再送出改變後之高度，每次重繪最多送一次
  * @vue-event {Number} attrib-note-height - opt.panelAttribution.type為'bar'，且不可收合之來源(attributionCollapsible為false)於列內放不下而一直浮於列上時，該文字於底部資訊列上方所占之高度改變時送出，值為高度(px，含與資訊列之間距10)，沒有者為0(初始即沒有者不送)；會自行收起之來源文字與圖資來源面板不計，惟與不可收合者併為一段之文字於收起前暫計在內。疊在圖台上之自有面板可與attrib-height相加後讓位；送出時機同attrib-height
+ * @vue-event {Object} map-error - 地圖建不起來時送出一次，值為{ message, reason }，message為原錯誤內容，reason為'webgl2'(瀏覽器未提供WebGL2)或'other'。此前已依序送出loading之true與false，圖台位置顯示英文說明，可用同名插槽map-error(引數同事件值)改寫。此時沒有地圖：getMapObject()為null，state維持moving，其餘公開方法可呼叫而無作用
  */
 export default {
     components: {
@@ -847,6 +878,7 @@ export default {
         return {
 
             loading: true,
+            mapError: null, //地圖建立失敗者為 { message, reason }, 此時沒有地圖
             state: MOVE_STATE_MOVING, //圖台移動狀態(根節點 state 屬性): 'moving' 移動中(含初次載入至首次 idle)、'idle' 靜止; 由 moveState.mjs 追蹤(非響應式實例屬性 moveState), 規則帳本 R16
 
             map: null,
@@ -859,6 +891,7 @@ export default {
             dbcChangeGeojsonSets: debounce(),
             dbcChangeContourSets: debounce(),
             dbcChangeImageSets: debounce(),
+            dbcChangeModelSets: debounce(),
             dbcChangeItems: debounce(),
 
             wats: [],
@@ -868,6 +901,7 @@ export default {
             projectionTick: 0, //切換投影之次數, 供比例尺重算(中心與層級可能不變)
             currentCenter: [23.5, 121.1],
             currentPitch: 0,
+            maxPitch: 60, //地圖現行之最大傾斜角
             currentBearing: 0,
             zoomRange: null, //地圖現行縮放範圍 { minZoom, maxZoom }(建圖後由地圖讀取, 與 opt 比對以判斷是否需執行期變更)
             zoomWarnKey: '', //minZoom 被忽略(大於 maxZoom)之警告去重鍵(輸入組合), ''=無需警告
@@ -1008,6 +1042,9 @@ export default {
         if (this.styleLoader) {
             this.styleLoader.dispose(); this.styleLoader = null
         }
+        if (this.modelLayer) {
+            this.modelLayer.dispose(); this.modelLayer = null
+        }
         if (this.map && !this.applying) removeMap(this)
     },
     created() {
@@ -1082,7 +1119,7 @@ export default {
 
         /** 3D指北針：模擬俯視角傾斜效果的 CSS transform */
         compass3dDiscStyle() {
-            let tilt = Math.min(this.currentPitch * 0.72, 52)
+            let tilt = Math.min(this.currentPitch * Math.min(0.72, 52 / this.maxPitch), 52) //至多 52 度, 使地圖至最大傾斜角前圓盤仍隨之變化
             return {
                 display: 'inline-block',
                 transform: `perspective(160px) rotateX(${tilt}deg)`,
@@ -1124,7 +1161,19 @@ export default {
             vo.loading = true
             vo.$emit('loading', true)
             if (vo.destroyed) return
-            let map = createMap(vo.$refs.panel, vo.opt)
+            let map = null
+            try {
+                map = createMap(vo.$refs.panel, vo.opt)
+            }
+            catch (err) {
+                console.error('[WMaplibreglVue] createMap error:', err)
+                if (vo.destroyed) return
+                vo.mapError = readMapError(vo.$refs.panel, err)
+                vo.loading = false
+                vo.$emit('loading', false)
+                if (!vo.destroyed) vo.$emit('map-error', { ...vo.mapError })
+                return
+            }
             Object.defineProperty(map, '__v_skip', { value: true, enumerable: false, configurable: true, writable: true }) //同 Vue 2.7 之 markRaw(屬性描述亦同, 使用端仍可再呼叫 markRaw): 不使 Vue 走訪並觀察地圖內部(拖曳每幀新增之物件亦然)
             vo.map = map
             if (vo.destroyed) return removeMap(vo) //建圖時讀取 opt(使用端之存取器)之途中已銷毀
@@ -1152,6 +1201,7 @@ export default {
             })
             vo.currentZoom = vo.map.getZoom()
             vo.zoomRange = { minZoom: vo.map.getMinZoom(), maxZoom: vo.map.getMaxZoom() }
+            vo.maxPitch = computeViewOpt(vo.opt).maxPitch
             //建圖後 opt.zoom(未給/非數值者為預設 6)與地圖實際層級不同(被地圖夾入範圍)時回寫實際層級, 使 opt.zoom 與地圖一致(R12-7);
             //與地圖一致者(含未給 opt.zoom 而預設 6 落在範圍內)不回寫, 不替使用端新增鍵; 不一致卻不回寫, 日後第一次無關之 opt 變更會以過期值 setZoom 而中斷使用者手勢
             let b0 = computeBasicOpt(vo.opt)
@@ -1210,6 +1260,7 @@ export default {
             on('rotate', () => {
                 vo.currentBearing = vo.map.getBearing()
             })
+            on('click', (e) => vo.clickModel(e))
         },
 
         /** 元件根節點(圖台之外框) */
@@ -1478,6 +1529,13 @@ export default {
                 vo.zoomRange = { minZoom: vo.map.getMinZoom(), maxZoom: vo.map.getMaxZoom() } //以地圖實際值為準(套用失敗時不誤記為已套用)
                 vo.currentZoom = vo.map.getZoom()
                 vo.poseEcho.forget()
+            }
+            let { maxPitch } = computeViewOpt(vo.opt)
+            if (vo.map && Number.isFinite(vo.maxPitch) && vo.maxPitch !== maxPitch) { //與 zoomRange 同: 已記錄地圖現行值者才比對
+                vo.maxPitch = maxPitch
+                vo.holdWriteBack = true //小於現行傾斜角者由地圖拉回, 其補發之 moveend 同上不回寫
+                vo.runStep('setMaxPitch', () => vo.map.setMaxPitch(maxPitch)) //使用端自行設定之最小傾斜角大於此值者, 地圖拋錯
+                vo.holdWriteBack = false
             }
             //浮點雜訊不視為變更(R12-4); 範圍變更前後任一與目標不同即視為父層要變更 zoom: 否則範圍把現行層級拉到恰等於目標時 needZoom 為假,
             //僅剩 center 時走 panTo, globe 下 maplibre 會依緯度差調整層級而丟掉父層明給之 zoom(R12-1)
@@ -1755,6 +1813,7 @@ export default {
             each(sets, (v, t) => {
                 steps[t] = () => vo.renderSetsByType(t)
             })
+            if (vo.modelLayer) steps.restoreModels = () => vo.modelLayer.restore() //引擎所留之樣式不含模型(R33)
             vo.runSteps(steps)
         },
 
@@ -1768,10 +1827,11 @@ export default {
             if (isWait('geojsonSets')) vo.runStep('changeGeojsonSets')
             if (isWait('contourSets')) vo.runStep('changeContourSets')
             if (isWait('imageSets')) vo.runStep('changeImageSets')
+            if (isWait('modelSets')) vo.runStep('changeModelSets')
         },
 
         applyAllDataLayers() {
-            each(['renderPointSets', 'renderPolylineSets', 'renderPolygonSets', 'renderGeojsonSets', 'renderContourSets', 'renderImageSets'], (name) => this.runStep(name))
+            each(['renderPointSets', 'renderPolylineSets', 'renderPolygonSets', 'renderGeojsonSets', 'renderContourSets', 'renderImageSets', 'renderModelSets'], (name) => this.runStep(name))
         },
 
         //依「圖徵型別面積序」重新堆疊圖層: image(最底)→contour→polygon→geojson→polyline→point(最頂),
@@ -1784,10 +1844,9 @@ export default {
             if (!style || !isarr(style.layers)) return
             let ids = style.layers.map((l) => l.id).filter((id) => isestr(id))
             //由下到上, 後 moveLayer 者疊在上層(moveLayer 無 beforeId = 移到最頂)
-            let order = ['image-', 'contour-', 'polygon-', 'geojson-', 'polyline-', 'point-']
-            each(order, (prefix) => {
+            each(FEATURE_TYPES, (t, rank) => {
                 each(ids, (lid) => {
-                    if (lid.indexOf(prefix) === 0 && vo.map.getLayer(lid)) vo.map.moveLayer(lid)
+                    if (getFeatureRank(lid) === rank && vo.map.getLayer(lid)) vo.map.moveLayer(lid)
                 })
             })
         },
@@ -1810,8 +1869,7 @@ export default {
         shouldDeferFeatureClick(screenPoint, myType) {
             let vo = this
             if (!vo.displayOrderByType || !vo.map || !screenPoint) return false
-            let rank = { point: 5, polyline: 4, geojson: 3, polygon: 2, contour: 1 }
-            let myRank = rank[myType] || 0
+            let myRank = Math.max(FEATURE_TYPES.indexOf(myType), 0)
             let fs = []
             try {
                 fs = vo.map.queryRenderedFeatures(screenPoint) || []
@@ -1821,10 +1879,7 @@ export default {
             }
             let topRank = 0
             each(fs, (f) => {
-                let lid = (f && f.layer && f.layer.id) || ''
-                each(rank, (r, t) => {
-                    if (r > topRank && lid.indexOf(t + '-') === 0) topRank = r
-                })
+                topRank = Math.max(topRank, getFeatureRank(get(f, 'layer.id')))
             })
             return topRank > myRank //同點有更高優先型別 → 讓位
         },
@@ -2270,6 +2325,7 @@ export default {
                 polygonSets: () => vo.renderPolygonSets(),
                 geojsonSets: () => vo.renderGeojsonSets(),
                 contourSets: () => vo.renderContourSets(),
+                modelSets: () => vo.renderModelSets(),
             }
             if (isfun(m[t])) m[t]()
         },
@@ -2278,6 +2334,66 @@ export default {
             let vo = this
             if (vo.map && vo.mapLoaded) vo.renderSetsByType(t)
             else if (vo.lost) vo.lost.todo[t] = true
+        },
+
+        // -- 三維模型(R33) --
+        changeModelSetsDebounce() {
+            this.dbcChangeModelSets(() => {
+                this.changeModelSets()
+            })
+        },
+        changeModelSets() {
+            this.modelSets = readModelSets(this.opt) //非響應式
+            this.drawSets('modelSets')
+        },
+        renderModelSets() {
+            let vo = this
+            if (!vo.modelLayer) {
+                if (!isearr(vo.modelSets)) return
+                let fun = optReader(vo.opt)('modelEngine', null, isfun, 'a function')
+                if (fun === vo.modelEngineBad) return //同一函數已不能用者不再試, 只說明一次
+                vo.modelEngineBad = fun //非響應式
+                if (fun === null) {
+                    console.warn('[WMaplibreglVue] opt.modelSets 須另給 opt.modelEngine(獨立檔案 w-maplibregl-vue-model), 模型不顯示')
+                    return
+                }
+                let layer = null
+                try {
+                    //插入位置由元件給入: 圖層之次序只由 layerOrder.mjs 認定, 引擎不另存一份
+                    layer = fun(vo.map, { findPlace: findModelPlace, onError: (msg) => console.warn(`[WMaplibreglVue] ${msg}`) })
+                    if (!isfun(get(layer, 'setSets')) || !isfun(get(layer, 'dispose'))) throw new Error('invalid engine')
+                }
+                catch (err) {
+                    console.error('[WMaplibreglVue] opt.modelEngine 不能使用, 模型不顯示:', err)
+                    return
+                }
+                if (vo.destroyed) return layer.dispose() //使用端之函數於其間銷毀元件
+                vo.modelLayer = layer //非響應式
+            }
+            vo.modelLayer.setSets(vo.modelSets)
+        },
+        //點擊模型: 模型在向量圖徵之下, 同一點有向量圖徵者由圖徵處理
+        clickModel(e) {
+            let vo = this
+            let fun = vo.modelLayer ? readClick(vo.opt, 'modelSetsClick') : null
+            if (fun === null) return
+            let r = vo.pickModel(e.point)
+            if (r === null || vo.map.queryRenderedFeatures(e.point).some((f) => getFeatureRank(f.layer.id) > 0)) return
+            fun({ ev: e, ...r })
+        },
+        /**
+         * 取得畫面上一點所見之模型部位
+         *
+         * @memberof WMaplibreglVue
+         * @param {Object} point 輸入畫面位置物件，含x、y，單位px，原點為地圖左上角，例如maplibre事件之point
+         * @returns {Object|null} 回傳物件，含modelSet({ key, title })、kmodelSet(於opt.modelSets之索引)、part(部位之key)、point(模型座標[x,y,z]，單位公尺，未含scaleZ與lift)，該處沒有模型者回傳null
+         */
+        pickModel(point) {
+            let vo = this
+            let r = vo.modelLayer ? vo.modelLayer.pick(point) : null
+            if (!r) return null
+            let { k, key, title } = vo.modelSets.find((v) => v.id === r.id)
+            return { modelSet: { key, title }, kmodelSet: k, part: r.part, point: r.point }
         },
 
         //圖層面板之操作與 modifyItemsVisible, 執行前皆須呼叫(R28): 使用端已改清單而元件尚未處理者(監看或防抖未到), 先以同一處理路徑處理完,
@@ -2567,6 +2683,9 @@ export default {
 .clsCorner-bottomright { bottom:10px; right:10px; align-items:flex-end; }
 
 .clsPanel { display:flex; flex-direction:column; padding:3px 8px; box-shadow:0 0 15px rgba(0,0,0,0.2); border-radius:5px; font-size:0.8rem; font-family:'Microsoft JhengHei','Avenir','Helvetica'; }
+
+/* 地圖建立失敗之說明 */
+.clsMapError { position:absolute; top:0; right:0; bottom:0; left:0; box-sizing:border-box; padding:16px; display:flex; align-items:center; justify-content:center; text-align:center; }
 
 /* 橫排之地圖資訊區所在之列(上或下): 左右兩角同處一彈性容器, 另一角先占其寬, 橫排區塊於剩餘之寬度內折行, 剩餘寬度放不下一個項目者改為自成一列, 不蓋住另一角之面板; 另一列之兩角不變.
    容器與圖台同大且不攔滑鼠; 底部資訊列不參與排列 */

@@ -34,6 +34,7 @@ const GOTO_APP_SITES = {
     'e2e-displayorder.test.mjs': 1,
     'e2e-hover.test.mjs': 1,
     'e2e-labelsbar.test.mjs': 1, //範例頁一案; 其餘各案經 mountHost
+    'e2e-model.test.mjs': 1,
     'e2e-numopts.test.mjs': 1,
     'e2e-opacity.test.mjs': 1,
     'e2e-popupresize.test.mjs': 1,
@@ -48,7 +49,7 @@ const MOUNT_HOST_SITES = ['e2e-attribution.test.mjs', 'e2e-attributionbar.test.m
 const ABORT_ALL_SITES = ['e2e-diffpath.test.mjs', 'e2e-numopts.test.mjs', 'e2e-popupresize.test.mjs']
 const OWN_PAGE_SITES = ['e2e-fileprotocol.test.mjs']
 //於內建底圖(style 型, 圖層晚於首次 idle 加入)之頁面截圖或點擊者
-const BASE_MAP_READY_SITES = ['tools/e2eMount.mjs', 'e2e-displayorder.test.mjs', 'e2e-hover.test.mjs', 'e2e-runtime.test.mjs']
+const BASE_MAP_READY_SITES = ['tools/e2eMount.mjs', 'e2e-displayorder.test.mjs', 'e2e-hover.test.mjs', 'e2e-model.test.mjs', 'e2e-runtime.test.mjs']
 
 let listE2eFiles = () => fs.readdirSync(fdTest).filter((f) => /^e2e-.*\.test\.mjs$/.test(f)).sort()
 let countOf = (src, re) => (src.match(re) || []).length
@@ -78,7 +79,7 @@ describe('unit-e2eGoto', function() {
         assert.deepStrictEqual(hits, [], 'G1: 程式碼中不得以 networkidle 為載入條件(首頁預設範例載入遠端底圖, 取決於外網)')
     })
 
-    it('G2 首頁進場: 15 檔以共用 gotoApp(page)(其中 6 檔只經 mountHost)進場且不另寫 page.goto(baseUrl; 全部 e2e 之 page.goto(baseUrl 載入條件只可為 domcontentloaded', function() {
+    it('G2 首頁進場: 16 檔以共用 gotoApp(page)(其中 6 檔只經 mountHost)進場且不另寫 page.goto(baseUrl; 全部 e2e 之 page.goto(baseUrl 載入條件只可為 domcontentloaded', function() {
         for (let [f, n] of Object.entries(GOTO_APP_SITES)) {
             let code = stripComments(rd(f))
             assert.ok(/import \{[^}]*\bgotoApp\b[^}]*\} from '\.\/tools\/e2e-setup\.mjs'/.test(code), `G2: ${f} 須自 e2e-setup 匯入 gotoApp`)

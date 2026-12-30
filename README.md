@@ -16,9 +16,10 @@ A vue2 wrapper for maplibre-gl.
 ## 何時用 / 不適用
 
 - 適用:以單一 `opt` 顯示底圖(raster、wms、vector、style)、點線面、GeoJSON、影像與等值線圖層,含各類面板
+- 適用:把以公尺為單位的三維網格(地層、隧道、建物等)放在地圖上,見[三維模型](#三維模型optmodelsets)
 - 適用:需要 3D 地形、地球投影、點聚合、底圖清單中疊加層之透明度即時預覽,或讓 e2e 以 `state` 屬性判斷圖台是否靜止
 - 不適用:只要輕量 2D Leaflet 地圖者,請用 w-leaflet-vue
-- 不適用:座標轉換、內插等地理計算請用 w-gis;三維模型(STL、VTP)檢視請用 w-threejs-vue
+- 不適用:座標轉換、內插等地理計算請用 w-gis;不需要地圖的三維模型(STL、VTP)檢視請用 w-threejs-vue
 
 ## API 一覽
 
@@ -26,7 +27,7 @@ A vue2 wrapper for maplibre-gl.
 
 | 名稱 | 參數 | 說明 |
 | --- | --- | --- |
-| WMaplibreglVue | [opt], [opt.center], [opt.zoom], [opt.minZoom], [opt.maxZoom], [opt.panelBackgroundColor], [opt.projection], [opt.displayOrderByType], [opt.popupPosition], [opt.tooltipPosition], [opt.panelsOrder], [opt.popupResize], [opt.popupResize.resizable], [opt.popupResize.resizeModes], [opt.popupResize.minWidth], [opt.popupResize.minHeight], [opt.popupResize.width], [opt.popupResize.height], [opt.clusterPoints], [opt.clusterPointsRadius], [opt.clusterPointsMaxZoom], [opt.clusterPointsLevelNum], [opt.clusterPointsLevelValues], [opt.clusterPointsLevelRadius], [opt.clusterPointsLevelFillColors], [opt.clusterPointsLevelLineColors], [opt.clusterPointsLevelLineWidths], [opt.clusterPointsLevelTextSizes], [opt.clusterPointsLevelTextColors], [opt.panelBaseMaps.show], [opt.panelBaseMaps.baseMaps], [opt.panelBaseMaps.baseMaps[i].name], [opt.panelBaseMaps.baseMaps[i].url], [opt.panelBaseMaps.baseMaps[i].type], [opt.panelBaseMaps.baseMaps[i].colorShade], [opt.panelBaseMaps.baseMaps[i].visible], [opt.panelBaseMaps.baseMaps[i].opacity], [opt.panelBaseMaps.baseMaps[i].layerType], [opt.panelBaseMaps.baseMaps[i].layer], [opt.panelBaseMaps.baseMaps[i].layers], [opt.panelBaseMaps.baseMaps[i].maxzoom], [opt.panelBaseMaps.baseMaps[i].minzoom], [opt.panelBaseMaps.baseMaps[i].attribution], [opt.panelBaseMaps.baseMaps[i].attributionInline], [opt.panelBaseMaps.baseMaps[i].attributionCollapsible], [opt.panelBaseMaps.baseMaps[i].logo], [opt.panelBaseMaps.baseMaps[i].logo.src], [opt.panelBaseMaps.baseMaps[i].logo.width], [opt.panelBaseMaps.baseMaps[i].logo.height], [opt.panelBaseMaps.baseMaps[i].logo.href], [opt.panelBaseMaps.baseMaps[i].logo.title], [opt.panelBaseMaps.baseMaps[i].colorFillExtrusion], [opt.panelBaseMaps.position], [opt.panelBaseMaps.width], [opt.panelBaseMaps.maxWidth], [opt.panelBaseMaps.height], [opt.panelBaseMaps.maxHeight], [opt.panelBaseMaps.stopWheel], [opt.panelBaseMaps.terrainMap], [opt.panelBaseMaps.terrainMap.terrainSource.url], [opt.panelBaseMaps.terrainMap.terrainSource.encoding], [opt.panelBaseMaps.terrainMap.terrainSource.tileSize], [opt.panelBaseMaps.terrainMap.terrainSource.maxzoom], [opt.panelBaseMaps.terrainMap.terrainSource.attribution], [opt.panelBaseMaps.terrainMap.exaggeration], [opt.panelBaseMaps.terrainMap.hillshadeSource], [opt.panelBaseMaps.terrainMap.hillshadeExaggeration], [opt.panelLabels.show], [opt.panelLabels.position], [opt.panelLabels.type], [opt.panelLabels.backgroundColor], [opt.panelLabels.lineColor], [opt.panelLabels.textColor], [opt.panelLabels.textColorSecondary], [opt.panelLabels.title], [opt.panelLabels.lng], [opt.panelLabels.lat], [opt.panelLabels.zoom], [opt.panelLabels.zoomDigits], [opt.panelLabels.useItems], [opt.panelLabels.width], [opt.panelLabels.maxWidth], [opt.panelLabels.height], [opt.panelLabels.maxHeight], [opt.panelCompassRose.show], [opt.panelCompassRose.position], [opt.panelCompassRose.size], [opt.panelCompassRose.withPanel], [opt.panelCompassRose.iconSrcLight], [opt.panelCompassRose.iconSrcDark], [opt.panelCompassRose.iconSrc], [opt.panelCompass3d.show], [opt.panelCompass3d.position], [opt.panelCompass3d.size], [opt.panelCompass3d.text.faceNorth], [opt.panelCompass3d.text.reset2d], [opt.panelZoom.show], [opt.panelZoom.position], [opt.panelZoom.backgroundColor], [opt.panelZoom.backgroundColorHover], [opt.panelZoom.iconColor], [opt.panelZoom.iconColorHover], [opt.panelZoom.lineColor], [opt.panelZoom.text.zoomIn], [opt.panelZoom.text.zoomOut], [opt.panelScale.show], [opt.panelScale.position], [opt.panelAttribution.type], [opt.panelAttribution.inlineKinds], [opt.panelAttribution.showMs], [opt.panelAttribution.height], [opt.panelAttribution.maxWidth], [opt.panelAttribution.maxHeight], [opt.panelAttribution.backgroundColor], [opt.panelAttribution.lineColor], [opt.panelAttribution.textColor], [opt.panelAttribution.textColorSecondary], [opt.panelAttribution.iconColorActive], [opt.panelAttribution.text], [opt.panelItems.show], [opt.panelItems.position], [opt.panelItems.width], [opt.panelItems.maxWidth], [opt.panelItems.height], [opt.panelItems.maxHeight], [opt.panelItems.stopWheel], [opt.panelLegends.show], [opt.panelLegends.position], [opt.panelLegends.width], [opt.panelLegends.maxWidth], [opt.panelLegends.height], [opt.panelLegends.maxHeight], [opt.pointSets], [opt.pointSets[i].title], [opt.pointSets[i].msg], [opt.pointSets[i].key], [opt.pointSets[i].order], [opt.pointSets[i].visible], [opt.pointSets[i].type], [opt.pointSets[i].lineColor], [opt.pointSets[i].lineWidth], [opt.pointSets[i].fillColor], [opt.pointSets[i].size], [opt.pointSets[i].iconSrc], [opt.pointSets[i].iconSize], [opt.pointSets[i].iconAnchor], [opt.pointSets[i].popupAnchor], [opt.pointSets[i].tooltipAnchor], [opt.pointSets[i].points], [opt.pointSets[i].points[j].latLng], [opt.pointSets[i].points[j].title], [opt.pointSets[i].points[j].msg], [opt.pointSets[i].points[j].type], [opt.pointSets[i].points[j].lineColor], [opt.pointSets[i].points[j].lineWidth], [opt.pointSets[i].points[j].fillColor], [opt.pointSets[i].points[j].size], [opt.pointSets[i].points[j].iconSrc], [opt.pointSets[i].points[j].iconSize], [opt.pointSets[i].points[j].iconAnchor], [opt.pointSets[i].points[j].popupAnchor], [opt.pointSets[i].points[j].tooltipAnchor], [opt.pointSetsClick], [opt.polylineSets], [opt.polylineSets[i].title], [opt.polylineSets[i].msg], [opt.polylineSets[i].order], [opt.polylineSets[i].visible], [opt.polylineSets[i].lineColor], [opt.polylineSets[i].lineWidth], [opt.polylineSets[i].latLngs], [opt.polylineSetsClick], [opt.polygonSets], [opt.polygonSets[i].title], [opt.polygonSets[i].msg], [opt.polygonSets[i].order], [opt.polygonSets[i].visible], [opt.polygonSets[i].lineColor], [opt.polygonSets[i].lineWidth], [opt.polygonSets[i].fillColor], [opt.polygonSets[i].latLngs], [opt.polygonSetsClick], [opt.geojsonSets], [opt.geojsonSets[i].title], [opt.geojsonSets[i].msg], [opt.geojsonSets[i].order], [opt.geojsonSets[i].visible], [opt.geojsonSets[i].lineColor], [opt.geojsonSets[i].lineWidth], [opt.geojsonSets[i].fillColor], [opt.geojsonSets[i].geojson], [opt.geojsonSetsClick], [opt.contourSets], [opt.contourSets[i].title], [opt.contourSets[i].msg], [opt.contourSets[i].legendMsg], [opt.contourSets[i].order], [opt.contourSets[i].visible], [opt.contourSets[i].points], [opt.contourSets[i].thresholds], [opt.contourSets[i].gradient], [opt.contourSets[i].getColor], [opt.contourSets[i].lineColor], [opt.contourSets[i].lineWidth], [opt.contourSets[i].fillOpacity], [opt.contourSets[i].lineColorHover], [opt.contourSets[i].lineWidthHover], [opt.contourSets[i].fillOpacityHover], [opt.contourSets[i].changeStyleWhenHover], [opt.contourSets[i].legendNumDig], [opt.contourSets[i].legendTextFormater], [opt.contourSets[i].legendTextExtra], [opt.contourSets[i].polygonClipOuter], [opt.contourSets[i].polygonsClipInner], [opt.contourSets[i].polygonsContainInner], [opt.contourSetsClick], [opt.imageSets], [opt.imageSets[i].title], [opt.imageSets[i].msg], [opt.imageSets[i].key], [opt.imageSets[i].order], [opt.imageSets[i].visible], [opt.imageSets[i].image], [opt.imageSets[i].opacity] | WMaplibreglVue2 - 使用 MapLibre GL JS 重構的地圖組件（Vue 2） 事件:loading、attrib-height、attrib-note-height |
+| WMaplibreglVue | [opt], [opt.center], [opt.zoom], [opt.minZoom], [opt.maxZoom], [opt.panelBackgroundColor], [opt.projection], [opt.maxPitch], [opt.antialias], [opt.displayOrderByType], [opt.popupPosition], [opt.tooltipPosition], [opt.panelsOrder], [opt.popupResize], [opt.popupResize.resizable], [opt.popupResize.resizeModes], [opt.popupResize.minWidth], [opt.popupResize.minHeight], [opt.popupResize.width], [opt.popupResize.height], [opt.clusterPoints], [opt.clusterPointsRadius], [opt.clusterPointsMaxZoom], [opt.clusterPointsLevelNum], [opt.clusterPointsLevelValues], [opt.clusterPointsLevelRadius], [opt.clusterPointsLevelFillColors], [opt.clusterPointsLevelLineColors], [opt.clusterPointsLevelLineWidths], [opt.clusterPointsLevelTextSizes], [opt.clusterPointsLevelTextColors], [opt.panelBaseMaps.show], [opt.panelBaseMaps.baseMaps], [opt.panelBaseMaps.baseMaps[i].name], [opt.panelBaseMaps.baseMaps[i].url], [opt.panelBaseMaps.baseMaps[i].type], [opt.panelBaseMaps.baseMaps[i].colorShade], [opt.panelBaseMaps.baseMaps[i].visible], [opt.panelBaseMaps.baseMaps[i].opacity], [opt.panelBaseMaps.baseMaps[i].layerType], [opt.panelBaseMaps.baseMaps[i].layer], [opt.panelBaseMaps.baseMaps[i].layers], [opt.panelBaseMaps.baseMaps[i].maxzoom], [opt.panelBaseMaps.baseMaps[i].minzoom], [opt.panelBaseMaps.baseMaps[i].attribution], [opt.panelBaseMaps.baseMaps[i].attributionInline], [opt.panelBaseMaps.baseMaps[i].attributionCollapsible], [opt.panelBaseMaps.baseMaps[i].logo], [opt.panelBaseMaps.baseMaps[i].logo.src], [opt.panelBaseMaps.baseMaps[i].logo.width], [opt.panelBaseMaps.baseMaps[i].logo.height], [opt.panelBaseMaps.baseMaps[i].logo.href], [opt.panelBaseMaps.baseMaps[i].logo.title], [opt.panelBaseMaps.baseMaps[i].colorFillExtrusion], [opt.panelBaseMaps.position], [opt.panelBaseMaps.width], [opt.panelBaseMaps.maxWidth], [opt.panelBaseMaps.height], [opt.panelBaseMaps.maxHeight], [opt.panelBaseMaps.stopWheel], [opt.panelBaseMaps.terrainMap], [opt.panelBaseMaps.terrainMap.terrainSource.url], [opt.panelBaseMaps.terrainMap.terrainSource.encoding], [opt.panelBaseMaps.terrainMap.terrainSource.tileSize], [opt.panelBaseMaps.terrainMap.terrainSource.maxzoom], [opt.panelBaseMaps.terrainMap.terrainSource.attribution], [opt.panelBaseMaps.terrainMap.exaggeration], [opt.panelBaseMaps.terrainMap.hillshadeSource], [opt.panelBaseMaps.terrainMap.hillshadeExaggeration], [opt.panelLabels.show], [opt.panelLabels.position], [opt.panelLabels.type], [opt.panelLabels.backgroundColor], [opt.panelLabels.lineColor], [opt.panelLabels.textColor], [opt.panelLabels.textColorSecondary], [opt.panelLabels.title], [opt.panelLabels.lng], [opt.panelLabels.lat], [opt.panelLabels.zoom], [opt.panelLabels.zoomDigits], [opt.panelLabels.useItems], [opt.panelLabels.width], [opt.panelLabels.maxWidth], [opt.panelLabels.height], [opt.panelLabels.maxHeight], [opt.panelCompassRose.show], [opt.panelCompassRose.position], [opt.panelCompassRose.size], [opt.panelCompassRose.withPanel], [opt.panelCompassRose.iconSrcLight], [opt.panelCompassRose.iconSrcDark], [opt.panelCompassRose.iconSrc], [opt.panelCompass3d.show], [opt.panelCompass3d.position], [opt.panelCompass3d.size], [opt.panelCompass3d.text.faceNorth], [opt.panelCompass3d.text.reset2d], [opt.panelZoom.show], [opt.panelZoom.position], [opt.panelZoom.backgroundColor], [opt.panelZoom.backgroundColorHover], [opt.panelZoom.iconColor], [opt.panelZoom.iconColorHover], [opt.panelZoom.lineColor], [opt.panelZoom.text.zoomIn], [opt.panelZoom.text.zoomOut], [opt.panelScale.show], [opt.panelScale.position], [opt.panelAttribution.type], [opt.panelAttribution.inlineKinds], [opt.panelAttribution.showMs], [opt.panelAttribution.height], [opt.panelAttribution.maxWidth], [opt.panelAttribution.maxHeight], [opt.panelAttribution.backgroundColor], [opt.panelAttribution.lineColor], [opt.panelAttribution.textColor], [opt.panelAttribution.textColorSecondary], [opt.panelAttribution.iconColorActive], [opt.panelAttribution.text], [opt.panelItems.show], [opt.panelItems.position], [opt.panelItems.width], [opt.panelItems.maxWidth], [opt.panelItems.height], [opt.panelItems.maxHeight], [opt.panelItems.stopWheel], [opt.panelLegends.show], [opt.panelLegends.position], [opt.panelLegends.width], [opt.panelLegends.maxWidth], [opt.panelLegends.height], [opt.panelLegends.maxHeight], [opt.pointSets], [opt.pointSets[i].title], [opt.pointSets[i].msg], [opt.pointSets[i].key], [opt.pointSets[i].order], [opt.pointSets[i].visible], [opt.pointSets[i].type], [opt.pointSets[i].lineColor], [opt.pointSets[i].lineWidth], [opt.pointSets[i].fillColor], [opt.pointSets[i].size], [opt.pointSets[i].iconSrc], [opt.pointSets[i].iconSize], [opt.pointSets[i].iconAnchor], [opt.pointSets[i].popupAnchor], [opt.pointSets[i].tooltipAnchor], [opt.pointSets[i].points], [opt.pointSets[i].points[j].latLng], [opt.pointSets[i].points[j].title], [opt.pointSets[i].points[j].msg], [opt.pointSets[i].points[j].type], [opt.pointSets[i].points[j].lineColor], [opt.pointSets[i].points[j].lineWidth], [opt.pointSets[i].points[j].fillColor], [opt.pointSets[i].points[j].size], [opt.pointSets[i].points[j].iconSrc], [opt.pointSets[i].points[j].iconSize], [opt.pointSets[i].points[j].iconAnchor], [opt.pointSets[i].points[j].popupAnchor], [opt.pointSets[i].points[j].tooltipAnchor], [opt.pointSetsClick], [opt.polylineSets], [opt.polylineSets[i].title], [opt.polylineSets[i].msg], [opt.polylineSets[i].order], [opt.polylineSets[i].visible], [opt.polylineSets[i].lineColor], [opt.polylineSets[i].lineWidth], [opt.polylineSets[i].latLngs], [opt.polylineSetsClick], [opt.polygonSets], [opt.polygonSets[i].title], [opt.polygonSets[i].msg], [opt.polygonSets[i].order], [opt.polygonSets[i].visible], [opt.polygonSets[i].lineColor], [opt.polygonSets[i].lineWidth], [opt.polygonSets[i].fillColor], [opt.polygonSets[i].latLngs], [opt.polygonSetsClick], [opt.geojsonSets], [opt.geojsonSets[i].title], [opt.geojsonSets[i].msg], [opt.geojsonSets[i].order], [opt.geojsonSets[i].visible], [opt.geojsonSets[i].lineColor], [opt.geojsonSets[i].lineWidth], [opt.geojsonSets[i].fillColor], [opt.geojsonSets[i].geojson], [opt.geojsonSetsClick], [opt.contourSets], [opt.contourSets[i].title], [opt.contourSets[i].msg], [opt.contourSets[i].legendMsg], [opt.contourSets[i].order], [opt.contourSets[i].visible], [opt.contourSets[i].points], [opt.contourSets[i].thresholds], [opt.contourSets[i].gradient], [opt.contourSets[i].getColor], [opt.contourSets[i].lineColor], [opt.contourSets[i].lineWidth], [opt.contourSets[i].fillOpacity], [opt.contourSets[i].lineColorHover], [opt.contourSets[i].lineWidthHover], [opt.contourSets[i].fillOpacityHover], [opt.contourSets[i].changeStyleWhenHover], [opt.contourSets[i].legendNumDig], [opt.contourSets[i].legendTextFormater], [opt.contourSets[i].legendTextExtra], [opt.contourSets[i].polygonClipOuter], [opt.contourSets[i].polygonsClipInner], [opt.contourSets[i].polygonsContainInner], [opt.contourSetsClick], [opt.imageSets], [opt.imageSets[i].title], [opt.imageSets[i].msg], [opt.imageSets[i].key], [opt.imageSets[i].order], [opt.imageSets[i].visible], [opt.imageSets[i].image], [opt.imageSets[i].opacity], [opt.modelEngine], [opt.modelSets], [opt.modelSets[i].key], [opt.modelSets[i].title], [opt.modelSets[i].visible], opt.modelSets[i].origin, opt.modelSets[i].getModel, [opt.modelSets[i].scaleZ], [opt.modelSets[i].lift], [opt.modelSets[i].parts], [opt.modelSetsClick] | WMaplibreglVue2 - 使用 MapLibre GL JS 重構的地圖組件（Vue 2） 事件:loading、attrib-height、attrib-note-height、map-error |
 
 <!-- wpt:api:end -->
 
@@ -106,7 +107,7 @@ onLoading(loading) {
 
 顯示卡重置、裝置休眠或同一頁的地圖太多時,瀏覽器會收回地圖的 WebGL 繪圖環境(`webglcontextlost`),地圖變成空白;通常隨後恢復(`webglcontextrestored`),地圖自行重建。元件已處理這段期間,使用端照常更改 `opt`、呼叫方法即可:
 
-- **恢復後以當下的 `opt` 為準**。期間更改的底圖、資料圖層、顯隱、地形、投影、叢集設定,於恢復後補上;沒有更改者與遺失前相同,使用端先前自行加入的圖層也還在(`type` 為 `'custom'` 者除外,引擎不保存,請於 `style.load` 事件後加回)。
+- **恢復後以當下的 `opt` 為準**。期間更改的底圖、資料圖層、顯隱、地形、投影、叢集設定,於恢復後補上;沒有更改者與遺失前相同,使用端先前自行加入的圖層也還在(`type` 為 `'custom'` 者除外,引擎不保存,請於 `style.load` 事件後加回)。[三維模型](#三維模型optmodelsets)由元件加回,不重新載入。
 - 期間面板照常可操作。`opt.zoom`、`opt.center`、`opt.minZoom`、`opt.maxZoom` 照常生效與寫回,但平移等動畫到恢復後才進行。期間更改投影者,恢復前所給的位姿仍受原投影的範圍限制。
 - 底圖的樣式檔、點的圖標在期間才下載完成者,恢復後顯示;期間下載失敗的樣式檔,恢復後立即重新下載。
 - 期間不要直接對 `getMapObject()` 加入來源、圖層、圖片或更改投影:maplibre 會改用空白樣式,恢復後全部圖層消失。請等地圖的 `style.load` 事件(恢復後發出)再做。
@@ -116,6 +117,27 @@ onLoading(loading) {
 | `state` | 遺失本身不改變其值。期間移動地圖者照常轉為 `moving`;地圖停止繪製而沒有 `idle` 事件,故停下 3000ms 後才轉為 `idle`,動畫尚未走完者維持 `moving` | 地圖重設尺寸而轉為 `moving`,重建並繪製完成後轉為 `idle` |
 | `loading` | 不重新出現。地圖載入完成前即遺失者維持 `loading` | 地圖載入完成前即遺失者,恢復並載入後才結束;其餘不變 |
 | `previewOverlayOpacity` | 回傳 `false` | 照常 |
+
+## 地圖建不起來(`map-error` 事件)
+
+瀏覽器沒有 WebGL2(例如停用了硬體加速)等情形,地圖無法建立。元件依序送出 `loading` 的 `true`、`false` 與 `map-error`,並在圖台的位置顯示說明(晚於 1.0.156 的版本起;1.0.156 與更早的版本停在載入中而沒有說明)。
+
+| `map-error` 的值 | 說明 |
+| --- | --- |
+| `reason` | `'webgl2'`:瀏覽器未提供 WebGL2;`'other'`:其他原因 |
+| `message` | 原錯誤內容,供記錄用 |
+
+預設的說明為英文,可用同名插槽改寫,插槽的引數同事件的值:
+
+```vue
+<w-maplibregl-vue :opt="opt" @map-error="onMapError">
+    <template v-slot:map-error="{ reason }">
+        {{ reason === 'webgl2' ? '此瀏覽器不支援 WebGL2,無法顯示地圖' : '地圖無法顯示,請洽系統管理者' }}
+    </template>
+</w-maplibregl-vue>
+```
+
+此時沒有地圖:`getMapObject()` 為 `null`,四角的面板不出現,更改 `opt` 與呼叫其他公開方法不拋錯也沒有作用。**`state` 屬性一直是 `moving`**,等待 `idle` 的程式(例如 e2e)請同時等 `map-error`。要再試一次,請重新掛載元件。
 
 ## 來源標示行之高度(`attrib-height` 事件)
 
@@ -268,6 +290,190 @@ slider.addEventListener('change', (e) => {
 - 若預覽後未提交,而底圖因 `opt` 變更被增量更新或重新套用(可見性、順序、`opacity`、`colorFillExtrusion` 或其他欄位變更),該圖層會回到已提交的值。
 - 預覽不論該疊加層是否可見都會設定繪製屬性;之後切換為可見時,顯示的是最後一次預覽的值,因此預覽應以提交收尾。
 
+## 三維模型(`opt.modelSets`)
+
+把以公尺為單位的三維網格(地層、隧道、建物等)放在地圖上,可逐部位開關、調整透明度與點選。繪製引擎(three.js)為另一個檔案,由使用端以 `opt.modelEngine` 給入;沒有用到三維模型的頁面不必載入。
+
+```vue
+<template>
+    <w-maplibregl-vue style="width:800px; height:500px;" :opt="opt"></w-maplibregl-vue>
+</template>
+
+<script>
+import WMaplibreglVue from 'w-maplibregl-vue'
+import modelEngine from 'w-maplibregl-vue/dist/w-maplibregl-vue-model.umd.js'
+
+// 一個方塊: x 向東、y 向北、z 向上, 單位公尺, 由 origin 起算; 各面的頂點自外側看為逆時針
+function genBox([x0, y0, z0], [x1, y1, z1]) {
+    let faces = [
+        { n: [0, 0, 1], vs: [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]] }, // 上
+        { n: [0, 0, -1], vs: [[x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [x1, y0, z0]] }, // 下(與上面的切法相同)
+        { n: [0, -1, 0], vs: [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]] }, // 南
+        { n: [0, 1, 0], vs: [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]] }, // 北
+        { n: [1, 0, 0], vs: [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]] }, // 東
+        { n: [-1, 0, 0], vs: [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]] }, // 西
+    ]
+    return {
+        position: Float32Array.from(faces.flatMap((f) => f.vs.flat())),
+        normal: Float32Array.from(faces.flatMap((f) => f.vs.flatMap(() => f.n))),
+        index: Uint32Array.from(faces.flatMap((f, i) => [0, 1, 2, 0, 2, 3].map((k) => i * 4 + k))),
+    }
+}
+
+// 兩層地層: 表土厚 60 公尺, 其下為岩層; 兩者共用高程 -60 的界面
+function getModel() {
+    return {
+        parts: [
+            { key: 'soil', color: '#c99a5b' },
+            { key: 'rock', color: '#6b7280' },
+        ],
+        meshs: [
+            genBox([-500, -500, -60], [500, 500, 0]),
+            genBox([-500, -500, -300], [500, 500, -60]),
+        ],
+    }
+}
+
+export default {
+    components: { WMaplibreglVue },
+    data: function() {
+        return {
+            opt: {
+                center: [23.93, 120.92],
+                zoom: 14,
+                maxPitch: 85, // 可以更斜的角度觀看
+                modelEngine,
+                modelSets: [
+                    {
+                        key: 'strata',
+                        title: '地層',
+                        origin: [23.93, 120.92], // 模型座標 (0, 0) 所在的 [緯度, 經度]
+                        getModel, // 給固定的函數, 不要在此寫成 () => {...} 後每次更新都換新的
+                        visible: true,
+                        parts: {
+                            soil: { visible: true, opacity: 1 },
+                            rock: { visible: true, opacity: 1 },
+                        },
+                    },
+                ],
+                modelSetsClick: ({ part, point }) => {
+                    console.log(part, `高程 ${point[2]} 公尺`)
+                },
+            },
+        }
+    },
+}
+</script>
+```
+
+以按住滑鼠右鍵拖曳(或 `getMapObject().jumpTo({ pitch: 60 })`)傾斜地圖,即可看到側面。不以打包工具使用者,在 `w-maplibregl-vue.umd.js` 之外另載入 `w-maplibregl-vue-model.umd.js`,引擎為 `window['w-maplibregl-vue-model']`;沒有給 `modelEngine` 者模型不顯示,主控台有說明。
+
+### 模型的設定
+
+`opt.modelSets` 各元素:
+
+| 鍵 | 說明 | 預設 |
+| --- | --- | --- |
+| `origin` | 必要。模型座標 `(0, 0)` 所在的 `[緯度, 經度]` | |
+| `getModel` | 必要。回傳模型資料的函數,可為非同步。首次要顯示時才呼叫(`visible` 為 `false` 者不呼叫),其後只在換成另一個函數時重新載入 | |
+| `key` | 識別名稱,須不重複。沒有給者以陣列的位置識別,調換次序時會重新載入 | |
+| `title` | 標題,點選時傳回 | `''` |
+| `visible` | 是否顯示 | `true` |
+| `scaleZ` | 垂直放大倍率,須大於 0 | `1` |
+| `lift` | 整體抬升的公尺數,可為負值。先放大再抬升 | `0` |
+| `parts` | 各部位的樣式,鍵為部位的 `key`,值為 `{ visible, opacity }`。沒有列出的部位為顯示、不透明 | |
+
+`getModel` 回傳 `{ parts, meshs }`,兩者等長,同一位置為同一個部位:
+
+| 鍵 | 說明 |
+| --- | --- |
+| `parts[i]` | `{ key, color }`。請由上而下排列,半透明時依此次序疊合。`color` 沒有給或無法解析者為 `#999999` |
+| `meshs[i].position` | 各頂點的 `x, y, z`(東、北、上)依序排成一列,單位公尺,見[座標](#模型的座標) |
+| `meshs[i].normal` | 各頂點的法向,長度同 `position`,只取方向。全為 0 者沒有明暗變化 |
+| `meshs[i].index` | 各三角形的三個頂點編號,自外側看為**逆時針**。方向相反的三角形自外側看不到 |
+
+- 資料以 `Float32Array`(`position`、`normal`)與 `Uint32Array`(`index`)最省時間與記憶體。其他數字的型別陣列與一般陣列也可以,會轉換一份;`normal` 給 `Int16Array` 者直接使用。`DataView` 與 `BigInt64Array` 不接受。
+- 每個部位請給封閉的網格。相鄰部位的界面兩邊各給一份,頂點座標(差 1 公厘內)與三角形的切法皆相同、方向相反:元件只畫看得到的一面,關閉上面的部位即看到下面部位的表面。切法不同者(例如同一個四邊形,兩邊切在不同的對角線)畫面相同,但界面在看不到時也會畫,較慢。
+- 資料有誤者(索引超出頂點數、座標不是有限數等),整個模型不顯示,主控台說明是第幾個部位的第幾個元素,例如 `modelSets[0].getModel: meshs[1].index[3] 超出頂點數 24`。不印出資料內容。
+- 部位的 `key` 重複者共用同一組樣式,主控台有說明。
+- 要換模型,換掉 `getModel`;只改 `parts`、`scaleZ`、`lift`、`origin`、`visible` 者不重新載入。資料不放進 `opt`,元件也不讀取其內容,故改其他設定時不因模型大小而變慢。
+
+### 模型的座標
+
+`x` 為真東、`y` 為真北、`z` 為海拔高,皆為公尺;`x`、`y` 自 `origin` 起算,依 WGS84 橢球換算到地圖。
+
+**原點放在模型中央,座標給相對於原點的公尺,不要直接給大地座標**:顯示卡以單精度計算,在 270 萬公尺處只能分辨 0.25 公尺。絕對值超過 100 萬公尺者視為有誤而不顯示。
+
+由平面投影座標相減者,方格北與真北有一個夾角,離中央經線愈遠愈大。以臺灣的二度分帶(中央經線 121 度,尺度 0.9999)為例,離中央經線 1 度、緯度 24 度處,夾角為 0.41 度,10 公里遠處差 71 公尺。請先轉正:
+
+```js
+let [lat0, lng0] = [23.93, 120.92] // origin
+let [E0, N0] = [241856.3, 2647273.2] // origin 的平面投影座標
+let g = (lng0 - 121) * Math.PI / 180 * Math.sin(lat0 * Math.PI / 180) // 夾角
+let toLocal = (E, N) => {
+    let [dx, dy] = [(E - E0) / 0.9999, (N - N0) / 0.9999]
+    return [dx * Math.cos(g) + dy * Math.sin(g), dy * Math.cos(g) - dx * Math.sin(g)]
+}
+```
+
+模型以原點處的平面近似地面,離原點愈遠,與真實位置差得愈多。下表為北緯 24 度、以原點為中心的正方形模型,各值為邊的中點/四角的最大差(公尺);範圍較大的模型請切成數塊,各給自己的原點:
+
+| 半寬 | 平面投影時的水平差 | 地球投影時離開地面的高度 |
+| --- | --- | --- |
+| 1 公里 | 0.03 / 0.07 | 0.08 / 0.16 |
+| 5 公里 | 0.9 / 1.8 | 2.0 / 3.9 |
+| 10 公里 | 3.5 / 7.0 | 7.9 / 15.7 |
+| 30 公里 | 31 / 63 | 71 / 141 |
+| 60 公里 | 126 / 253 | 283 / 565 |
+
+### 模型的前後與地形
+
+- 模型畫在底圖、影像、地形與立體建物之上,在等值線、面、GeoJSON、線、點之下,**不與它們比遠近**:地下的模型不會被地面或地形遮住,在模型後方的點位也看得到。開啟或關閉地形,模型都完整顯示。
+- 多個模型之間、同一模型的各部位之間,依遠近遮蔽。
+- `opt.displayOrderByType` 為 `false` 時,影像依加入先後可能在點線面之上,這時也在模型之上。
+- 高程為海拔公尺,不隨地形的 `exaggeration` 放大。地形有放大者,請把 `scaleZ` 設為相同倍率。
+
+### 點選模型
+
+點擊模型時呼叫 `opt.modelSetsClick`;同一點有點、線、面、GeoJSON 或等值線者,由該圖徵處理,不呼叫。看得到的部位才點得到,關閉與完全透明的部位點到其後方者。
+
+| 引數的鍵 | 說明 |
+| --- | --- |
+| `part` | 部位的 `key` |
+| `point` | 該處的模型座標 `[x, y, z]`,不含 `scaleZ` 與 `lift` |
+| `modelSet`、`kmodelSet` | 所屬的 `{ key, title }`,與在 `opt.modelSets` 的位置 |
+| `ev` | maplibre 的事件 |
+
+公開方法 `pickModel({ x, y })` 取得圖台上一點(單位 px,左上角為原點)所見的部位,回傳上表除 `ev` 以外的各鍵,沒有模型者為 `null`。
+
+### 觀看角度與平滑
+
+- `opt.maxPitch`:地圖可傾斜的最大角度,0～90,預設 60。看地下的模型宜給 85。可隨時變更。
+- `opt.antialias`:是否平滑邊緣,預設 `false`。只在建立地圖時讀取。沒有顯示卡的電腦開啟後會變慢。
+
+### 速度與記憶體
+
+實測(無頭 Chromium,沒有顯示卡,圖台 800×600,上下相鄰的兩個部位;記憶體為頁面的 JS 記憶體增加量,含使用端自己的一份資料,不含顯示用的記憶體;數值依機器而異):
+
+| 三角形數 | 自給入設定至顯示 | 其間畫面最長停頓 | 平移時每格(簡化模型) | 靜止時畫一格(完整模型) | 記憶體增加 |
+| --- | --- | --- | --- | --- | --- |
+| 10 萬 | 0.4 秒 | 27 ms | 17 ms | 17 ms | 7 MB |
+| 100 萬 | 0.7 秒 | 122 ms | 17 ms | 63 ms | 48 MB |
+| 500 萬 | 1.9 秒 | 368 ms | 17 ms | 219 ms | 231 MB |
+
+簡化模型於顯示後才在背景產生,備妥前(10 萬約 0.5 秒,100 萬約 5 秒,500 萬約 10 秒)移動時畫完整的模型。
+
+- 移動地圖時,沒有顯示卡的電腦改畫簡化的模型(每個模型約 6 萬個三角形),停下後恢復完整;有顯示卡者只在畫面跟不上時才如此。`state` 轉為 `idle` 時畫面已是完整的模型。
+- 模型在背景處理,載入期間地圖可以操作。`loading` 與 `state` 不包含模型的載入。
+
+### 使用限制
+
+- 圖層面板與 `modifyItemsVisible` 不包含三維模型,請自行提供開關。
+- 頁面的內容安全政策(CSP)須允許 `worker-src blob:`。不允許者改在頁面的主執行緒處理,載入時畫面會停頓,移動中也不簡化,主控台有說明。
+- `modelEngine` 於首次顯示模型時建立,其後更換不生效。
+- 使用端以 `getMapObject()` 自行加入的三維圖層,與模型之間的遮蔽不保證正確。
+- 平面投影(`mercator`)縮到很小而同時出現數份世界地圖時,模型只畫在離中心最近的一份;緯度超過 ±85.05 度處不顯示。
+
 ## `opt` 位姿契約(`opt.zoom`、`opt.center` 會被寫回)
 
 `opt` 不只是輸入:元件會把地圖**目前**的層級與中心寫回傳入的 `opt` 物件。使用者拖曳、滾輪縮放等操作讓地圖停下時(元件於 maplibre 的 `zoomend`、`moveend` 等事件寫回),`opt.zoom` 被寫成實際層級,`opt.center` 被寫成 `[緯度, 經度]`。反過來,對 `opt.zoom`、`opt.center` 賦值,地圖就移到該位姿,且之後每次 `opt` 有變更,元件都以 `opt` 上的位姿值為準(父層把寫出的值取位後寫回者另見[下文](#父層取位後寫回))。下文標「實測」者,皆在本套件 1.0.71 以 Chromium 實測;其餘為程式碼行為的說明。
@@ -342,6 +548,11 @@ Add script for vue.
 Add script for w-maplibregl-vue.
 ```alias
 <script src="https://yuda-lyu.github.io/w-maplibregl-vue/dist/w-maplibregl-vue.umd.js"></script>
+```
+
+Add script for the model engine, only needed for `opt.modelSets`.
+```alias
+<script src="https://yuda-lyu.github.io/w-maplibregl-vue/dist/w-maplibregl-vue-model.umd.js"></script>
 ```
 
 ### 以 file:// 直接開啟 html 與 sandbox iframe
@@ -437,6 +648,17 @@ opt.geojsonSets = [
 樣式檔於首次顯示時下載,其後於同一頁面內依網址快取:多個圖台共用,反覆切換不重新下載。最多保留 64 份,超過時移除最久未使用者,之後需要時再下載。服務端更新樣式檔後,重新載入頁面或換一個網址(如加上版本參數)才會取得新的內容。
 
 ## Breaking changes
+
+Versions later than 1.0.156 can show three-dimensional models (`opt.modelSets`). Without that option the map looks and behaves as before, except for the rows below.
+
+Changes relative to 1.0.156:
+
+| Item | Before | Now |
+| --- | --- | --- |
+| `opt.antialias` | not an option of the component, had no effect | `true` turns on smooth edges for three-dimensional shapes. An application that already had `antialias: true` in `opt` now gets them, and drawing becomes slower on computers without a graphics card. Remove the key to keep the previous look |
+| `opt.maxPitch` | not an option of the component, had no effect; the map could be tilted up to 60 degrees | sets the largest tilt from 0 to 90 degrees. An application that already had this key in `opt` now gets that limit |
+| The map cannot be created, for example because the browser has no WebGL2 | the event `loading` was sent with `true` only, the error was thrown inside Vue, and the map stayed empty | the events `loading` (`false`) and `map-error` follow, and a text is shown (see [above](#地圖建不起來map-error-事件)). The error is logged with `console.error` |
+| Installation | - | the package `three` is installed as a dependency (about 22 MB). It is not part of `w-maplibregl-vue.umd.js` |
 
 Versions later than 1.0.154 measure the scale bar on the map instead of calculating it for the Mercator projection, and use maplibre-gl 6.23.1 (before: 6.22.0). Options, events and methods keep their names and meaning.
 
@@ -594,6 +816,12 @@ Changes relative to 1.0.143:
 | feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
 
 ## Changes
+
+Versions later than 1.0.156 can place three-dimensional meshes in meters on the map, for example strata or tunnels (see [above](#三維模型optmodelsets)).
+
+- `opt.modelSets` lists the models, `opt.modelEngine` takes the drawing engine, a separate file `dist/w-maplibregl-vue-model.umd.js` that contains three.js. Pages without models do not load it. Each part can be hidden, made transparent and clicked (`opt.modelSetsClick`, `pickModel(point)`).
+- `opt.maxPitch` sets the largest tilt of the map, `opt.antialias` turns on smooth edges.
+- The event `map-error` and the slot of the same name report that the map cannot be created (see [above](#地圖建不起來map-error-事件)). Behavior that can affect existing code is listed under [Breaking changes](#breaking-changes).
 
 Versions later than 1.0.155 can show the zoom level with a fixed number of decimals, and the tooltips of the zoom buttons can be set. Without these options the map looks as before.
 

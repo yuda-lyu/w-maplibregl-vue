@@ -25,6 +25,18 @@ function writeHtml(v) {
         return h
     }
 
+    //headModel, 僅用到三維模型之範例載入其引擎
+    let headModel = ''
+    if (v.data.indexOf('modelEngine') >= 0) {
+        headModel = `
+        <!-- w-maplibregl-vue-model -->
+        <script src="../dist/w-maplibregl-vue-model.umd.js"></script>
+        <script>
+            let modelEngine=window['w-maplibregl-vue-model']
+        </script>
+        `
+    }
+
     //opt
     let opt = {
         title: `example for ${v.casename}`,
@@ -58,6 +70,7 @@ function writeHtml(v) {
         <script>
             let jv=window['w-jsonview-tree']
         </script>
+        ${headModel}
     
         <style>
             .item-link {

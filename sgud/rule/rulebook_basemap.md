@@ -1,6 +1,8 @@
-# 規則帳本(底圖、地形與疊加層)
+# 規則帳本(底圖與地形)
 
-本檔為 `sgud/rule/rulebook.md` 之分檔(2026-11-06 依全域設定 sgud 過長整理):圖磚來源層級欄位、底圖/地形欄位與 JSDoc 對應、底圖欄位執行期變更之路徑、預設底圖、url 無效處理、疊加層 opacity、透明度預覽、內建清單之服務與來源標示(R22).節號與標題與拆分前一致,內容以搬移為主(同日另有修訂,標註 2026-11-06);索引與盤點指令說明見 `rulebook.md`.
+本檔為 `sgud/rule/rulebook.md` 之分檔(2026-11-06 依全域設定 sgud 過長整理):圖磚來源層級欄位、底圖/地形欄位與 JSDoc 對應、底圖欄位執行期變更之路徑、預設底圖、url 無效處理、內建清單之服務與來源標示(R22).節號與標題與拆分前一致,內容以搬移為主(同日另有修訂,標註 2026-11-06);索引與盤點指令說明見 `rulebook.md`.
+
+本檔於 2026-12-30 續拆為 `rulebook_basemap.md`(本檔)、`rulebook_basemap_style.md`、`rulebook_overlay.md`(只搬移,標題與內容不變);各條所在之檔見 `rulebook.md` 之索引,或以條號 Grep 本資料夾.
 
 ## R6 圖磚來源之層級欄位(minzoom/maxzoom)單一正規化
 
@@ -62,39 +64,9 @@
 - **盤點**:`git grep -nE --untracked "encodeURIComponent|[?&][A-Za-z]+=\\$\{" -- src/js src/components ':!src/js/maplibreWorkerInline.mjs'` → `basemapManager.mjs` 2 列(`encodeWmsLayers`、組成 WMS 網址處);`git grep -nF --untracked "{s}" -- src/js/basemapManager.mjs` → 1 列.
 - **測試**:`unit-basemapManager` U89(各字元之編碼,且以 `URL` 解出者等於原名稱)、U90.
 
-## R14 疊加層 opacity 預設與值域單一擁有者
-
-- **要求**:疊加層(`colorShade` 空字串)之預設透明度與值域只經 `basemapManager.getBaseMapOpacity(bm)`:`bm.opacity` 為數字或數字字串 → 夾在 0~1 之有限數(`0` 有效,不可視為未給);非數值/非有限(`NaN`、`±Infinity`、`'abc'`、`''`、布林、陣列)→ 依型別預設(vector **0.8**,raster/wms 及其餘 **1**);`type:'style'` 回 `null`(不支援:各層自帶 opacity,常為 zoom 表達式).渲染(vector/raster 建立與 paint 更新,共 4 個站點)與面板(經元件方法 `bmOpacity(bm)`)一律呼叫之;面板於 `type==='style'` 不渲染滑桿與百分比(互動指示符號兌現不了就移除).`getBaseMapOpacity` 不寫入使用者 `opt`(相較於 `computePanelBaseMaps` 補預設,後者會使 `syncBaseMapsToOpt` 首次顯隱切換時把 `opacity:0.8` 寫進父層 opt).
-- **why**:HEAD 預設透明度有 5 個互不相知之擁有者:渲染端 4 處(vector 0.8、raster 1)符合 JSDoc 契約,面板 `:value`/百分比(`WMaplibreglVue.vue:98-99`)不分型別一律 1 → 未給 opacity 之 vector 疊加層面板顯示 100%、實繪 80%(X3);另 raster/wms 疊加層 `opacity` 為字串數字/超界/`NaN` 時,maplibre 驗證 paint 失敗(`raster-opacity: number expected, string found` 等)→ **整個圖層不被建立**,面板卻顯示 `50%`/`150%`/`NaN%`.對照 `imageSets[i].opacity` 已有夾限 0~1.
-- **盤點**:`git grep -nE --untracked "bm\.opacity|\.opacity != null|get\(.*'opacity'" -- src/js/basemapManager.mjs src/components/WMaplibreglVue.vue` → 命中僅限:`getBaseMapOpacity` 內(`get(bm, 'opacity', null)` 為唯一讀取點,另其 JSDoc 一行)、`setOverlayOpacity` 之寫入(經 `readOverlayOpacity` 判定之數值,R21)與其 `setPaintProperty` 讀取(讀剛寫入之值)、`syncBaseMapsToOpt` 之 `Number.isFinite(bm.opacity)`,及 `imageSets[i].opacity` 之讀取(`numOpts.readImageOpacity`,屬影像集合,不屬本規則).HEAD:5 個獨立預設站點(`basemapManager.mjs:171,205,378,391`、`WMaplibreglVue.vue:98-99`)→ 改後 1.新增讀取 `bm.opacity` 之站點須改呼叫 `getBaseMapOpacity`,不得另寫 `get(bm,'opacity',…)`.
-- **已知限制**:非疊加層(radio)之 vector 底圖亦以 0.8 繪製而面板無指示(L5);`setOverlayOpacity` 為寫入路徑,不經 `getBaseMapOpacity`,其值域由 R21 之 `readOverlayOpacity` 判定(無效或超界回 `false`、不寫入);`imageSets[i].opacity` 之夾限與非有限值處置見 R21.
-- **範圍**:`getBaseMapOpacity` 適用所有 raster/wms/vector 條目之渲染(含底圖〔radio〕與疊加層),非僅疊加層:既有使用端若對底圖(radio)給字串數字/超界/`NaN` opacity,升版後同樣被夾限/視為未給(見〈圖台縮放範圍預設放寬〉C14);面板專屬變化(滑桿與百分比)僅疊加層.
-- **測試**:U28(`getBaseMapOpacity` 各型別/值域)、U29(4 個渲染站點之 paint = `getBaseMapOpacity`)、E2E-O1–O4(面板滑桿 `value`、百分比文字與實繪 paint 三者一致,含 raster、wms、vector 三種 layerType;無效值圖層仍建立;style 型不顯示滑桿).連續調整(拖曳)期間之預覽見 R18.
-
-## R18 疊加層透明度預覽 `previewOverlayOpacity`:只改地圖繪製,不回寫(Gitea #76)
-
-- **要求**(使用端自帶圖層列表與滑桿,拖曳中地圖要即時跟著變、放開時才提交;使用端原本引用內部模組與元件私有欄位繞道):
-  1. **公開方法與單一擁有者**:元件方法 `previewOverlayOpacity(name, val)` 為薄委派(`!this.map || !this.mapLoaded` 回 `false`),邏輯只在 `basemapManager.previewOverlayOpacity(map, baseMaps, name, val)`;使用端不得再引用 `basemapManager.mjs` 或 `panelBaseMaps`、`map` 私有欄位.
-  2. **輕量**:一次預覽對地圖只呼叫 `getLayer` 與 `setPaintProperty` 各一次;**不寫** `baseMaps`(元件內部值)與 `opt`,不取 `getStyle`、不改 layout、不 `cloneDeep`、不 `baseMapsDataTemp`、不 `syncBaseMapsToOpt`、不 `$forceUpdate`,故不觸發 `opt` deep watcher(`changeOpt`).預覽前另比對一次底圖清單(R22 第 8 點);清單未改者不做其他事.
-  3. **預覽是暫態,不改內部值**:預覽值不進 `baseMaps`,故底圖三條重套路徑(P1 `updateBaseMapPaint`、P2 `updateBaseMapsIncremental`、P3 `applyBaseMaps`)皆自 `getBaseMapOpacity(bm)` 設值,**未提交之預覽於重套時回到已提交值**;提交由使用端呼叫 `setOverlayOpacity(idx, val)` 或更新 `opt.panelBaseMaps.baseMaps[i].opacity`(走 P1).提案草案重用 `_setOverlayOpacity` 會改 `bm.opacity`:查證其後果(`tmp/wm76b/probe-draft.mjs` 以頁內暫代模擬該語意,非實跑草案碼;結果 `wm76-evidence/probe-draft.json`)——預覽期間內部值(0.3)≠ `opt`(未給),面板於下一次偶發重繪即顯示預覽值 `30%`(A1;違反「不重繪面板」);下一次無關之 `opt` 變更使 `changeOpt` 以 opt 為準把內部值覆蓋回已提交值,面板回 `80%`,而 `baseMapsDataTemp` 未同步 → 不重繪,地圖仍停在 0.3(A2:地圖與面板不一致).不改內部值時面板自始至終為已提交值 `80%`(B1、B2),且已滿足「放開時由 `setOverlayOpacity` 提交」「面板顯示已提交值」「重套圖層回已提交值」,故不改.另(讀碼推論,未實測):`opt` 未給 `baseMaps`(沿用執行期狀態)時,草案改的內部值會在下一次無關 `changeOpt` 被 `baseMapsChanged` 判為變更而 P1 套用,使未提交之預覽被靜默提交.
-  4. **回傳 `true`/`false`,一律不拋錯、`false` 時不改繪製**:`map` 缺;`baseMaps` 非陣列(或含 `null`/`undefined` 元素);`name` 非非空字串;`val` 非有效數字(wsemi `isenum`:數字或十進位數字字串,去頭尾空白;不收 `NaN`、`±Infinity`、`'0x10'`、`'1e400'`、`''`、`'-'`、`null`、布林、陣列、包裝物件、BigInt、Symbol)或超出 0~1;名稱查無;**名稱對到多個條目**(同名疊加層、疊加層與底圖同名、內容完全相同之兩條目)——收嚴不擇一(process_principle 〇之一 原則 3);名稱對到底圖(`isestr(colorShade)`);`type:'style'`;圖層尚未加入(含 `url` 無效被 `applyBaseMaps` 略過者);地圖方法拋錯(style 未就緒).`colorShade` 未給者視為疊加層(與 `applyBaseMaps` 第二輪一致).
-  5. **值域不夾限**:`val` 為「必須參數」,超出 0~1 回 `false`;與 R14 之 `bm.opacity`(opt 鍵,夾限)不同——依 dspec〈輸入參數之檢測機制〉K3(opt 鍵非預期改用預設/夾限;必須參數之非預期值〔含超出範圍〕為無效).檢測之值即使用之值:`isenum(val)` 後只用 `Number(val)`(K4),字串不直接交給 maplibre.
-  6. **paint 屬性**:raster/wms → `raster-opacity`;vector 依 `layerType`:`fill-extrusion` → `fill-extrusion-opacity`、`line` → `line-opacity`、其餘(含未給)→ `fill-opacity`(與 `setOverlayOpacity`、`updateBaseMapPaint` 一致).
-- **why**:`setOverlayOpacity` 回寫 `opt` 觸發 deep watcher → `changeOpt` 全流程,耗時隨 `opt` 大小、圖層數增長(實測見下),不適合逐幀呼叫.
-- **效能實測(2026-11-04 wm76b,`tmp/wm76/measure.mjs`,headless Chromium;批次 100 次取平均、5 組取中位數;證據 `wm76-evidence/`)**:
-
-| 情境 | `setOverlayOpacity` 同步段 | `setOverlayOpacity` 含 Vue 沖刷(nextTick) | 原生 `setPaintProperty` | `previewOverlayOpacity`(含沖刷) | 每 500 次 `changeOpt` 次數(`setOverlayOpacity`/預覽) |
-| --- | --- | --- | --- | --- | --- |
-| 範例頁原樣(11 層) | 0.061 ms | 0.85 ms(修後再量 0.66 ms) | 0.002 ms | 0.020 ms | 500 / 0 |
-| 加大(71 層 + `opt` 內 2 萬筆無關資料) | 0.24 ms | 36.5 ms(修後再量 38.4 ms) | 0.003 ms | 0.062 ms | 500 / 0 |
-
-  結論:差距屬實且隨 `opt` 與圖層數增長;提案引用之「70 ms/次」為其應用情境,範例頁原樣僅 0.85 ms,加大情境 37 ms 同量級.
-- **已知限制**:①預覽為暫態:未提交且沒有重套時,地圖停留在預覽值(`opt` 變更但 `baseMaps` 無差異者,如地圖移動寫回 `center`,不重套 paint),使用端應以提交收尾;②預覽不論圖層可見與否皆設 paint,之後切為可見時顯示最後一次預覽值;③`type:'style'` 不支援(同 `setOverlayOpacity`);④同名一律 `false`(使用端應確保疊加層名稱唯一,或改用 `setOverlayOpacity` 以索引定位);⑤`setOverlayOpacity` 之值域判定與本方法同一函數(R21;索引定位、回寫 opt),其餘不納入本規則;⑥`basemapManager.mjs` 內 opacity→paint 屬性之對照另見 `setOverlayOpacity`、`updateBaseMapPaint`、`applyBaseMaps` 各一份(本函式為第四份,未收斂:依指示不動既有函式).
-- **盤點**:`git grep -nE --untracked "previewOverlayOpacity" -- src` → `basemapManager.mjs`(定義 1)、`WMaplibreglVue.vue`(import 1、方法 1、檔頭說明 1);`git grep -nE --untracked "setPaintProperty\(id, prop" -- src` → 僅 `previewOverlayOpacity` 內 1 處.
-- **測試**:`test/unit-previewOpacity.test.mjs` U62–U72(11 案:各型別 paint 屬性、輕量〔呼叫序列〕、值域與數字字串、無效值〔33 種加未給〕、名稱、同名、底圖與 style、地圖/圖層狀態、重複呼叫、預覽後提交、預覽後重套);`test/e2e-opacity.test.mjs` E2E-O5(實繪改變、`syncBaseMapsToOpt`/`$forceUpdate`/`changeOpt`/`applyBaseMaps` 皆 0 次、`opt` 與內部 `baseMaps` 序列化不變、面板仍為已提交值、無效輸入回 `false`)、O6(預覽後經 `setOverlayOpacity` 或 `opt` 提交)、O7(預覽後不提交,經 paint-only、增量、完整重建三路徑皆回已提交值)、O8(第二個元件實例:未載入回 `false`、底圖與同名回 `false`、一般疊加層逐幀預覽).
-- **變異證明(2026-11-04,`tmp/wm76b/mutate.mjs`,逐一破壞後跑 `unit-previewOpacity`〔元件層跑 `e2e-opacity` O5–O8〕,結束必還原並以雜湊回驗)**:M1a `isenum`→`isnum`、M1b 移除有效數字檢測、M2 超界改夾限(提案原寫法)、M3 用原字串、M4 同名取最後一個、M5a 不擋底圖、M5b 不擋 style、M6 不查圖層存在、M7 catch 改外拋、M8 回寫 `bm.opacity`(提案草案語意)、M9a/b/c 錯誤 paint 屬性、M10 名稱比對放寬、M11 多取 style、M12 圖層 id 用錯索引、M13 不檢 `name`、M14 不檢 `baseMaps` 為陣列 → 皆被偵測(紅燈案例見證據);M15(略過非物件元素之守門)存活——等價變異:`null`/`undefined` 元素於 `baseMapKeys` 同樣使函式回 `false`,結果相同,保留為防禦性寫法.元件層變異見證據 `wm76-evidence/mutate-e2e.json`.
-
 ## R22 內建底圖清單之服務與來源標示
+
+本節之 〈樣式檔之下載與恢復〉 已分冊,所在之檔見 `rulebook.md` 之索引.
 
 - **要求**:
   1. **清單**(`src/js/defBaseMaps.mjs`):只收免金鑰、免權杖且條款允許之服務;需權杖者由使用端自行申請並於 `opt.panelBaseMaps.baseMaps` 給網址.底圖之名稱與順序固定為 `OpenFreeMap(淺灰)`、`OpenFreeMap(明亮)`、`OpenFreeMap(自由)`、`OpenFreeMap(峽灣)`、`OpenFreeMap(深色)`、`OpenStreetMap`、`OpenTopoMap`,疊加層 `OpenFreeMap Buildings` 在其後;**恰一筆底圖可見**,為 `OpenFreeMap(淺灰)`.本套件與 `w-leaflet-vue` 皆依兩套件共同之清單規格,改名稱、順序或網址須先改該規格,再兩邊一併改.
@@ -130,59 +102,3 @@
 - **已知限制**:①底圖服務連不上時,畫面不另顯示提示,只有 console 之一則警告(見下節);瀏覽器與 maplibre 自己之訊息不處理;②陰影 DEM 與地形同網址時共用地形來源,標示以 `terrainSource.attribution` 為準(F7);③底部面板依來源標示之高度上移後,於矮圖台(例:500×400 且有圖例)可能與上方面板相交;已裁定接受,不改版面;④(第 8 點)使用端把整個 `opt` 換成另一個物件者,父層重繪後元件才收到,同一輪內操作者仍以舊 `opt` 為準;⑤第 8 點只及於底圖清單;資料圖層之顯隱(圖層面板、`modifyItemsVisible`)另依 R28(2026-12-28).
 
 - **底部資訊列(2026-12-26)**:`opt.panelAttribution.type` 為 `'bar'` 者,右下角容器隱藏,來源改列於底部資訊列,`attribHeight` 與 `attrib-height` 取該列之高度;見 `rulebook_attribution.md` 之 R24.本節之「來源標示不得收合」於該顯示方式由 `attributionCollapsible` 逐筆決定.
-
-### 樣式檔之下載與恢復(`type` 為 `style` 者)
-
-- **要求**:
-  1. 首次要顯示時才下載;未顯示者不下載.可見者取得後即加入地圖,不等其他底圖.
-  2. **失敗**有四種:連線中斷或非 2xx;內容不是樣式檔(不是 JSON、不是物件、沒有 `layers` 陣列);單次下載滿 30 秒仍未完成(含本體,即中止該請求);內容是樣式檔而 maplibre 套用時拋錯(移除已加入之部分、還原字型來源,並自全頁共用之已下載表移除;圖示來源未曾改動).四種之處置相同:底圖仍為可見時,於失敗後 3、10、30 秒各自動重新下載一次(各自上一次失敗起算,共 3 次),其後停止.
-  3. 每一次**顯示嘗試**(首次下載與其後之自動再試,不論各次是哪一種失敗)只給一則固定文字之 `console.warn`(含底圖名稱,不含網址與堆疊).名稱取失敗當下可見之條目:兩條目同網址而改選者,用改選後之名稱.
-  4. 停止後,只有再次點選該底圖(含切走再切回)或底圖設定之結構變更才開始新的顯示嘗試;切換其他底圖或疊加層、改名稱、順序或透明度皆不下載也不警告.
-  5. **曾失敗之網址**(全頁共用之紀錄,失敗即記,下載成功即清除)其後之下載一律 `cache: 'reload'`:失敗之內容亦可能被瀏覽器快取(例:只帶 `Last-Modified` 之 200 HTML),照預設再試只會讀到同一份.未曾失敗者照瀏覽器預設.
-  6. 過期結果一律不套用:每次下載各有一個中止控制器,逾時、切走、換清單、重新嘗試、銷毀時即中止並取消計時;回應到達時已中止者略過.加入地圖時再以當下清單之可見條目為準.回應到達時同一網址已由同頁他圖台取得者,該次回應不論成敗與內容皆不採用,以既有內容加入地圖,不覆寫、不刪除:他圖台可能已顯示該份,覆寫成無法套用之內容再移除,會使他圖台重新下載並警告.
-  7. 補加只動該底圖自己之來源與圖層,插在清單順序所定之位置(先於它之底圖與疊加層之上,其餘圖層之下);不重建其他底圖,不重抓圖磚,不必重排資料圖層.
-  8. **字型與圖示來源**(`glyphs`、`sprite`)全圖台只有一份:樣式檔加入地圖時,及已在地圖上之 `style` 型底圖由隱藏轉為可見時,改為該份之設定;與現值相同者不動作(不重載).內建五份相同,不受影響.地圖內實際之圖示須屬最後設定者,不得為先設定而較晚載入完成者;各事件之處置見下〈字型與圖示來源之設定時點〉.
-  9. **保留之筆數**(2026-12-29 ml1881,晚於 1.0.153):全頁共用之已下載樣式檔最多 64 份(`STYLES_MAX`),逾者移除最久未使用者(取用即改列最新);曾失敗之網址最多 256 筆(`FAILED_URLS_MAX`),逾者移除最早者.已在地圖上之底圖不受移除影響;切回時圖層立即顯示,並重新下載以取得字型與圖示來源之設定.README 載明樣式依網址快取.
-- **狀態與事件**(每個元件實例、每個網址各一份狀態;`成功` 之樣式檔與「曾失敗之網址」全頁共用.狀態只存於 `src/js/baseMapStyles.mjs`):
-
-| 事件 | 未抓 | 抓取中 | 成功 | 失敗待再試 | 失敗停止 |
-|---|---|---|---|---|---|
-| 顯示(首載、勾選、`visible` 改為 `true`) | 下載 | 維持,不重複下載 | 圖層已在地圖上者改為可見,並改用該份之字型與圖示來源;不在者加入;不下載 | 不發生(離開可見即回未抓) | 不發生(同左) |
-| 再次點選已選取者,或點選同網址之另一條目 | 不發生 | 維持 | 不變(另一條目之圖層照上列) | 取消計時,立即開始新嘗試 | 開始新嘗試 |
-| 切走(取消勾選、改選他筆) | 不變 | 中止請求與逾時計時,回未抓;不警告,不記為曾失敗 | 圖層隱藏,保留供切回 | 取消計時,回未抓 | 回未抓 |
-| 換清單(結構變更,整組重建) | 新清單內可見者下載 | 仍需要者沿用同一請求與逾時計時,依新清單加入;否則中止 | 重建時一併加入可見者 | 取消計時;仍需要者立即開始新嘗試 | 仍需要者開始新嘗試;否則回未抓 |
-| 以內容完全相同之新清單再次套用 | 不變 | 維持 | 不變 | 維持計時 | 維持停止,不下載 |
-| 底圖設定之其他變更(透明度、順序、名稱、他筆之可見) | 不變 | 維持 | 不變 | 維持計時 | 維持停止,不下載、不警告 |
-| 同 key 換網址 | 以網址辨識:舊網址視同切走,新網址視同首次顯示 | 舊請求中止,結果不套用;新網址下載 | 舊圖層隨重建移除,新網址下載 | 取消計時;新網址下載 | 新網址下載 |
-| 元件銷毀 | 不變 | 中止請求與逾時計時,不套用、不警告 | 不變 | 取消計時 | 不變 |
-| 再試計時到期 | 不發生(已取消) | 不發生 | 不發生 | 重新下載,同一次嘗試不再警告;第 3 次仍失敗即停止 | 不發生 |
-| 下載逾時(單次滿 30 秒) | 不發生 | 中止請求,視同一次失敗:記為曾失敗,排定再試或停止;遲到之回應不套用.其時同一網址已由他圖台取得者亦同,於 3 秒後直接加入、不下載 | 不發生 | 不發生(計時只在抓取中) | 不發生 |
-| 同一網址已由同頁他圖台取得,本圖台之回應其後才到 | 不發生 | 該次回應(成功、非 2xx、內容不符或連線中斷)不採用:以既有內容加入地圖,不覆寫、不警告、不記為曾失敗 | 不發生 | 不發生(到期時直接加入) | 不發生 |
-| 套用失敗(加入地圖時引擎拋錯) | 不發生 | 剛下載完成即套用而失敗:移除已加入之部分與已下載之樣式檔,記為曾失敗,視同一次失敗而計入同一次嘗試 | 由同頁他圖台下載、本圖台首次加入時失敗:處置同左,自此開始一次嘗試(一則警告,3 秒後重新下載) | 他圖台取得後於本圖台套用失敗:計入同一次嘗試,不再警告 | 同左,維持停止 |
-| 底圖以外之變更(中心、層級等) | 不變 | 不變 | 不變 | 不變 | 不變 |
-
-- **曾失敗之網址**之增減:上表凡「視同一次失敗」者(連線中斷、非 2xx、內容不符、逾時、套用失敗)即記入;下載成功即清除(其後套用失敗者再記入);切走、換清單、銷毀不增不減,故切走再切回之下載亦越過快取.
-- **字型與圖示來源之設定時點**(「前一份」指地圖上尚未載入完成之圖示檔):
-
-| 事件 | 字型來源 | 圖示來源 | 前一份未完成之圖示載入(只指本套件起始者;使用端以 `addSprite` 等自行起始者一律不碰) |
-|---|---|---|---|
-| 樣式檔加入地圖,全部來源與圖層皆成功 | 加入圖層之前設定(引擎於加入文字圖層時即檢查有無字型來源) | 全部加入成功之後才設定 | 設定前先中止 |
-| 樣式檔加入地圖而引擎拋錯 | 還原為加入前之值;原無者還原為沒有字型來源 | 不碰 | 不碰(可見底圖之圖示照常載入完成) |
-| 已在地圖上者由隱藏轉為可見 | 設定 | 設定 | 設定前先中止 |
-| 該份之設定與現值相同,或該份未給(含陣列形式之 `sprite`) | 不動 | 不動 | 不碰 |
-| 隱藏、改選非 `style` 型者、清單改為沒有 `style` 型者,而仍有其他可見之 `style` 型條目 | 不動 | 不動 | 不碰 |
-| 同上,而已無任何可見之 `style` 型條目 | 不動 | 不動 | 中止,並記為未換上;不能中止者照常載入完成 |
-| 其後再顯示,而該份之來源與現值相同但前次已中止 | 不動 | 重新設定(引擎於設定當下即記下來源網址,中止後仍回報為現行來源,只比對網址會誤判為已載入) | 已結束 |
-| 前一份中止不及(已下載完、瀏覽器解碼中)而仍換上,現行者已結束 | 不動 | 以現行之來源重設 | 已結束 |
-| 同上,而現行者未結束 | 不動 | 不重設(現行者完成時自會蓋回) | 已結束 |
-| 同上,而樣式已非設定當時者(繪圖內容遺失後被引擎移除或換掉),或使用端已自行改設來源 | 不動 | 不重設 | 已結束 |
-| 引擎之中止控制器或 `map.style.setSprite` 不存在、讀取拋錯或不能中止 | 照常設定 | 照常設定 | 不中止,不拋錯 |
-| 元件銷毀 | 隨地圖銷毀 | 同左,其後不再重設 | 移除地圖之前先中止 |
-
-- **圖示載入之中止**:引擎各次圖示載入各自獨立進行,先設定者較晚完成時會覆蓋後設定者之圖示,而引擎沒有公開之中止方法,故取其內部欄位 `map.style._spriteRequest`(依 maplibre-gl 6.23.1 之 `src/style/style.ts` `_loadSprite`).引擎於每一次載入結束(含中止)時一律清空該欄位,即使其時欄位已是後一份者;於下次設定時才讀則連續切換三份以上時中止不到中間者,故設定後即把該次之控制器記於 `baseMapStyles.mjs`(每個地圖一個),只中止所記者;欄位現有者可能是使用端以 `addSprite` 起始者,中止即使其圖示永不出現且沒有錯誤事件.圖示檔已下載完而解碼中者中止無效,可發生之時段等於解碼時間(512 像素見方約 4 毫秒,4096 約 300 毫秒),故以引擎之 `map.style.setSprite(網址, {}, 完成時)` 設定,完成而已被取代、且現行者已結束者重設現行者;沒有該方法時退回公開之 `map.setSprite`.只於現行者已結束時重設:否則重設會中止現行者,而現行者若也中止不及,完成時又重設,接連不止.樣式已換者不重設:引擎於繪圖內容遺失時移除 `map.style` 而留快照,此時設定圖示會清掉快照,內容恢復後全部圖層(含使用端之資料圖層)消失.重繪由引擎於載入結束時發出之樣式 `data` 事件觸發.上述內部介面於升版後改變時由 E2E-F13 轉紅.
-- **站點全集(2026-12-24)**:下載、計時、警告、兩份全頁共用之紀錄與各地圖之圖示載入控制器只在 `src/js/baseMapStyles.mjs`(`createBaseMapStyleLoader` 之 `run`〔下載與逾時〕、`fail`〔全部失敗之唯一處置:警告、排定再試〕、`put`〔加入地圖,收回套用失敗之網址〕;`setBaseMapSprite(map, url)` 為唯一設定圖示來源之處,只由 `basemapManager.useStyleAssets` 與其自身之重設呼叫;`stopBaseMapSprite(map)` 由其自身與元件之 `removeMap` 呼叫;`haltBaseMapSprite(map)` 只由 `basemapManager.addBaseMapStyles` 於沒有可見之 `style` 型條目時呼叫,凡底圖之可見性、清單改變後皆會經過該處);`useStyleAssets` 之呼叫 3 次(`applyBaseMapVisible` 1、`addStyleGroup` 2〔加入圖層前只給字型來源、全部成功後給整份〕);`basemapManager.addBaseMapStyles` 只回傳內容無法套用之網址,不警告、不記狀態;元件 `initMap` 建立、`beforeDestroy` 以 `dispose()` 收尾;`showBaseMapStyles(restart)` 之呼叫處 5 個——`applyBaseMaps`(首載與整組重建;`true`:先前失敗者皆開始新嘗試)、增量路徑、`toggleOverlayVisible`、`switchBaseMap` 與 `reloadBaseMapStyle(idx)`(後兩者給該底圖之網址:先前失敗者只該網址開始新嘗試;`reloadBaseMapStyle` 由 radio 之 `click` 呼叫,因已選取之 radio 不發 `change`);僅 paint 之路徑不改變可見者,不呼叫.新增會改變底圖可見與否之路徑須呼叫 `showBaseMapStyles`.顯隱之套用只經 `basemapManager.applyBaseMapVisible(map, baseMaps, idx)`(增量路徑、切換底圖、切換疊加層共 3 處).
-- **盤點**:`git grep -nE --untracked "fetch\(|setTimeout\(|console\.warn" -- src/js/baseMapStyles.mjs`(`fetch` 1、`setTimeout` 2〔逾時、再試〕、`console.warn` 1);`git grep -nE --untracked "'visibility'" -- src/js/basemapManager.mjs`(只在 `applyBaseMapVisible`);`git grep -nE --untracked "\.set(Sprite|Glyphs)\(|_spriteRequest" -- src ':!src/js/maplibreWorkerInline.mjs'`(`setSprite` 2 處〔引擎內部者與退回公開者〕與 `_spriteRequest` 皆只在 `baseMapStyles.mjs`、`setGlyphs` 2 處皆在 `basemapManager.mjs`).
-- **測試**:`unit-baseMapStyles` SL1–SL20(下載器:狀態表各格、間隔與逾時以假時鐘驗、快取選項、警告之名稱、他圖台已取得後才到之回應、保留之筆數)、SA1–SA11(補加之位置、內容無法套用者、字型與圖示來源之設定時點、只中止本套件起始者、引擎介面形狀不符者、多個地圖互不影響、中止不及者之重設與其次數上限、不得重設之情形、沒有可見者時之中止)、SC1–SC18(元件各入口之接線、兩個圖台、連續切換與銷毀時之圖示載入、下載途中已無可見者或尚有其他可見者、切回樣式檔已不保留之底圖、重新下載後只補切一次);`unit-basemapManager` U91(繪圖環境遺失期間操作樣式檔底圖不拋錯);`e2e-basemapstyle` E2E-BS1–BS9(首載只請求可見者、他份不回應／延遲／失敗時可見底圖照常、一則警告與自動恢復、用盡後再次點選、切走與連續切換、銷毀、內容無法套用、逾時、字型與圖示來源);`e2e-fileprotocol` E2E-F8–F17(真 HTTP 伺服器供應而不掛 `route`:失敗內容已被瀏覽器快取時,自動再試與切走再切回皆取得新內容;本體一直未傳完者逾時中止;圖示檔較慢之底圖切走後、或勾選內容無法套用之疊加層後,畫面上之圖示仍為可見底圖所有;引擎之圖示載入可由上述欄位中止並於完成時通知;使用端自行加入之圖示不受影響;解碼途中改選與載入途中銷毀;下載途中清空清單或關閉最後一份者中止而再顯示時重新載入.Playwright 之 `route` 會停用 HTTP 快取,故不得改在掛替身之檔驗).
-- **同頁多個圖台**:樣式檔與「曾失敗之網址」共用而工作各自獨立;抓取中、等待再試或已停止時同一網址已由他圖台取得者,於本圖台之回應到達、再試計時到期、可見性、順序、名稱或清單變更時直接加入,不再下載.
-- **取捨**:①停止後不因透明度、名稱、順序等變更而重試,是因使用端可能逐幀寫入設定,重試會連續下載並連續警告;②以內容完全相同之新清單再次套用者視為沒有變更,不重新下載;③樣式檔內個別圖層之屬性不合規範時 maplibre 只發錯誤事件而不拋錯,其餘圖層照常顯示,不視為套用失敗.
-- **已知限制(字型與圖示來源)**:①同時可見兩份以上來源不同之 `style` 型條目(底圖加疊加層)時,以最後變為可見者為準,其後隱藏該份亦不改回;②`sprite` 只支援字串形式;③設定圖示來源即取代引擎記下之來源清單,故使用端以 `addSprite` 加入者於改選底圖後仍可使用,但不再出現於 `getSprite()`,亦不能再以 `removeSprite` 移除;④非本套件起始而未完成之預設圖示載入(使用端自行以 `map.setSprite` 設定者)於改選底圖時不中止,較晚完成時其圖示會蓋上改選後之底圖,再切換一次即恢復;(繪圖環境恢復後引擎自行重載者,2026-12-28 起由 `resumeBaseMapSprite` 於 `style.load` 接手,改選時照常中止,R29);⑤中止圖示載入(改選、隱藏、清空皆同)時,引擎對圖磚正在等候而地圖內沒有之圖示各警告一次(`Image "…" could not be loaded`,同一文字全頁只一次);為引擎於載入結束時之固定處置,非錯誤,沒有公開之方法可免.

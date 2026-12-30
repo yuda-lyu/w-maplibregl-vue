@@ -3,6 +3,7 @@ import path from 'path'
 import vm from 'vm'
 import { fileURLToPath } from 'url'
 import { rollup } from 'rollup'
+import rollupFile from 'w-package-tools/src/rollupFile.mjs'
 
 
 //產製 src/js/maplibreWorkerInline.mjs: 把 maplibre-gl 之 worker 打包成「自足單檔」後內嵌為字串,
@@ -40,11 +41,20 @@ import { rollup } from 'rollup'
 //此檔之產出物須入版控: dev(webpack)與 build(rollup)兩種情境皆於編譯期讀取它。
 //maplibre-gl 升版後須重跑本腳本; 發布流程見 script.txt, 須排於 gDistApp.mjs 與 gDistRollupComps.mjs 之前。
 //用法: node toolg/gDistRollupWorkerFuncs.mjs
+//
+//本腳本另產製 src/js/model/modelWorkerInline.mjs(三維模型之背景計算), 作法不同之處:
+//  入口為本套件自己之 src/js/model/modelWorker.mjs, 直接打包為 classic 腳本(iife), 故不需另取 classic 前段;
+//  主執行緒與執行緒之間只傳本套件自定之資料, 不涉 three 之版本, 故 three 不需為固定版號。
+//  改 modelWorker.mjs 或其所匯入之檔、three 升版後須重跑, 並入版控
 
 let fpEntry = './node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs'
 let fpTar = './src/js/maplibreWorkerInline.mjs'
 let fpPkg = './node_modules/maplibre-gl/package.json'
 let fpPkgSelf = './package.json'
+let fdModel = './src/js/model/'
+let fnModelEntry = 'modelWorker.mjs'
+let fpModelTar = `${fdModel}modelWorkerInline.mjs`
+let fpPkgThree = './node_modules/three/package.json'
 
 
 /**
@@ -69,7 +79,7 @@ export function findClassicLength(code) {
 }
 
 
-async function gDistRollupWorkerFuncs() {
+async function genMaplibreWorker() {
 
     if (!fs.existsSync(fpEntry)) {
         throw new Error(`找不到 ${fpEntry}, maplibre-gl 之 worker 檔名或路徑可能已變更, 須同步修正本腳本`)
@@ -137,6 +147,59 @@ async function gDistRollupWorkerFuncs() {
     console.log(`  worker 打包後: ${(code.length / 1024).toFixed(1)} KB(classic 前段 ${classicLength} / ${code.length} 字元)`)
     console.log(`  內嵌檔總計:   ${(c.length / 1024).toFixed(1)} KB`)
 
+}
+
+
+async function genModelWorker() {
+
+    let ver = JSON.parse(fs.readFileSync(fpPkgThree, 'utf8')).version
+
+    //未給 fdTar 者回傳程式碼; 有無法解析之匯入者即拋錯
+    let code = await rollupFile({
+        fn: fnModelEntry,
+        fdSrc: fdModel,
+        format: 'iife',
+        targets: 'new',
+        bBanner: false,
+        bLog: false,
+    })
+
+    //須為合法之 classic 腳本(只解析, 不執行), 否則 file:// 與不透明來源之頁面不能載入
+    try {
+        new vm.Script(code, { filename: 'model-worker-classic' })
+    }
+    catch (err) {
+        throw new Error(`打包後非合法 classic 腳本, 三維模型之執行緒將載入失敗: ${err.message}`)
+    }
+
+    let c = ''
+    c += `/**\n`
+    c += ` * modelWorkerInline.mjs\n`
+    c += ` * 三維模型背景計算之 worker 自足打包內嵌字串(機器產製, 請勿手改)\n`
+    c += ` *\n`
+    c += ` * 來源: ${fdModel}${fnModelEntry}(已打包為無外部 import 之 classic 腳本)\n`
+    c += ` * 產製: node toolg/gDistRollupWorkerFuncs.mjs\n`
+    c += ` * three 版本: ${ver}(只取其所附之網格簡化程式庫)\n`
+    c += ` *\n`
+    c += ` * why: 由 src/js/model/modelRunner.mjs 以 Blob URL 建立執行緒, 使用端無須另行部署檔案。\n`
+    c += ` *      詳見 toolg/gDistRollupWorkerFuncs.mjs\n`
+    c += ` */\n`
+    c += `/* eslint-disable */\n`
+    c += `\n`
+    c += `export default ${JSON.stringify(code)}\n`
+
+    fs.writeFileSync(fpModelTar, c, 'utf8')
+
+    console.log(`generated: ${fpModelTar}`)
+    console.log(`  three 版本: ${ver}`)
+    console.log(`  worker 打包後: ${(code.length / 1024).toFixed(1)} KB`)
+
+}
+
+
+async function gDistRollupWorkerFuncs() {
+    await genMaplibreWorker()
+    await genModelWorker()
 }
 
 
