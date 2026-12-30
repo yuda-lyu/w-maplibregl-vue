@@ -130,6 +130,10 @@
                     style="margin:0px 3px 3px 0px;"
                     @click="setLight"
                 >bar(light)</button>
+                <button
+                    style="margin:0px 3px 3px 0px;"
+                    @click="setDigits"
+                >bar(zoomDigits:2)</button>
             </div>
 
             <div style="display:flex; padding-bottom:40px; overflow-x:auto;">
@@ -172,6 +176,12 @@
               faceNorth: "North up",
               reset2d: "North up, no tilt"
             }
+          },
+          panelZoom: {
+            text: {
+              zoomIn: "Zoom in",
+              zoomOut: "Zoom out"
+            }
           }
         },
         action: []
@@ -196,6 +206,10 @@
           textColor: "#333",
           textColorSecondary: "#666"
         };
+      },
+      setDigits: function() {
+        let vo = this;
+        vo.opt.panelLabels = { type: "bar", zoomDigits: 2 };
       },
       showOptJson: function() {
         let vo = this;

@@ -560,6 +560,12 @@
         <td>No</td>
         <td>輸入地圖資訊區內標注顯示層級字串，非字串視為未給，預設'Zoom'</td>
     </tr><tr>
+        <td><code>opt.panelLabels.zoomDigits</code></td>
+        <td>Number</td>
+        <td><code>null</code></td>
+        <td>No</td>
+        <td>輸入地圖資訊區內顯示層級之小數位數整數，可為0至5(數字或數字字串)，給予時固定顯示該位數(四捨五入，不略去尾端之0)，type為'bar'時該值之保留寬亦隨之縮小，使右側留白接近左側；未給或無效時至多5位並略去尾端之0，預設null</td>
+    </tr><tr>
         <td><code>opt.panelLabels.useItems</code></td>
         <td>Array</td>
         <td><code>['lng','lat','zoom']</code></td>
@@ -703,6 +709,18 @@
         <td><code>'#ccc'</code></td>
         <td>No</td>
         <td>輸入兩縮放按鈕間之分隔線顏色字串，預設'#ccc'</td>
+    </tr><tr>
+        <td><code>opt.panelZoom.text.zoomIn</code></td>
+        <td>String</td>
+        <td><code>'放大'</code></td>
+        <td>No</td>
+        <td>輸入滑鼠停留於放大按鈕時之提示文字字串，非字串或為空白字串者用預設，預設'放大'</td>
+    </tr><tr>
+        <td><code>opt.panelZoom.text.zoomOut</code></td>
+        <td>String</td>
+        <td><code>'縮小'</code></td>
+        <td>No</td>
+        <td>輸入滑鼠停留於縮小按鈕時之提示文字字串，非字串或為空白字串者用預設，預設'縮小'</td>
     </tr><tr>
         <td><code>opt.panelScale.show</code></td>
         <td>Boolean</td>
@@ -1967,6 +1985,12 @@
         <td>No</td>
         <td>輸入地圖資訊區內標注顯示層級字串，非字串視為未給，預設'Zoom'</td>
     </tr><tr>
+        <td><code>opt.panelLabels.zoomDigits</code></td>
+        <td>Number</td>
+        <td><code>null</code></td>
+        <td>No</td>
+        <td>輸入地圖資訊區內顯示層級之小數位數整數，可為0至5(數字或數字字串)，給予時固定顯示該位數(四捨五入，不略去尾端之0)，type為'bar'時該值之保留寬亦隨之縮小，使右側留白接近左側；未給或無效時至多5位並略去尾端之0，預設null</td>
+    </tr><tr>
         <td><code>opt.panelLabels.useItems</code></td>
         <td>Array</td>
         <td><code>['lng','lat','zoom']</code></td>
@@ -2110,6 +2134,18 @@
         <td><code>'#ccc'</code></td>
         <td>No</td>
         <td>輸入兩縮放按鈕間之分隔線顏色字串，預設'#ccc'</td>
+    </tr><tr>
+        <td><code>opt.panelZoom.text.zoomIn</code></td>
+        <td>String</td>
+        <td><code>'放大'</code></td>
+        <td>No</td>
+        <td>輸入滑鼠停留於放大按鈕時之提示文字字串，非字串或為空白字串者用預設，預設'放大'</td>
+    </tr><tr>
+        <td><code>opt.panelZoom.text.zoomOut</code></td>
+        <td>String</td>
+        <td><code>'縮小'</code></td>
+        <td>No</td>
+        <td>輸入滑鼠停留於縮小按鈕時之提示文字字串，非字串或為空白字串者用預設，預設'縮小'</td>
     </tr><tr>
         <td><code>opt.panelScale.show</code></td>
         <td>Boolean</td>
@@ -2968,7 +3004,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2469">line 2469</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2481">line 2481</a>
     </li></ul></dd>
     
 
@@ -3103,7 +3139,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1258">line 1258</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1270">line 1270</a>
     </li></ul></dd>
     
 
@@ -3182,13 +3218,13 @@
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>地圖資訊區一個項目之值: 經緯度為滑鼠所在位置(尚未移入者為地圖中心), 縮放為目前層級</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>地圖資訊區一個項目之值: 經緯度為滑鼠所在位置(尚未移入者為地圖中心), 縮放為目前層級(給 zoomDigits 者固定位數, 否則至多 5 位)</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1252">line 1252</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1262">line 1262</a>
     </li></ul></dd>
     
 
@@ -3274,7 +3310,7 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2427">line 2427</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2439">line 2439</a>
     </li></ul></dd>
     
 
@@ -3385,7 +3421,7 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1206">line 1206</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1216">line 1216</a>
     </li></ul></dd>
     
 
@@ -3471,7 +3507,7 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2532">line 2532</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2544">line 2544</a>
     </li></ul></dd>
     
 
@@ -3607,7 +3643,7 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2459">line 2459</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2471">line 2471</a>
     </li></ul></dd>
     
 
@@ -3961,7 +3997,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2509">line 2509</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2521">line 2521</a>
     </li></ul></dd>
     
 
@@ -4122,7 +4158,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2479">line 2479</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2491">line 2491</a>
     </li></ul></dd>
     
 
@@ -4286,7 +4322,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2441">line 2441</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2453">line 2453</a>
     </li></ul></dd>
     
 
@@ -4471,7 +4507,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1417">line 1417</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1429">line 1429</a>
     </li></ul></dd>
     
 
@@ -4655,7 +4691,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 16:17:15 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 17:16:31 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
