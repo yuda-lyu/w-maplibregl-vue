@@ -577,6 +577,22 @@ umd 搭配本機檔案(vue 與 `w-maplibregl-vue.umd.js` 以相對路徑載入)�
 - 未給底圖與地形時會載入內建的遠端服務。離線頁與封閉網路不要底圖者,請給 `panelBaseMaps: { baseMaps: [], terrainMap: {} }`:只有地圖底色,不顯示底圖面板,不對外連線。只給 `baseMaps: []` 而未給 `terrainMap` 者,仍會載入內建的遠端地形。
 - 底圖、圖磚與地形等資源仍須由頁面能取得的來源供應(離線頁請用 data URI 或內嵌資料),本套件不改變其載入方式;頁面自帶 CSP 而以 data URI 供底圖圖磚者,另須於 `connect-src` 放行 `data:`(圖磚以 `fetch` 取得)。
 
+### 取得地圖引擎
+
+元件之 `maplibregl` 屬性為元件所用的同一份 maplibre-gl,可用來註冊自訂協定供應圖磚等。頁面另外載入一份 maplibre-gl 時,在那一份註冊的協定對元件的地圖沒有作用。
+
+```alias
+<script>
+    let maplibregl = window['w-maplibregl-vue'].maplibregl
+    maplibregl.addProtocol('inpage', async (params) => {
+        return { data: await getTile(params.url) } //須早於地圖建立, data為圖片檔內容之ArrayBuffer
+    })
+    //底圖網址: { name: 'inpage', url: 'inpage://t/{z}/{x}/{y}' }
+</script>
+```
+
+以 npm 使用者為 `import WMaplibreglVue from 'w-maplibregl-vue'` 之 `WMaplibreglVue.maplibregl`。
+
 ## 用法
 
 以 `opt.pointSets` 畫點圖層(取自 `src/AppPNTPointSets.vue`,只留一組;底圖圖磚須能連網)。以 webpack 5 打包時,須於打包設定加 `resolve.fallback: { url: false }`(本套件發布之 UMD 檔引用 Node 內建模組 `url`),否則可能建置失敗:
@@ -837,6 +853,8 @@ Changes relative to 1.0.143:
 | feature ids such as `polylineSet-1abc` | resolved to index 1 | not found |
 
 ## Changes
+
+Versions later than 1.0.158 expose the map engine used by the component as `maplibregl` of the component, for example to register a custom protocol (see [above](#取得地圖引擎)).
 
 Versions later than 1.0.157 list the three-dimensional models in the panel of the layers and in `modifyItemsVisible` (see [above](#圖層顯隱圖層面板與-modifyitemsvisible)). `opt.modelSets[i]` accepts `msg` and `order`. Showing or hiding a model does not load it again.
 

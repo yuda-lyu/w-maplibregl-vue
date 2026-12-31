@@ -207,6 +207,15 @@
         let ry = Math.random() - 0.5;
         map.panTo([24.6508143 + rx, 121.4716748 + ry]);
       }
+    },
+    watch: {
+      opt: {
+        handler: function() {
+          let vo = this;
+          vo.showOptJson();
+        },
+        deep: true
+      }
     }
   });
     </script>

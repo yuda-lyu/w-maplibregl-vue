@@ -251,6 +251,15 @@
         //modifyItemsVisible
         vo.$refs.wlf.modifyItemsVisible(fun);
       }
+    },
+    watch: {
+      opt: {
+        handler: function() {
+          let vo = this;
+          vo.showOptJson();
+        },
+        deep: true
+      }
     }
   });
     </script>

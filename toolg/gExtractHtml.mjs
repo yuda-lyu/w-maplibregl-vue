@@ -37,6 +37,17 @@ function writeHtml(v) {
         `
     }
 
+    //headEngine, 用到引擎(maplibregl)之範例自元件取得同一份引擎
+    let headEngine = ''
+    if (v.extra?.imports.includes('maplibregl')) {
+        headEngine = `
+        <!-- maplibregl -->
+        <script>
+            let maplibregl=window['w-maplibregl-vue'].maplibregl
+        </script>
+        `
+    }
+
     //opt
     let opt = {
         title: `example for ${v.casename}`,
@@ -70,7 +81,7 @@ function writeHtml(v) {
         <script>
             let jv=window['w-jsonview-tree']
         </script>
-        ${headModel}
+        ${headModel}${headEngine}
     
         <style>
             .item-link {
@@ -122,6 +133,7 @@ function writeHtml(v) {
         mounted: v.mounted,
         computed: v.computed,
         methods: v.methods,
+        extra: v.extra,
         procHtml,
         fpHtml: `${fdTestHtml}${v.fn}.html`,
     }
@@ -147,7 +159,7 @@ function extractApp(fn) {
     // fs.writeFileSync(fdSrc + fn, hh, 'utf8')
 
     //parseVueCode
-    let { tmp, mounted, data, computed, methods } = parseVueCode(hh)
+    let { tmp, mounted, data, computed, methods, extra } = parseVueCode(hh, fn)
 
     //writeHtml
     writeHtml({
@@ -158,6 +170,7 @@ function extractApp(fn) {
         data,
         computed,
         methods,
+        extra,
     })
 
 }

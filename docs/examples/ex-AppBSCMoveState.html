@@ -56,6 +56,11 @@
   let jv = window["w-jsonview-tree"];
     </script>
 
+    <!-- maplibregl -->
+    <script>
+  let maplibregl = window["w-maplibregl-vue"].maplibregl;
+    </script>
+
     <style>
   .item-link {
     display: inline-block;
@@ -220,96 +225,145 @@
     <script>
   //install
   Vue.component("w-maplibregl-vue", window["w-maplibregl-vue"]);
+  (function() {
+    "use strict";
 
-  //initialize
-  new Vue({
-    el: "#app",
-
-    data: function() {
-      return {
-        show: true,
-        boxHeight: 500,
-        opt: genOpt(),
-        rootState: "", //根節點 state 屬性之即時值(以 MutationObserver 讀取, 示範使用端偵測方式)
-        mapZoom: 0,
-        mapCenter: ""
-      };
-    },
-    mounted: function() {
-      let vo = this;
-      //e2e 觀察用(僅讀, 不改功能): 公開 API getMapObject()、元件根節點
-      window.__getMap = () => (vo.$refs.wm ? vo.$refs.wm.getMapObject() : null);
-      window.__getRoot = () => (vo.$refs.wm ? vo.$refs.wm.$el : null);
-      //根節點 state 屬性變化記錄: [{ t: performance.now(), state, loading, loaded, moving }], 含掛載當下之初始值(loading 為 loading 屬性值、無此屬性為 null;
-      //loaded/moving 為記錄當下 map.loaded()/map.isMoving()); 同時顯示於頁面(#rootState)
-      window.__stateLog = [];
-      let root = vo.$refs.wm.$el;
-      let rec = () => {
-        let s = root.getAttribute("state");
-        vo.rootState = String(s);
-        let m = window.__getMap();
-        let loaded = null;
-        let moving = null;
-        if (m) {
-          let c = m.getCenter();
-          vo.mapZoom = m.getZoom();
-          vo.mapCenter = c.lat.toFixed(4) + "," + c.lng.toFixed(4);
-          loaded = m.loaded();
-          moving = m.isMoving();
-        }
-        window.__stateLog.push({
-          t: performance.now(),
-          state: s,
-          loading: root.getAttribute("loading"),
-          loaded,
-          moving
-        });
-      };
-      vo.obs = new MutationObserver(rec);
-      vo.obs.observe(root, { attributes: true, attributeFilter: ["state"] });
-      rec();
-    },
-    computed: {},
-    methods: {
-      fmt: function(v, n) {
-        let x = Number(v);
-        return Number.isFinite(x)
-          ? String(Math.round(x * Math.pow(10, n)) / Math.pow(10, n))
-          : String(v);
-      },
-      //元件公開方法(依 [lat,lng] 平移, 約 500ms 動畫)
-      doPanTo: function() {
-        this.$refs.wm.panTo([25.66, 122.1]);
-      },
-      doCenterTo: function() {
-        this.$refs.wm.centerTo([23.2, 120.5]);
-      },
-      //公開 API getMapObject() 取得 map 後操作
-      doEaseTo: function() {
-        let m = this.$refs.wm.getMapObject();
-        m.easeTo({ zoom: m.getZoom() + 1.5 });
-      },
-      doFlyTo: function() {
-        this.$refs.wm.getMapObject().flyTo({ center: [121, 23.5], zoom: 9 });
-      },
-      doZoomTo: function() {
-        this.$refs.wm.getMapObject().zoomTo(12);
-      },
-      doJumpTo: function() {
-        this.$refs.wm.getMapObject().jumpTo({ zoom: 10 });
-      },
-      //長於逾時後備(3000ms)之動畫: 驗證逾時當下仍在移動則續等, state 全程為 moving
-      doLongEase: function() {
-        this.$refs.wm
-          .getMapObject()
-          .easeTo({ center: [121.0, 23.5], zoom: 9, duration: 5000 });
-      },
-      //使用端直接經 maplibre 公開 API 切換投影(不經 opt.projection)
-      doApiMercator: function() {
-        this.$refs.wm.getMapObject().setProjection({ type: "mercator" });
-      }
+    //declare
+    const PNG_B64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO4o6HxHwAFPAIs0Zo91QAAAABJRU5ErkJggg==";
+    const PROTOCOL = "e2ems";
+    function b64ToArrayBuffer(b64) {
+      let s = atob(b64);
+      let u8 = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
+      return u8.buffer;
     }
-  });
+    function genOpt() {
+      return {
+        center: [25.06, 121.5153],
+        zoom: 7,
+        projection: "", //''=自動(層級<=8 用 globe, 以上 mercator)
+        panelLabels: { show: false },
+        panelBaseMaps: {
+          show: false,
+          terrainMap: {},
+          baseMaps: [
+            {
+              name: "e2ems",
+              url: `${PROTOCOL}://t/{z}/{x}/{y}`,
+              colorShade: "light",
+              visible: true,
+              opacity: 1
+            }
+          ]
+        }
+      };
+    }
+
+    //initialize
+    new Vue({
+      el: "#app",
+
+      data: function() {
+        return {
+          show: true,
+          boxHeight: 500,
+          opt: genOpt(),
+          rootState: "", //根節點 state 屬性之即時值(以 MutationObserver 讀取, 示範使用端偵測方式)
+          mapZoom: 0,
+          mapCenter: ""
+        };
+      },
+      mounted: function() {
+        let vo = this;
+        //e2e 觀察用(僅讀, 不改功能): 公開 API getMapObject()、元件根節點
+        window.__getMap = () =>
+          vo.$refs.wm ? vo.$refs.wm.getMapObject() : null;
+        window.__getRoot = () => (vo.$refs.wm ? vo.$refs.wm.$el : null);
+        //根節點 state 屬性變化記錄: [{ t: performance.now(), state, loading, loaded, moving }], 含掛載當下之初始值(loading 為 loading 屬性值、無此屬性為 null;
+        //loaded/moving 為記錄當下 map.loaded()/map.isMoving()); 同時顯示於頁面(#rootState)
+        window.__stateLog = [];
+        let root = vo.$refs.wm.$el;
+        let rec = () => {
+          let s = root.getAttribute("state");
+          vo.rootState = String(s);
+          let m = window.__getMap();
+          let loaded = null;
+          let moving = null;
+          if (m) {
+            let c = m.getCenter();
+            vo.mapZoom = m.getZoom();
+            vo.mapCenter = c.lat.toFixed(4) + "," + c.lng.toFixed(4);
+            loaded = m.loaded();
+            moving = m.isMoving();
+          }
+          window.__stateLog.push({
+            t: performance.now(),
+            state: s,
+            loading: root.getAttribute("loading"),
+            loaded,
+            moving
+          });
+        };
+        vo.obs = new MutationObserver(rec);
+        vo.obs.observe(root, { attributes: true, attributeFilter: ["state"] });
+        rec();
+      },
+      computed: {},
+      methods: {
+        fmt: function(v, n) {
+          let x = Number(v);
+          return Number.isFinite(x)
+            ? String(Math.round(x * Math.pow(10, n)) / Math.pow(10, n))
+            : String(v);
+        },
+        //元件公開方法(依 [lat,lng] 平移, 約 500ms 動畫)
+        doPanTo: function() {
+          this.$refs.wm.panTo([25.66, 122.1]);
+        },
+        doCenterTo: function() {
+          this.$refs.wm.centerTo([23.2, 120.5]);
+        },
+        //公開 API getMapObject() 取得 map 後操作
+        doEaseTo: function() {
+          let m = this.$refs.wm.getMapObject();
+          m.easeTo({ zoom: m.getZoom() + 1.5 });
+        },
+        doFlyTo: function() {
+          this.$refs.wm.getMapObject().flyTo({ center: [121, 23.5], zoom: 9 });
+        },
+        doZoomTo: function() {
+          this.$refs.wm.getMapObject().zoomTo(12);
+        },
+        doJumpTo: function() {
+          this.$refs.wm.getMapObject().jumpTo({ zoom: 10 });
+        },
+        //長於逾時後備(3000ms)之動畫: 驗證逾時當下仍在移動則續等, state 全程為 moving
+        doLongEase: function() {
+          this.$refs.wm
+            .getMapObject()
+            .easeTo({ center: [121.0, 23.5], zoom: 9, duration: 5000 });
+        },
+        //使用端直接經 maplibre 公開 API 切換投影(不經 opt.projection)
+        doApiMercator: function() {
+          this.$refs.wm.getMapObject().setProjection({ type: "mercator" });
+        }
+      },
+      created: function() {
+        //須早於地圖建立(子元件 mounted 時建圖): 圖磚請求一律由頁內協定回應, 永不連外
+        maplibregl.addProtocol(PROTOCOL, async () => {
+          return { data: b64ToArrayBuffer(PNG_B64) };
+        });
+      },
+      beforeDestroy: function() {
+        maplibregl.removeProtocol(PROTOCOL);
+        if (this.obs) this.obs.disconnect();
+        delete window.__getMap;
+        delete window.__getRoot;
+        delete window.__stateLog;
+      }
+    });
+  })();
     </script>
 </body>
 </html>

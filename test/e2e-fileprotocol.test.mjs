@@ -35,6 +35,7 @@
 //   - E2E-F17 圖示檔下載途中清空底圖清單、關閉最後一份可見之 style 型底圖: 該請求中止且主控台無錯誤, 使用端自行加入之圖示不受影響; 尚有其他可見者不中止; 再顯示時重新載入(R22)
 //   - E2E-F18 載入兩個 dist 檔(w-maplibregl-vue、w-maplibregl-vue-model)之頁面(test/fixtures/modelSets.html): 三維模型顯示且點得到, 以背景執行緒計算(規則帳本 R33)
 //   - E2E-F19 同上而頁面之 CSP 不許任何 worker: 模型改於主執行緒計算, 仍顯示且點得到, 說明一次
+//   - E2E-F20 頁面以 window['w-maplibregl-vue'].maplibregl 註冊自訂協定供應圖磚: 底圖出現(README〈取得地圖引擎〉: 與元件所用者為同一份引擎)
 //   F8 至 F17 以真 HTTP 伺服器(tools/styleServer.mjs; 127.0.0.1, 埠由系統指派)供應頁面(test/fixtures/styleCache.html)與樣式檔, 不掛任何 route: 掛了 route 之情境瀏覽器停用 HTTP 快取, 測不到快取之作用
 //   F5、F6 之 CSP(connect-src 'self')同時擋下本測試頁之 data: 底圖圖磚(底圖僅見灰底), 故兩案只斷言 worker、點位與面板
 //
@@ -357,6 +358,44 @@ describe('e2e-fileprotocol', function() {
         assert.deepStrictEqual([r.clicks, r.isDown], [['A/0'], true])
         assert.strictEqual(r.logs.filter((v) => v.includes('背景執行緒不能使用')).length, 1, r.logs.join('\n'))
         await assertCspInForce(page.mainFrame())
+    })
+
+    it('E2E-F20 以元件之 maplibregl 註冊自訂協定供應圖磚: 底圖由該協定取得並顯示(與元件所用者為同一份引擎)', async function() {
+        let fp = path.join(DIR_TMP, 'customProtocol.html')
+        fs.writeFileSync(fp, `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<script src="../../../node_modules/vue/dist/vue.min.js"></script>
+<script src="dist/w-maplibregl-vue.umd.js"></script>
+</head>
+<body style="margin:0;">
+<div id="app" style="width:900px; height:600px;">
+    <w-maplibregl-vue ref="m" style="width:100%; height:100%;" :opt="opt"></w-maplibregl-vue>
+</div>
+<script>
+    var lib = window['w-maplibregl-vue']
+    var tile = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO4o6HxHwAFPAIs0Zo91QAAAABJRU5ErkJggg=='), function(c) { return c.charCodeAt(0) }) //[220,40,40]
+    window.__urls = []
+    lib.maplibregl.addProtocol('inpage', function(params) {
+        window.__urls.push(params.url)
+        return Promise.resolve({ data: tile.slice().buffer })
+    })
+    window.__vm = new Vue({
+        el: '#app',
+        components: { 'w-maplibregl-vue': lib },
+        data: { opt: { center: [25, 121], zoom: 7, panelBaseMaps: { terrainMap: {}, baseMaps: [{ name: 'inpage', url: 'inpage://t/{z}/{x}/{y}', visible: true }] } } },
+    })
+</script>
+</body>
+</html>`, 'utf8')
+        await page.goto(pathToFileURL(fp).href, { waitUntil: 'load' })
+        await waitColor(page, TILE_COLOR.osm, '自訂協定之圖磚')
+        let r = await page.evaluate(() => ({
+            urls: window.__urls.length > 0 && window.__urls.every((u) => /^inpage:\/\/t\/\d+\/\d+\/\d+$/.test(u)),
+            same: window.__vm.$refs.m.getMapObject() instanceof window['w-maplibregl-vue'].maplibregl.Map,
+        }))
+        assert.deepStrictEqual([r, errs], [{ urls: true, same: true }, []])
     })
 
     describe('樣式檔經真 HTTP 伺服器', function() {

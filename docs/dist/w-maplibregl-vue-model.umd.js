@@ -1,5 +1,5 @@
 /*!
- * w-maplibregl-vue-model v1.0.158
+ * w-maplibregl-vue-model v1.0.159
  * (c) 2018-2021 yuda-lyu(semisphere)
  * Released under the MIT License.
  */

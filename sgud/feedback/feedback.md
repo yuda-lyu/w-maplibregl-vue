@@ -55,3 +55,4 @@
 | 2026-12-31 | 處置 | #44、#45 | 兩項於全域技能皆已有規定(參考解不沿用被測物之模型;盤點指令之樣式不以 `/` 起首) | 主控核對 |
 | 2027-01-01 | 自有套件 | w-package-tools(`parseVueCode`、`extractHtml`) | #46 由 `.vue` 範例產生之示範頁只取 `data`、`mounted`、`computed`、`methods` 等區塊,`<script>` 最外層之常數與函數不帶入,且不提示.本套件 6 頁(`AppBSCMoveState`、`AppBSCRuntimeSync`、`AppBSCZoomRange`、`AppPBMMaxzoom`、`AppPBMOpacity`、`AppPNTPointSetChangeData`)因此整頁空白,`docs/examples/` 內之同名頁亦同.建議:帶入最外層之宣告(匯入除外),或於遇到時拋錯;在此之前,本套件可把該等常數改放 `data` 內 | 以 1.0.157 之 `dist` 開啟 `test-html/` 之 6 頁:20 秒內沒有地圖,頁面沒有文字;`docs/examples/ex-AppPBMMaxzoom.html` 用到 `PROTOCOL` 而沒有其宣告;w-package-tools 1.1.49 |
 | 2027-01-01 | 處置 | #46 | 屬實,列入 w-package-tools 後續改版:帶入最外層之宣告,仍缺名稱者拋錯.盤點 543 個範例檔,受影響者只有本套件這 6 頁;其中 4 頁另用到 `maplibregl` 命名空間(示範頁沒有此全域名稱),須於本套件一併調整 | 主控核對 |
+| 2027-01-01 | 處置 | #46 | 完成:w-package-tools 1.1.50 帶入最外層之宣告;元件公開 `maplibregl` 屬性,4 頁自該屬性取得引擎(R2).6 頁逐頁以無頭瀏覽器開啟,皆有地圖且無程式錯誤 | 主控 |

@@ -203,6 +203,15 @@
           iconSrcDark: vo.iconSrcCustomDark
         };
       }
+    },
+    watch: {
+      opt: {
+        handler: function() {
+          let vo = this;
+          vo.showOptJson();
+        },
+        deep: true
+      }
     }
   });
     </script>

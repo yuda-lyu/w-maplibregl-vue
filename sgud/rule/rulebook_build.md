@@ -17,6 +17,8 @@
 - **盤點**:`git grep -n --untracked "from 'maplibre-gl" -- src ':!src/js/maplibreWorkerInline.mjs'`;default 殘留:同指令改搜 `import maplibregl from 'maplibre-gl'`,須 0 筆.
 - **站點全集(2026-10-16)**:`src/js/mapCore.mjs:5`、`src/js/maplibreWorker.mjs:5`(2026-12-24 起)、`src/js/popupManager.mjs:6` → 皆已套.CSS 另以 `import 'maplibre-gl/dist/maplibre-gl.css'` 引入(`src/components/WMaplibreglVue.vue`),路徑於 6.x 不變.
 
+- **元件之 `maplibregl` 屬性(2027-01-01,排程第 2104 項;晚於 1.0.158)**:`WMaplibreglVue.vue` 於元件選項列 `maplibregl`,值取自 `src/js/maplibreWorker.mjs`(元件所用之同一份引擎),供以 `<script>` 載入 umd 者註冊自訂協定.範例頁之原始碼 `import * as maplibregl from 'maplibre-gl'` 者(4 個),單頁範例由 `toolg/gExtractHtml.mjs` 自該屬性取得,不另載入一份.測試:`e2e-fileprotocol` E2E-F20.
+
 ## R3 worker 只經 `ensureWorkerUrl()` 設定,且早於任何建圖
 
 - **要求**:`setWorkerUrl` 只出現於 `src/js/maplibreWorker.mjs` 之 `ensureWorkerUrl()`;所有 `new maplibregl.Map(` 之前須先呼叫它.該模組為 worker 供給之單一擁有者(匯出 `ensureWorkerUrl`、`needClassicWorker`、`buildClassicWorkerUrl`,及本模組所匯入之 `maplibre-gl` 命名空間 `maplibregl`),亦供 `w-leaflet-vue` 匯入以顯示向量底圖;該套件須取本模組之 `maplibregl`,不得另行匯入 `maplibre-gl`,否則引擎與 worker 可能為兩份或不同版本.故本模組只得匯入 `maplibre-gl` 與 `./maplibreWorkerInline.mjs`,不得匯入 Vue 元件或與 worker 無關之模組;`ensureWorkerUrl()` 冪等,同頁多張地圖、多個元件共用同一 worker 網址.不得於範例 `main.js` 或 `vue.config.js` 另設 worker(2026-10-01 曾以 `/mlg` 中介層暫解,已回收).
