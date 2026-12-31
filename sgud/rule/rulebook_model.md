@@ -6,7 +6,7 @@
 
 - **要求**(晚於 1.0.156):
   1. **元件本體不含引擎**:元件與其匯入者不得匯入 `three` 與 `src/js/model/`;引擎(`src/js/model/modelEngine.mjs`)為獨立產物 `dist/w-maplibregl-vue-model.umd.js`,由使用端以 `opt.modelEngine` 給入.元件只轉交設定(`renderModelSets`),與引擎之介面為 `(map, { onError, findPlace }) → { setSets, restore, pick, dispose }`.沒有給 `modelSets` 者不建立引擎、不加圖層、不建立執行緒、不說明任何事.引擎不能用(未給、拋錯、介面不符)者同一函數只試一次、只說明一次,其餘資料照常.
-  2. **模型資料不進 `opt` 也不進響應式**:只以函數 `getModel` 給入.設定只由 `modelSets.mjs` 之 `readModelSets` 讀取,只讀所列各鍵(R21);`modelSets`、`modelLayer`、`modelEngineBad` 為元件之非響應式屬性.三個鍵 `modelSets`、`modelSetsClick`、`modelEngine` 皆在 `dataWatchs`(R23).
+  2. **模型資料不進 `opt` 也不進響應式**:只以函數 `getModel` 給入.設定只由 `modelSets.mjs` 之 `readModelSets` 讀取,只讀所列各鍵(R21);`modelSets`、`modelEngineNow`(上次處理時之引擎函數)、`modelMsgs`(上次處理時之說明)、`modelLayer`、`modelEngineBad` 為元件之非響應式屬性.`readModelSets` 之第二個引數收取略過與重複之說明,未給者印於主控台.三個鍵 `modelSets`、`modelSetsClick`、`modelEngine` 皆在 `dataWatchs`(R23).
   3. **載入只由 `getModel` 之參照決定**:首次要顯示時載入,參照改變才重新載入;載入途中移除或換掉者,較晚到達之結果一律捨棄.換模型者,新者可顯示時才移除原者;新者有誤時不留下原者(與一開始即有誤者相同).
   4. **座標**:x 真東、y 真北、z 海拔高,公尺,相對於 `origin`.水平公尺以 WGS84 於該緯度之兩個曲率半徑換為經緯度(用球半徑者,北緯 24 度之南北向差 0.4%,10 公里差 39 公尺);垂直沿用 maplibre 之公尺,使與地形一致.矩陣以雙精度相乘後才轉單精度.
   5. **三種投影同一條路徑**:`modelMatrix.mjs` 之 `calc` 依 `projectionTransition` 混合墨卡托(`fallbackMatrix`)與球面(`mainMatrix`,原點之切平面)兩個矩陣,二者之 w 皆為像素深度.畫面位置與同經緯度之標記相差 1px 內,跨層級 8 之過程逐格成立.背面以 `clippingPlane` 判定,只在完全為球面時判.
@@ -18,8 +18,9 @@
   11. **繪圖環境遺失(R29)**:引擎以捕獲階段之 `webglcontextlost` 先移除自己之圖層(引擎不保存 custom layer 並為其印警告),恢復後由元件之 `restoreModels` 加回並重新上傳,不重新呼叫 `getModel`.renderer 每次建立有數張貼圖不會釋放,故圖層移除後再加入者沿用同一個.
   12. **使用端函數內可能銷毀元件**:`getModel`、`modelEngine`、點擊回呼返回後先判是否已銷毀.
   13. **點選**:只有看得到之部位可點,一律以完整模型計算;同一點有向量圖徵者由圖徵處理.多個模型間以深度比較遠近.
-  14. **內嵌之執行緒原始碼**:`modelWorkerInline.mjs` 由 `toolg/gDistRollupWorkerFuncs.mjs` 產製(與 `maplibreWorkerInline.mjs` 同一腳本),不手改.改 `readModel`、`findSkins`、`simplifySkin`、`modelWorker` 四檔之任一者須重新產製,`unit-workerBuild` WM1 比對.
+  14. **內嵌之執行緒原始碼**:`modelWorkerInline.mjs` 由 `toolg/gDistRollupWorkerFuncs.mjs` 產製(與 `maplibreWorkerInline.mjs` 同一腳本),不手改.改 `readModel`、`findSkins`、`simplifySkin`、`modelWorker` 四檔之任一者,或升級 `wsemi`、`three` 者(其函數一併打包)須重新產製,`unit-workerBuild` WM1 比對.
   15. **共用界面**:兩部位之三角形三個頂點相同(座標先取到 1 公厘)而方向相反者只存一份,由相機看不到時不畫.切法不同(同一個四邊形切在不同之對角線)者不算共用,畫面相同而多畫.README 之範例、範例頁與 e2e 夾具之方塊皆須為共用者(MG13 驗 README 之範例),否則本條與[相機在模型內全部要畫]不會被測到.
+  16. **圖層面板與 `modifyItemsVisible`**(晚於 1.0.157):一組一列,見 R28 第 7 點.
 
 - **建圖設定與建圖失敗**(晚於 1.0.156):
   1. `computeViewOpt` 為 `antialias`、`maxPitch` 之單一讀取處.`antialias` 只有 `true` 才開啟,只於建圖時讀取.`maxPitch` 為 0～90,可於執行期變更;小於現行傾斜角時由地圖拉回,其補發之 `moveend` 不回寫位姿(同 `minZoom`,R12).
@@ -32,9 +33,8 @@
   - `git grep -nE --untracked "maxPitch" -- src/js src/components ':!src/js/maplibreWorkerInline.mjs'` → 讀取 `configProcessor`(定義 2 列)、建圖 `mapCore`(1 列),其餘在元件.
   - `git grep -nE --untracked "simplifySkin" -- src/js ':!src/js/model/modelWorkerInline.mjs'` → 匯入只有 `modelWorker.mjs`.
 
-- **測試**:`unit-modelGeometry` MG1～MG17(檢查、共用面並與逐筆比對者對照、README 之範例)、`unit-modelMatrix` MM1～MM13(換算、顯示範圍、深度、射線、平面近似之偏差)、`unit-modelRunner` MR1～MR13(執行緒與改於主執行緒、取消、內嵌原始碼之實跑)、`unit-modelSets` MS1～MS14(設定、圖層位置、建圖設定與失敗)、`unit-modelLayer` ML1～ML12(元件之接線、建圖失敗之流程、重排與點擊讓位)、`unit-workerBuild` WM1;`e2e-model` E2E-MD1～MD16、`e2e-fileprotocol` E2E-F18(兩個 dist 檔)、E2E-F19(CSP 不許執行緒).
+- **測試**:`unit-modelGeometry` MG1～MG17(檢查、共用面並與逐筆比對者對照、README 之範例)、`unit-modelMatrix` MM1～MM13(換算、顯示範圍、深度、射線、平面近似之偏差)、`unit-modelRunner` MR1～MR13(執行緒與改於主執行緒、取消、內嵌原始碼之實跑)、`unit-modelSets` MS1～MS14(設定、圖層位置、建圖設定與失敗)、`unit-modelLayer` ML1～ML12(元件之接線、建圖失敗之流程、重排與點擊讓位)、`unit-itemsVisible`〈三維模型(R33)〉(面板與方法)、`unit-workerBuild` WM1;`e2e-model` E2E-MD1～MD18(MD17、MD18 為面板)、`e2e-fileprotocol` E2E-F18(兩個 dist 檔)、E2E-F19(CSP 不許執行緒).
 
 - **已知限制**(README 已載者不重述):
   - 引擎所加圖層之 id 固定為 `model-agg`,同一張地圖只可有一個引擎.
   - 半透明之部位依 `parts` 之次序由遠到近畫,不逐三角形排序:部位互相包覆或次序與實際上下相反者,疊合之先後不正確.
-  - 尚未列入圖層面板與 `modifyItemsVisible`(R28).`readModelSets` 已讀 `key`、`title`、`visible`,並保留於 `opt.modelSets` 之索引 `k`,列入時不必改介面.

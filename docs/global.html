@@ -961,7 +961,7 @@ click/hover 以 feature 的 _kpg 反查 store 最新資料; 跨組移動由 onLa
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>六型圖徵清單之鍵, 依圖層面板之列序</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>圖層面板所列各型清單之鍵, 依面板之列序</p></li></ul></dd>
     
 
     
@@ -1007,7 +1007,7 @@ click/hover 以 feature 的 _kpg 反查 store 最新資料; 跨組移動由 onLa
 
 
 <div class="description usertext">
-    <p>六型圖徵清單之鍵, 依圖層面板之列序</p>
+    <p>圖層面板所列各型清單之鍵, 依面板之列序</p>
 </div>
 
 
@@ -2535,7 +2535,7 @@ style 型別只加入可見且樣式檔已下載者; 其餘(含內容無法套�
 
     
 
-    <h4 class="name" id="buildItemsList"><span class="type-signature"></span>buildItemsList<span class="signature">(imageSets, pointSets, polylineSets, polygonSets, geojsonSets, contourSets)</span><span class="type-signature"> &rarr; {Array}</span></h4>
+    <h4 class="name" id="buildItemsList"><span class="type-signature"></span>buildItemsList<span class="signature">(imageSets, pointSets, polylineSets, polygonSets, geojsonSets, contourSets, modelSets)</span><span class="type-signature"> &rarr; {Array}</span></h4>
 
     
 
@@ -2551,7 +2551,7 @@ style 型別只加入可見且樣式檔已下載者; 其餘(含內容無法套�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_layerVisibility.mjs.html">js/layerVisibility.mjs</a>, <a href="js_layerVisibility.mjs.html#line71">line 71</a>
+        <a href="js_layerVisibility.mjs.html">js/layerVisibility.mjs</a>, <a href="js_layerVisibility.mjs.html#line72">line 72</a>
     </li></ul></dd>
     
 
@@ -2761,6 +2761,30 @@ style 型別只加入可見且樣式檔已下載者; 其餘(含內容無法套�
             
 
             <td class="description last"></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>modelSets</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Array</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>已略過無效之組, 各組之 k 為於 opt.modelSets 之索引(R33)</p></td>
         </tr>
 
     
@@ -6765,7 +6789,7 @@ minZoom 大於 maxZoom 時忽略 minZoom(ignoredMin=true, 由呼叫端警告一�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_layerVisibility.mjs.html">js/layerVisibility.mjs</a>, <a href="js_layerVisibility.mjs.html#line105">line 105</a>
+        <a href="js_layerVisibility.mjs.html">js/layerVisibility.mjs</a>, <a href="js_layerVisibility.mjs.html#line109">line 109</a>
     </li></ul></dd>
     
 
@@ -9434,7 +9458,7 @@ b. 首環 + 互不重疊之洞: 第 2 環起之 bbox 互不重疊（避免島中
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line83">line 83</a>
+        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line89">line 89</a>
     </li></ul></dd>
     
 
@@ -9826,7 +9850,7 @@ b. 首環 + 互不重疊之洞: 第 2 環起之 bbox 互不重疊（避免島中
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line58">line 58</a>
+        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line64">line 64</a>
     </li></ul></dd>
     
 
@@ -10210,7 +10234,7 @@ b. 首環 + 互不重疊之洞: 第 2 環起之 bbox 互不重疊（避免島中
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line70">line 70</a>
+        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line76">line 76</a>
     </li></ul></dd>
     
 
@@ -14737,7 +14761,7 @@ lodash 對共用之物件逐處重比, 所需時間隨共用之層數倍增。
 
     
 
-    <h4 class="name" id="isSetRowsChanged"><span class="type-signature"></span>isSetRowsChanged<span class="signature">(sets, rows<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
+    <h4 class="name" id="isSetRowsChanged"><span class="type-signature"></span>isSetRowsChanged<span class="signature">(sets, rows<span class="signature-attributes">opt</span>, t<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
 
     
 
@@ -14747,13 +14771,13 @@ lodash 對共用之物件逐處重比, 所需時間隨共用之層數倍增。
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>清單是否已與紀錄不同: 增、刪、換、調換順序, 或就地改了 FIELDS 所列之欄位</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>清單是否已與紀錄不同: 增、刪、換、調換順序, 或就地改了紀錄所列之欄位</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line45">line 45</a>
+        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line51">line 51</a>
     </li></ul></dd>
     
 
@@ -14899,6 +14923,46 @@ lodash 對共用之物件逐處重比, 所需時間隨共用之層數倍增。
             
 
             <td class="description last"><p>上次處理時之紀錄</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>t</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>''</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>清單之鍵, 須同記下時所給者</p></td>
         </tr>
 
     
@@ -20032,7 +20096,7 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
 
     
 
-    <h4 class="name" id="readModelSets"><span class="type-signature"></span>readModelSets<span class="signature">(opt)</span><span class="type-signature"> &rarr; {Array}</span></h4>
+    <h4 class="name" id="readModelSets"><span class="type-signature"></span>readModelSets<span class="signature">(opt, warn<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Array}</span></h4>
 
     
 
@@ -20045,7 +20109,7 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_modelSets.mjs.html">js/modelSets.mjs</a>, <a href="js_modelSets.mjs.html#line34">line 34</a>
+        <a href="js_modelSets.mjs.html">js/modelSets.mjs</a>, <a href="js_modelSets.mjs.html#line35">line 35</a>
     </li></ul></dd>
     
 
@@ -20105,6 +20169,8 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
         <th>Type</th>
 
         
+        <th>Attributes</th>
+        
 
         
 
@@ -20131,10 +20197,52 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
             </td>
 
             
+                <td class="attributes">
+                
+
+                
+
+                
+                </td>
+            
 
             
 
             <td class="description last"><p>元件之 opt prop</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>warn</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+
+            <td class="description last"><p>說明略過之組與重複之 key, 引數為文字; 未給者以 console.warn 印出</p></td>
         </tr>
 
     
@@ -20160,7 +20268,7 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
 
         
 <div class="param-desc">
-    <p>各組 { k, key, id, title, visible, origin, scaleZ, lift, parts, getModel }: k 為於 opt.modelSets 之索引, id 不重複, 缺原點或 getModel 者略過</p>
+    <p>各組 { k, key, id, title, msg, visible, order, origin, scaleZ, lift, parts, getModel }: k 為於 opt.modelSets 之索引, id 不重複, 缺原點或 getModel 者略過</p>
 </div>
 
 
@@ -22053,7 +22161,7 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>六型集合共用之標題、說明與顯隱</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>六型集合與三維模型共用之標題、說明與顯隱</p></li></ul></dd>
     
 
     
@@ -22560,7 +22668,7 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
 
     
 
-    <h4 class="name" id="readSetRows"><span class="type-signature"></span>readSetRows<span class="signature">(sets)</span><span class="type-signature"> &rarr; {Array}</span></h4>
+    <h4 class="name" id="readSetRows"><span class="type-signature"></span>readSetRows<span class="signature">(sets, t<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Array}</span></h4>
 
     
 
@@ -22576,7 +22684,7 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line34">line 34</a>
+        <a href="js_optSets.mjs.html">js/optSets.mjs</a>, <a href="js_optSets.mjs.html#line39">line 39</a>
     </li></ul></dd>
     
 
@@ -22636,7 +22744,11 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
         <th>Type</th>
 
         
+        <th>Attributes</th>
+        
 
+        
+        <th>Default</th>
         
 
         <th class="last">Description</th>
@@ -22662,10 +22774,62 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
             </td>
 
             
+                <td class="attributes">
+                
 
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                </td>
             
 
             <td class="description last"><p>使用端之清單(原參照)</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>t</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+                <td class="attributes">
+                
+                    &lt;optional><br>
+                
+
+                
+
+                
+                </td>
+            
+
+            
+                <td class="default">
+                
+                    <code>''</code>
+                
+                </td>
+            
+
+            <td class="description last"><p>清單之鍵</p></td>
         </tr>
 
     
@@ -22691,7 +22855,7 @@ map 缺、baseMaps 非陣列、name 非非空字串、查無名稱、名稱對�
 
         
 <div class="param-desc">
-    <p>各組一列: { owner: 使用端之該組物件, title, msg, order, visible, key }; 非陣列者為空陣列</p>
+    <p>各組一列: { owner: 使用端之該組物件, title, msg, order, visible, key }, 三維模型另有 hasOrigin、getModel; 非陣列者為空陣列</p>
 </div>
 
 
@@ -26980,7 +27144,7 @@ getDisplayOrderByType(): Boolean,
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 05:15:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 02:46:06 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

@@ -66,9 +66,10 @@ export function offDelegatedListenersByLayer(map, matchLayerId) {
  * @param {Array} polygonSets
  * @param {Array} geojsonSets
  * @param {Array} contourSets
+ * @param {Array} modelSets - 已略過無效之組, 各組之 k 為於 opt.modelSets 之索引(R33)
  * @returns {Array} items - [{ name, msg, order, visible, updatePath }]
  */
-export function buildItemsList(imageSets, pointSets, polylineSets, polygonSets, geojsonSets, contourSets) {
+export function buildItemsList(imageSets, pointSets, polylineSets, polygonSets, geojsonSets, contourSets, modelSets) {
     let items = []
     let add = (n, m, o, v, p) => {
         items.push({ name: n, msg: m, order: o, visible: v, updatePath: p })
@@ -90,6 +91,9 @@ export function buildItemsList(imageSets, pointSets, polylineSets, polygonSets, 
     })
     each(contourSets, (v, k) => {
         add(v.title, v.msg, v.order, v.visible, `contourSets.${k}.visible`)
+    })
+    each(modelSets, (v) => {
+        add(v.title, v.msg, v.order, v.visible, `modelSets.${v.k}.visible`)
     })
     let ord = sortBy(filter(items, (v) => isNumber(v.order)), 'order')
     let rest = filter(items, (v) => !isNumber(v.order))

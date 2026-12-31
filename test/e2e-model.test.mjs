@@ -6,7 +6,8 @@
 //   3. 看到地圖中央之三層地層模型(不給 projection)
 //   4. 點擊模型 → 上方顯示所點部位與高程
 //   5. 取消勾選 top → 該部位消失, 同處改點到其下之部位
-// 按鈕全清單比對: 範例頁可點元素 = [model 勾選, 三個部位勾選, opacity 滑桿, scaleZ 滑桿, 地圖]; 兩滑桿與 model 勾選所改之設定由 MD6、MD8、MD10 直接改 opt 驗。
+// 真實 user path(E2E-MD17): 於圖層面板點模型之列 → 模型消失而點仍在 → 點圖徵之列 → 點消失 → 各再點一次 → 皆恢復; 繪圖環境遺失期間點選, 恢復後相符
+// 按鈕全清單比對: 範例頁可點元素 = [三個部位勾選, opacity 滑桿, scaleZ 滑桿, 圖層面板之列, 地圖]; 兩滑桿所改之設定由 MD6、MD8、MD10 直接改 opt 驗, 圖層面板之列由 MD17 驗。
 //
 // 其餘各案於同頁另掛元件實例(引擎取自範例頁, 即 src 匯入者; 頁內工具 fixtures/modelSets.js), 以改 opt 觸發, 斷言走畫面像素、事件與主控台訊息。
 // 兩個 dist 檔以 file:// 使用者由 e2e-fileprotocol E2E-F18、E2E-F19 驗。
@@ -22,6 +23,7 @@
 //   MD-life   遺失恢復、增刪、換模型、多張地圖、反覆掛載、於使用端函數內銷毀皆正常, 不留執行緒與繪圖物件
 //   MD-idle   移動中可畫簡化模型, 地圖靜止(idle)時已為完整模型
 //   MD-none   沒有給 modelSets 者不加圖層; 平滑預設關閉
+//   MD-panel  圖層面板每組模型一列, 勾選即顯示或隱藏而不重新載入, 他列不受影響(R28); 沒有引擎者不列, 載入失敗者照列
 import assert from 'assert/strict'
 import path from 'path'
 import { fileURLToPath } from 'url'
@@ -359,7 +361,22 @@ describe('e2e-model', function() {
 
     it('E2E-MD6 模型資料有誤者不顯示並說明; 可轉換之型別與有瑕疵之樣式照常顯示', async function() {
         await gotoHost()
-        let rows = await run(async () => {
+        let msgs = {
+            '回傳 null': /getModel: 須回傳 \{ parts, meshs \}/,
+            '拋錯': /getModel: 讀檔失敗$/,
+            '拒絕': /getModel: 下載失敗$/,
+            '索引越界': /meshs\[0\]\.index\[3\] 超出頂點數 150$/,
+            '索引長度': /meshs\[0\]\.index 之長度/,
+            '座標 NaN': /meshs\[0\]\.position\[7\] 不是有限數$/,
+            '法向 Infinity': /meshs\[0\]\.normal\[2\] 不是有限數$/,
+            '大地座標': /position\[1\] .*不可直接給大地座標/,
+            '空網格': /沒有任何三角形/,
+            'DataView': /position 為 DataView/,
+            'BigInt 索引': /index 為 BigInt64Array/,
+            'parts 含 null': /parts\[0\] 須為物件/,
+            'meshs 含 null': /meshs\[0\] 須為物件/,
+        }
+        let rows = await run(async (bads) => {
             let m = window.__m
             m.mount(m.genOpt({ modelSets: [] }))
             await m.waitMap()
@@ -434,10 +451,11 @@ describe('e2e-model', function() {
             for (let [k, getModel] of Object.entries(cases)) {
                 m.logs.length = 0
                 m.parent.opt.modelSets = [m.genSet({ key: k, getModel })]
+                //樣式有瑕疵者先說明而後顯示, 故不能以「有說明或已顯示」為準, 依該案應有之結果等
                 await m.until(async () => {
                     if (!m.isNow(k)) return false
                     await m.grab()
-                    return m.state().num > 0 || m.logs.length > 0
+                    return bads.includes(k) ? m.logs.length > 0 : m.state().num > 0
                 }, k)
                 let c = await m.color()
                 let hit = m.vm.pickModel({ x: 400, y: 250 })
@@ -449,22 +467,7 @@ describe('e2e-model', function() {
                 }, `${k} 移除`)
             }
             return rows
-        })
-        let msgs = {
-            '回傳 null': /getModel: 須回傳 \{ parts, meshs \}/,
-            '拋錯': /getModel: 讀檔失敗$/,
-            '拒絕': /getModel: 下載失敗$/,
-            '索引越界': /meshs\[0\]\.index\[3\] 超出頂點數 150$/,
-            '索引長度': /meshs\[0\]\.index 之長度/,
-            '座標 NaN': /meshs\[0\]\.position\[7\] 不是有限數$/,
-            '法向 Infinity': /meshs\[0\]\.normal\[2\] 不是有限數$/,
-            '大地座標': /position\[1\] .*不可直接給大地座標/,
-            '空網格': /沒有任何三角形/,
-            'DataView': /position 為 DataView/,
-            'BigInt 索引': /index 為 BigInt64Array/,
-            'parts 含 null': /parts\[0\] 須為物件/,
-            'meshs 含 null': /meshs\[0\] 須為物件/,
-        }
+        }, Object.keys(msgs))
         for (let [k, re] of Object.entries(msgs)) {
             assert.deepEqual(rows[k].slice(0, 3), [false, 'gray', null], k) // MD-bad
             assert.equal(rows[k][3].length, 1, k)
@@ -955,5 +958,122 @@ describe('e2e-model', function() {
         })
         await assertPic(page, 'model', 'model-E2E-MD16-2-translucent', { width: 800, height: 500 })
         await assertNoErr()
+    })
+
+    //圖層面板之一列
+    let getRow = (name) => page.locator('.e2eModelHost label', { hasText: name })
+    let readRows = () => run(() => [...document.querySelectorAll('.e2eModelHost label')].map((el) => [el.querySelector('span > span').textContent, el.querySelector('input').checked]))
+    //面板之更新較畫面晚(各有防抖), 先等列數相符再比對內容
+    let waitRows = async (want) => {
+        await waitUntilExist(page, `面板 ${want.length} 列`, (n) => document.querySelectorAll('.e2eModelHost label').length === n, { arg: want.length })
+        assert.deepEqual(await readRows(), want)
+    }
+
+    it('E2E-MD17 圖層面板: 以滑鼠點模型之列即隱藏與恢復, 與點圖徵之列互不影響, 不重新載入; 繪圖環境遺失期間點選者, 恢復後相符', async function() {
+        await gotoHost()
+        await run(async () => {
+            let m = window.__m
+            m.mount(m.genOpt({
+                pointSets: [{ title: 'boreholes', visible: true, type: 'circle', size: 12, fillColor: '#0000ff', lineWidth: 0, points: [{ latLng: m.toLatLng([23.93, 120.92], 600, 0) }] }],
+                modelSets: [m.genSet({ key: 'x', title: '無效', origin: null }), m.genSet({ msg: '兩層地層' })], //無效者在前: 列序與 opt 之索引不同
+            }))
+            await m.waitHue('red')
+            await m.waitHue('blue', 675, 250)
+            await m.until(() => m.vm.state === 'idle', '靜止')
+        })
+        //畫面、點選、面板與 opt 四者
+        let read = async () => {
+            let r = await run(async () => {
+                let m = window.__m
+                let { opt } = m.parent
+                let colors = [m.hue(await m.color()), m.hue(await m.color(675, 250))]
+                let hit = m.vm.pickModel({ x: 400, y: 250 })
+                return { colors, hit: hit && [hit.kmodelSet, hit.part], opt: [opt.modelSets[1].visible, opt.pointSets[0].visible], calls: m.calls }
+            })
+            return { ...r, rows: await readRows() }
+        }
+        let want = (isModel, isPoint) => ({
+            colors: [isModel ? 'red' : '', isPoint ? 'blue' : ''],
+            hit: isModel ? [1, 'A'] : null,
+            opt: [isModel, isPoint],
+            calls: 1, //切換皆不重新載入
+            rows: [['boreholes', isPoint], ['模型', isModel]],
+        })
+        let waitHue = (hue, x = 400, y = 250) => run((a) => window.__m.waitHue(...a), [hue, x, y])
+        await waitRows(want(true, true).rows)
+        assert.deepEqual(await read(), want(true, true)) // MD-panel
+        await assertPic(page, 'model', 'model-E2E-MD17-1-panel', { width: 800, height: 500 })
+
+        await getRow('模型').locator('input').click()
+        await waitHue('')
+        assert.deepEqual(await read(), want(false, true))
+        await assertPic(page, 'model', 'model-E2E-MD17-2-hidden', { width: 800, height: 500 })
+        await getRow('boreholes').click()
+        await waitHue('', 675)
+        assert.deepEqual(await read(), want(false, false))
+        await getRow('兩層地層').click() //點說明文字亦可
+        await waitHue('red')
+        assert.deepEqual(await read(), want(true, false))
+        await getRow('boreholes').locator('input').click()
+        await waitHue('blue', 675)
+        assert.deepEqual(await read(), want(true, true))
+
+        //遺失期間由顯示改為隱藏, 再於下一次遺失期間改為顯示
+        for (let isModel of [false, true]) {
+            await run(async () => {
+                let map = window.__m.map()
+                window.__ext = window.__ext || map.getCanvas().getContext('webgl2').getExtension('WEBGL_lose_context')
+                let lost = new Promise((resolve) => map.once('webglcontextlost', resolve))
+                window.__ext.loseContext()
+                await lost
+            })
+            await getRow('模型').locator('input').click()
+            await waitUntilExist(page, '遺失期間之勾選', (b) => window.__m.parent.opt.modelSets[1].visible === b, { arg: isModel })
+            assert.deepEqual(await readRows(), want(isModel, true).rows)
+            await run(async () => {
+                let m = window.__m
+                window.__ext.restoreContext()
+                await m.until(() => m.vm.mapLoaded && m.map().getStyle(), '恢復')
+            })
+            await waitHue('blue', 675)
+            await waitHue(isModel ? 'red' : '')
+            assert.deepEqual(await read(), want(isModel, true), `遺失期間改為 ${isModel}`)
+        }
+        let logs = await run(() => window.__m.logs)
+        assert.equal(logs.length, 1, logs.join()) //略過之組只說明一次
+        assert.match(logs[0], /modelSets\[0\].*origin/)
+        assert.deepEqual(await run(() => window.__m.errs), [])
+    })
+
+    it('E2E-MD18 圖層面板: 只有模型者亦出現; 沒有引擎者不列而補給後列出; 載入失敗者照列; 方法只留點者模型隨之隱藏', async function() {
+        await gotoHost()
+        await run(async () => {
+            let m = window.__m
+            let bad = () => {
+                throw new Error('載入失敗')
+            }
+            m.mount(m.genOpt({ modelEngine: null, modelSets: [m.genSet({ title: '甲' }), m.genSet({ key: 'b', title: '乙', order: 1, getModel: bad })] }))
+            await m.waitMap()
+            await m.until(() => m.logs.length === 1, '沒有引擎之說明')
+        })
+        assert.deepEqual(await readRows(), []) // MD-panel
+        await run(async () => {
+            let m = window.__m
+            m.parent.opt.modelEngine = m.engine
+            await m.waitHue('red')
+        })
+        await waitRows([['乙', true], ['甲', true]])
+        await run(async () => {
+            let m = window.__m
+            m.vm.modifyItemsVisible((v) => v.updatePath.startsWith('pointSets.'))
+            await m.waitHue('')
+        })
+        assert.deepEqual(await readRows(), [['乙', false], ['甲', false]])
+        await getRow('甲').locator('input').click()
+        await run(() => window.__m.waitHue('red'))
+        assert.deepEqual([await readRows(), await run(() => window.__m.calls)], [[['乙', false], ['甲', true]], 1])
+        let logs = await run(() => window.__m.logs)
+        assert.deepEqual([logs.length, /modelEngine/.test(logs[0]), logs[1]], [2, true, '[WMaplibreglVue] modelSets[1].getModel: 載入失敗'])
+        assert.deepEqual(await run(() => window.__m.errs), [])
     })
 })

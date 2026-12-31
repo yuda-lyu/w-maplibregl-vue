@@ -10,7 +10,6 @@
         <div class="bkp">
 
             <div style="padding-bottom:5px;">
-                <label style="margin-right:10px;"><input id="chkModel" type="checkbox" v-model="opt.modelSets[0].visible">model</label>
                 <label style="margin-right:10px;" v-for="(p, key) in opt.modelSets[0].parts" :key="key"><input type="checkbox" :data-part="key" v-model="p.visible">{{ key }}</label>
                 <label style="margin-right:10px;">opacity <input type="range" min="0" max="1" step="0.05" :value="opt.modelSets[0].parts.top.opacity" @input="(ev) => setOpacity(ev.target.value)"></label>
                 <label style="margin-right:10px;">scaleZ <input type="range" min="1" max="5" step="0.5" v-model.number="opt.modelSets[0].scaleZ"></label>
@@ -147,6 +146,7 @@ export default {
                     {
                         key: 'strata',
                         title: 'fictional strata',
+                        msg: 'msg from fictional strata',
                         origin: [23.93, 120.92],
                         scaleZ: 2,
                         lift: 0,

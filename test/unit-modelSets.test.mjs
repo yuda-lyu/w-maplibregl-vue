@@ -32,17 +32,17 @@ describe('三維模型之設定讀取(R33)', function() {
     let read = (sets) => readModelSets({ modelSets: sets })
 
     it('MS1 只給必要之鍵者, 其餘為預設', function() {
-        assert.deepEqual(read([genSet()]), [{ k: 0, key: '', id: 'modelSet-0', title: '', visible: true, origin: [23.9, 120.9], scaleZ: 1, lift: 0, parts: new Map(), getModel }]) // MS-read
+        assert.deepEqual(read([genSet()]), [{ k: 0, key: '', id: 'modelSet-0', title: '', msg: '', visible: true, order: null, origin: [23.9, 120.9], scaleZ: 1, lift: 0, parts: new Map(), getModel }]) // MS-read
         assert.deepEqual(warns, [])
-        let all = { key: 'a', title: '地下', visible: false, origin: ['23.5', '121'], scaleZ: 3, lift: -20, parts: { p: { visible: false, opacity: 0.5 } }, getModel }
-        assert.deepEqual(read([all]), [{ ...all, k: 0, id: 'modelSet-k-a', origin: [23.5, 121], parts: new Map([['p', { visible: false, opacity: 0.5 }]]) }])
+        let all = { key: 'a', title: '地下', msg: '說明', visible: false, order: '-1.5', origin: ['23.5', '121'], scaleZ: 3, lift: -20, parts: { p: { visible: false, opacity: 0.5 } }, getModel }
+        assert.deepEqual(read([all]), [{ ...all, k: 0, id: 'modelSet-k-a', order: -1.5, origin: [23.5, 121], parts: new Map([['p', { visible: false, opacity: 0.5 }]]) }])
     })
 
     it('MS2 無效之選填值以未給論', function() {
         for (let [label, v] of BAD) {
-            let [r] = read([genSet({ key: v, title: v, visible: v, scaleZ: v, lift: v, parts: v })])
+            let [r] = read([genSet({ key: v, title: v, msg: v, visible: v, order: v, scaleZ: v, lift: v, parts: v })])
             let text = typeof v === 'string' && v !== '' ? v : ''
-            assert.deepEqual([r.key, r.title, r.visible, r.scaleZ, r.lift, r.parts.size], [text, text, typeof v === 'boolean' ? v : true, 1, 0, 0], label) // MS-read
+            assert.deepEqual([r.key, r.title, r.msg, r.visible, r.order, r.scaleZ, r.lift, r.parts.size], [text, text, text, typeof v === 'boolean' ? v : true, null, 1, 0, 0], label) // MS-read
         }
         for (let v of [0, -1]) assert.equal(read([genSet({ scaleZ: v })])[0].scaleZ, 1)
         for (let [label, v] of BAD) assert.deepEqual(read([genSet({ parts: { p: { opacity: v, visible: v } } })])[0].parts.get('p'), { visible: typeof v === 'boolean' ? v : true, opacity: 1 }, label)
@@ -56,7 +56,7 @@ describe('三維模型之設定讀取(R33)', function() {
             read([genSet({ debug: true, ...o })])
             return warns.map((s) => s.replace(/^.*invalid opt\.(.*), using.*$/, '$1')).filter((s) => !s.startsWith('['))
         }
-        assert.deepEqual(run({ key: 5, title: 5, visible: 5, scaleZ: 0, lift: 'x' }), ['key: must be a non-empty string', 'title: must be a non-empty string', 'visible: must be a boolean', 'scaleZ: must be a number greater than 0', 'lift: must be a finite number']) // MS-read
+        assert.deepEqual(run({ key: 5, title: 5, msg: 5, visible: 5, order: 'x', scaleZ: 0, lift: 'x' }), ['key: must be a non-empty string', 'title: must be a non-empty string', 'msg: must be a non-empty string', 'visible: must be a boolean', 'order: must be a finite number', 'scaleZ: must be a number greater than 0', 'lift: must be a finite number']) // MS-read
         assert.deepEqual(run({ parts: { p: { debug: true, visible: 5, opacity: 2 } } }), ['visible: must be a boolean', 'opacity: must be a number from 0 to 1'])
         assert.deepEqual(run({ getModel: 5 }), ['getModel: must be a function'])
         getOptReader.resetWarned()
@@ -72,6 +72,14 @@ describe('三維模型之設定讀取(R33)', function() {
         assert.deepEqual(read([null, 5, 'x', genSet({ getModel: null }), genSet({ getModel: 'f' }), genSet()]).map((r) => r.k), [5])
         assert.equal(warns.length, 5)
         assert.ok(warns[3].includes('modelSets[3]') && warns[3].includes('getModel'))
+        //另給收取說明之函數者, 內容相同而不印出
+        let msgs = []
+        let sets = [null, genSet({ key: 'a' }), genSet({ key: 'a' }), genSet({ getModel: null })]
+        warns.length = 0
+        read(sets)
+        let texts = warns.splice(0)
+        assert.deepEqual(readModelSets({ modelSets: sets }, (msg) => msgs.push(msg)).map((r) => r.k), [1, 2])
+        assert.deepEqual([msgs, texts.length, warns], [texts, 3, []])
     })
 
     it('MS4 清單不是陣列、opt 無效或讀取即拋錯者為空清單, 不拋錯', function() {

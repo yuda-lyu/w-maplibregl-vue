@@ -1,27 +1,31 @@
 /**
  * optSets.mjs
- * 使用端六型圖徵清單(opt.xxxSets)之現況紀錄與比對(R28): 元件內部之各組與 opt 之各組以索引對應,
+ * 使用端六型圖徵與三維模型之清單(opt.xxxSets)之現況紀錄與比對(R28): 紀錄之各組與 opt 之各組以索引對應,
  * 而使用端更改清單後, 元件要到下一次處理(監看與防抖之後)才跟上; 其間之顯隱操作須先判斷清單是否已改, 並以物件本身(而非索引)找回所指之組
  */
 import isestr from 'wsemi/src/isestr.mjs'
 import { listOpt, readOptItem } from './copyOpt.mjs'
-import { optReader } from './numOpts.mjs'
+import { optReader, readLatLng } from './numOpts.mjs'
 
 
-/** 六型圖徵清單之鍵, 依圖層面板之列序 */
-export const SETS_KEYS = ['imageSets', 'pointSets', 'polylineSets', 'polygonSets', 'geojsonSets', 'contourSets']
+/** 圖層面板所列各型清單之鍵, 依面板之列序 */
+export const SETS_KEYS = ['imageSets', 'pointSets', 'polylineSets', 'polygonSets', 'geojsonSets', 'contourSets', 'modelSets']
 
 
 //圖層面板之列與組之身分所依之欄位; 其餘(座標、樣式)與顯隱操作無關, 不比對, 故不因點數多寡而變慢
 const FIELDS = ['title', 'msg', 'order', 'visible', 'key']
 
 
-function readRow(owner) {
+function readRow(owner, t) {
     let rd = optReader(owner)
     let row = { owner }
     FIELDS.forEach((k) => {
         row[k] = rd.read(k)
     })
+    if (t === 'modelSets') { //原點無效或未給 getModel 之模型不列於面板; 已換掉 getModel 者, 操作時不得再呼叫原者
+        row.hasOrigin = readLatLng(rd.read('origin')) !== null
+        row.getModel = rd.read('getModel')
+    }
     return row
 }
 
@@ -29,22 +33,24 @@ function readRow(owner) {
 /**
  * 記下清單之現況
  * @param {*} sets 使用端之清單(原參照)
- * @returns {Array} 各組一列: { owner: 使用端之該組物件, title, msg, order, visible, key }; 非陣列者為空陣列
+ * @param {String} [t=''] 清單之鍵
+ * @returns {Array} 各組一列: { owner: 使用端之該組物件, title, msg, order, visible, key }, 三維模型另有 hasOrigin、getModel; 非陣列者為空陣列
  */
-export function readSetRows(sets) {
-    return (listOpt(sets) || []).map(readRow)
+export function readSetRows(sets, t = '') {
+    return (listOpt(sets) || []).map((v) => readRow(v, t))
 }
 
 
 /**
- * 清單是否已與紀錄不同: 增、刪、換、調換順序, 或就地改了 FIELDS 所列之欄位
+ * 清單是否已與紀錄不同: 增、刪、換、調換順序, 或就地改了紀錄所列之欄位
  * @param {*} sets 使用端之清單(原參照)
  * @param {Array} [rows=[]] 上次處理時之紀錄
+ * @param {String} [t=''] 清單之鍵, 須同記下時所給者
  * @returns {Boolean}
  */
-export function isSetRowsChanged(sets, rows = []) {
-    let now = readSetRows(sets)
-    return now.length !== rows.length || now.some((v, i) => v.owner !== rows[i].owner || FIELDS.some((k) => !Object.is(v[k], rows[i][k])))
+export function isSetRowsChanged(sets, rows = [], t = '') {
+    let now = readSetRows(sets, t)
+    return now.length !== rows.length || now.some((v, i) => Object.keys(v).some((k) => !Object.is(v[k], rows[i][k])))
 }
 
 

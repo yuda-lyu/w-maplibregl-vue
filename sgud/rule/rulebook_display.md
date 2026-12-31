@@ -53,16 +53,21 @@
 ## R28 圖徵清單之顯隱操作以現行 `opt` 為準
 
 - **要求**(2026-12-28,晚於 1.0.151;作法同底圖之 R22 第 8 點):
-  1. 圖層面板之點選(`toggleItemVisible`)與公開方法 `modifyItemsVisible` 執行前一律呼叫 `flushOptSets()`:六型清單中,使用端已改而元件尚未處理者(監看未觸發,或防抖未到期),先以同一處理路徑(`changeXxxSets`)處理完.是否已改由 `src/js/optSets.mjs` 之 `isSetRowsChanged` 判定,只比對各組物件本身與面板所列之欄位(`title`、`msg`、`order`、`visible`、`key`),不走訪圖徵資料;沒有改變者不重做.
+  1. 圖層面板之點選(`toggleItemVisible`)與公開方法 `modifyItemsVisible` 執行前一律呼叫 `flushOptSets()`:面板所列各型之清單(`optSets.mjs` 之 `SETS_KEYS`:六型圖徵與 `modelSets`)中,使用端已改而元件尚未處理者(監看未觸發,或防抖未到期),先以同一處理路徑(`changeXxxSets`)處理完.是否已改由 `src/js/optSets.mjs` 之 `isSetRowsChanged` 判定,只比對各組物件本身與面板所列之欄位(`title`、`msg`、`order`、`visible`、`key`;三維模型另比對原點是否有效與 `getModel` 之參照),不走訪圖徵資料;沒有改變者不重做.
   2. 寫回只經 `changeItemsVisible(rows, getVisible)`:逐組以**使用端之物件本身**(`owner`)於現行清單找出索引(`findOptSet`)後才寫,不以操作前之索引寫.找不到者(已移除)不寫,故不新增、不復活任何一組.`getVisible` 為使用端之函數,其內又改了清單者亦同.
   3. `getVisible` 回傳非布林者該組不變;`modifyItemsVisible` 於此時警告一次(每個元件實例一次,`isBadVisible`).
   4. 面板之一列為使用者所見之組:各組之處理、`items` 之更新、畫面之重繪依序而各有延遲,三者可能各為不同時點之清單.故樣板把該列之物件傳入 `toggleItemVisible`,並以該列產生時之清單紀錄(`itemRows`,WeakMap,不外露給 `modifyItemsVisible` 之函數)認定所點之組,不以列號對現行之 `items` 或 `_setRows`.再以 `findClickedRow` 認定其於現行清單之對應——同一物件;否則有 `key` 者依 `key`;否則整份以新物件重建且同位置者;皆無則不動作.
   5. 點選後核取方塊之勾選狀態須與 `items` 一致:瀏覽器已先切換該方塊,而 Vue 只在值有變時才寫入,故以事件之 `target` 於下一輪對齊.
   6. 重繪只及於顯隱有變之型別(`drawSets`),是否有變以元件內部之現值判斷(`getVisible` 內可能又以同一方法改過並已重繪);地圖未載入者由 `load` 處理,繪圖環境遺失期間者記下待補(R29).
+  7. **三維模型**(2026-12-31,晚於 1.0.157):`opt.modelSets` 之一組為一列,走上列同一路徑,不另寫一套.與六型不同者只有:
+     - 元件內部之 `vo.modelSets` 已略過無效之組(缺有效 `origin` 或 `getModel`),故以各組之 `k`(於 `opt.modelSets` 之索引)組成 `updatePath`,並以 `k` 找回內部之組;`_setRows.modelSets` 則含略過之組,與 `opt` 同索引.
+     - 沒有引擎(尚未建立,且 `opt.modelEngine` 不是函數)者全部不列,勾選不會有作用;其後補給者列出.引擎已建立者,其後由設定移除仍照列(引擎不因設定改變而移除,模型仍顯示;主控 2027-01-01 裁定).引擎是函數而建立失敗、模型載入失敗者照列.引擎之讀取只經 `readModelEngine`.
+     - `order` 只作用於面板之列序;未給者列於六型之後.
+     - 切換只把清單再交給引擎一次(`setSets`),不呼叫 `getModel`.`changeModelSets` 於清單與引擎皆未變時不更新面板、不交給引擎;略過之說明內容相同者不重複印.
 - **why**:原作法走訪元件內部之舊清單、以其索引寫到 `opt` 之新清單.刪除一組後 300 毫秒內(防抖未到期)操作,已刪之組仍在內部清單而被寫回;同一輪把兩組換成三組後全部隱藏,第三組不在舊清單而仍顯示.
 - **同一物件於清單內放兩次**:`readSetRows` 逐列各計,`findOptSet`、`findSetRow` 先看原索引,故兩列各自切換.兩列共用一個 `visible`,切換其一時另一列隨之改變.點資料不在此限:點未給 `title`、`msg` 而同組放兩次者,自 1.0.149 起照常顯示(先取副本再補預設值).
-- **盤點**:`git grep -nE --untracked "flushOptSets\(|changeItemsVisible\(|setOptVisibleReactive\(" -- src/components` → `flushOptSets` 定義 1、呼叫 3(`changeItemsVisible` 之末、`toggleItemVisible`、`modifyItemsVisible`),`changeItemsVisible` 定義 1、呼叫 2,`setOptVisibleReactive` 定義 1、呼叫 1.新增會改 `opt.xxxSets` 之操作者須走同一路徑.
-- **測試**:`unit-itemsVisible`(操作序列 × 六型 × 面板或方法之全表,逐格核對 `opt`、面板與所繪三者,且組數與 `opt` 相同;非布林回傳;同一物件放兩次;操作途中又改清單;資料已處理而面板未更新、面板已更新而畫面未更新;函數內又以同一方法改顯隱)、`e2e-optsync` E2E-O4(真滑鼠點面板)、`e2e-runtime` E2E-002.
+- **盤點**:`git grep -nE --untracked "flushOptSets\(|changeItemsVisible\(|setOptVisibleReactive\(" -- src/components` → `flushOptSets` 定義 1、呼叫 3(`changeItemsVisible` 之末、`toggleItemVisible`、`modifyItemsVisible`),`changeItemsVisible` 定義 1、呼叫 2,`setOptVisibleReactive` 定義 1、呼叫 1.新增會改 `opt.xxxSets` 之操作者須走同一路徑.`git grep -nE --untracked "readModelEngine\(" -- src/components` → 定義 1、呼叫 3(`changeItems`、`changeModelSets`、`renderModelSets`);`git grep -nE --untracked "SETS_KEYS" -- src` → 定義 1、匯入 1、使用 1(`flushOptSets`).
+- **測試**:`unit-itemsVisible`(操作序列 × 七型〔六型圖徵與三維模型〕× 面板或方法之全表,逐格核對 `opt`、面板與所繪三者,且組數與 `opt` 相同;非布林回傳;同一物件放兩次;操作途中又改清單;資料已處理而面板未更新、面板已更新而畫面未更新;函數內又以同一方法改顯隱;〈三維模型(R33)〉一節另驗無效之組、引擎未給與後補、列序、`getModel` 之呼叫次數)、`e2e-optsync` E2E-O4(真滑鼠點面板)、`e2e-runtime` E2E-002、`e2e-model` E2E-MD17、MD18(模型之列).
 
 ## R29 WebGL 繪圖環境遺失與恢復
 

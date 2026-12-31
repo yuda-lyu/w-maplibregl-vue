@@ -1470,13 +1470,25 @@
         <td>String</td>
         <td><code>''</code></td>
         <td>No</td>
-        <td>輸入第i個三維模型集合的標題字串，預設''</td>
+        <td>輸入第i個三維模型集合的標題字串，為圖層面板該列之文字，預設''</td>
+    </tr><tr>
+        <td><code>opt.modelSets[i].msg</code></td>
+        <td>String</td>
+        <td><code>''</code></td>
+        <td>No</td>
+        <td>輸入第i個三維模型集合的說明字串，顯示於圖層面板該列標題之下，預設''</td>
+    </tr><tr>
+        <td><code>opt.modelSets[i].order</code></td>
+        <td>Number</td>
+        <td><code>null</code></td>
+        <td>No</td>
+        <td>輸入第i個三維模型集合於圖層面板之排序用數字，不影響模型彼此之遮蔽，預設null，有效數字(數字或數字字串，可為負值與小數)，無效視為未給，未給者列於各圖徵之後</td>
     </tr><tr>
         <td><code>opt.modelSets[i].visible</code></td>
         <td>Boolean</td>
         <td><code>true</code></td>
         <td>No</td>
-        <td>輸入是否顯示第i個三維模型集合布林值，預設true</td>
+        <td>輸入是否顯示第i個三維模型集合布林值，圖層面板之勾選與modifyItemsVisible會改寫此值，切換時不重新載入模型，預設true</td>
     </tr><tr>
         <td><code>opt.modelSets[i].origin</code></td>
         <td>Array</td>
@@ -2977,13 +2989,25 @@
         <td>String</td>
         <td><code>''</code></td>
         <td>No</td>
-        <td>輸入第i個三維模型集合的標題字串，預設''</td>
+        <td>輸入第i個三維模型集合的標題字串，為圖層面板該列之文字，預設''</td>
+    </tr><tr>
+        <td><code>opt.modelSets[i].msg</code></td>
+        <td>String</td>
+        <td><code>''</code></td>
+        <td>No</td>
+        <td>輸入第i個三維模型集合的說明字串，顯示於圖層面板該列標題之下，預設''</td>
+    </tr><tr>
+        <td><code>opt.modelSets[i].order</code></td>
+        <td>Number</td>
+        <td><code>null</code></td>
+        <td>No</td>
+        <td>輸入第i個三維模型集合於圖層面板之排序用數字，不影響模型彼此之遮蔽，預設null，有效數字(數字或數字字串，可為負值與小數)，無效視為未給，未給者列於各圖徵之後</td>
     </tr><tr>
         <td><code>opt.modelSets[i].visible</code></td>
         <td>Boolean</td>
         <td><code>true</code></td>
         <td>No</td>
-        <td>輸入是否顯示第i個三維模型集合布林值，預設true</td>
+        <td>輸入是否顯示第i個三維模型集合布林值，圖層面板之勾選與modifyItemsVisible會改寫此值，切換時不重新載入模型，預設true</td>
     </tr><tr>
         <td><code>opt.modelSets[i].origin</code></td>
         <td>Array</td>
@@ -3168,7 +3192,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2597">line 2597</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2621">line 2621</a>
     </li></ul></dd>
     
 
@@ -3303,7 +3327,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1321">line 1321</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1330">line 1330</a>
     </li></ul></dd>
     
 
@@ -3388,7 +3412,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1313">line 1313</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1322">line 1322</a>
     </li></ul></dd>
     
 
@@ -3474,7 +3498,7 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2555">line 2555</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2579">line 2579</a>
     </li></ul></dd>
     
 
@@ -3585,7 +3609,7 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1267">line 1267</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1276">line 1276</a>
     </li></ul></dd>
     
 
@@ -3664,14 +3688,14 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>逐一決定圖層面板所列各組(六型圖徵清單之全部組)之顯隱, 並寫回opt各組之visible
+    <dd class="tag-description"><ul class="dummy"><li><p>逐一決定圖層面板所列各組(六型圖徵清單之全部組, 與可顯示之三維模型)之顯隱, 並寫回opt各組之visible
 以呼叫當下opt之清單為準: 同一輪內先增刪或換掉清單再呼叫者亦然</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2660">line 2660</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2684">line 2684</a>
     </li></ul></dd>
     
 
@@ -3807,7 +3831,7 @@ panTo(latLng, options)之latLng為陣列者依[緯度,經度]判定, 無效即�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2587">line 2587</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2611">line 2611</a>
     </li></ul></dd>
     
 
@@ -4161,7 +4185,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2637">line 2637</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2661">line 2661</a>
     </li></ul></dd>
     
 
@@ -4322,7 +4346,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2607">line 2607</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2631">line 2631</a>
     </li></ul></dd>
     
 
@@ -4486,7 +4510,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2569">line 2569</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line2593">line 2593</a>
     </li></ul></dd>
     
 
@@ -4671,7 +4695,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1480">line 1480</a>
+        <a href="components_WMaplibreglVue.vue.html">components/WMaplibreglVue.vue</a>, <a href="components_WMaplibreglVue.vue.html#line1489">line 1489</a>
     </li></ul></dd>
     
 
@@ -4855,7 +4879,7 @@ latLng為所給座標(已轉為數字), bds為目前視野(maplibre之LngLatBoun
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 05:15:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 02:46:06 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

@@ -168,7 +168,7 @@ export function readLegendNumDig(contourSet) {
 
 
 /**
- * 六型集合共用之標題、說明與顯隱
+ * 六型集合與三維模型共用之標題、說明與顯隱
  * @param {Object} set
  * @param {Boolean} defVisible 顯隱預設
  * @returns {{ title: String, msg: String, visible: Boolean }}

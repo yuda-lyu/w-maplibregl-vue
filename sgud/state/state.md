@@ -3,10 +3,11 @@
 本檔記當前已開發功能之最新狀態:各功能做到哪裡、對應之規則帳本條目與測試檔、已知缺口與待辦、最近一次驗證或發布之版本.只記現況,不寫過程(過程見 `sgud/exp/experience.md`,2026-10-01~10-31 之舊經驗已於 2026-11-06 抽出至 `sgud/exp/experience_20261106.md`;〈最近一次驗證〉較舊各輪已於 2026-11-19 抽出至 `sgud/state/state_驗證紀錄.md`);與 `sgud/rule/rulebook.md`(藍圖索引;2026-11-06 起依類型分檔為 `rulebook_build.md`、`rulebook_test.md`、`rulebook_basemap.md`、`rulebook_pose.md`、`rulebook_display.md`,其後另有 `rulebook_opts.md`、`rulebook_e2e.md`、`rulebook_attribution.md`、`rulebook_upgrade.md`,2026-12-30 起再有 `rulebook_basemap_style.md`、`rulebook_overlay.md`、`rulebook_zoom.md`、`rulebook_optwatch.md`、`rulebook_movestate.md`,節號不變;maplibre-gl 6.17.0～6.21.0 之上游行為差異已於 2026-12-30 移至 `sgud/state/state_maplibre.md`)比對即知尚未做到者.
 
 - **套件版本**:以 `package.json` 為準(版號與發布由主控流程定,本欄不寫版號);`maplibre-gl` 固定 6.23.1(R1;2026-12-30 ml1903 由 6.22.0 升〔6.23.0 有地球投影加地形時文字消失之缺陷,不採〕;2026-12-18 ml1337 由 6.21.0 升,`dist/` 未重建〔發布時自動產製〕;2026-12-12 mg1104 由 6.20.0 升,`dist/` 當時已重建,連帶 style-spec 26.11.0 → 27.1.0〔跨主版〕、mlt 1.3.0 → 1.4.0;2026-12-05 mg913 由 6.19.0 升至 6.20.0;2026-11-25 tml619 由 6.18.0 升;2026-11-19 wml550 由 6.16.0 升至 6.18.0;2026-11-09 ml01 由 6.14.0 升至 6.16.0;6.19.0 起 maplibre-gl 自帶傳遞依賴 `zustand` 5.1.0);執行期依賴為 maplibre-gl、w-gis、wsemi(`w-component-vue` 已於 2026-11-05 提交 `211128f` 移除).
-- **最近一次驗證**(ml2045,2026-12-31,晚於 1.0.156):全套 `npm test`(`quiet-run --lock`) 1791 passing／0 failing／0 pending(22 分,Node v26.15.1);既有標準圖 0 張改變,新增 2 張(`e2e-model` E2E-MD16)已審並放入 `test/pics/model/`.前一輪之紀錄在 `state_驗證紀錄.md`.
-  - 內容:三維模型圖層 `opt.modelSets`(R33)、`opt.maxPitch`、`opt.antialias`、地圖建不起來時之 `map-error` 事件與說明.
-  - 沒有給 `modelSets` 者:127 個示範頁以 1.0.156 與本版之 dist 各畫一次,逐像素相同.
-  - 改壞驗證與變異檢查之範圍及結果見 `sgud/exp/experience_model.md`.
+- **最近一次驗證**(mp2046,2027-01-01,晚於 1.0.157):全套 `npm test`(`quiet-run --lock`) 1813 passing／0 failing／0 pending(23 分,Node v26.15.1).前一輪 ml2045 之紀錄在 `state_驗證紀錄.md`.
+  - 內容:三維模型列入圖層面板與 `modifyItemsVisible`(R28 第 7 點、R33 第 16 點);`modelSets[i]` 增 `msg`、`order`;`modelWorkerInline.mjs` 依 wsemi 1.9.134 重新產製.
+  - 標準圖 4 張已由主控逐張看過並採用(2027-01-01):`model-E2E-MD16-1-strata`、`model-E2E-MD16-2-translucent`(只有面板多出模型一列)、新圖 `model-E2E-MD17-1-panel`、`model-E2E-MD17-2-hidden`.
+  - 主控裁定(2027-01-01):①引擎已建立而其後由設定移除者,模型仍顯示,面板照列;②不提供「此組不列於面板」之設定,有使用端提出再議.
+  - 沒有給 `modelSets` 之示範頁與 1.0.157 逐像素相同.
 
 | 功能 | 規則 | 測試 | 現況與缺口 |
 | --- | --- | --- | --- |
@@ -32,9 +33,9 @@
 | 資料圖層之追蹤與疊序(執行中更換底圖、套用地形、開關叢集) | R30(`rulebook_display.md`) | `unit-pointIcons`、`unit-contextLost`;`e2e-runtime` E2E-019、E2E-020 | 已做(2026-12-29 ml1881,晚於 1.0.153):圖標不論何時載完皆列入追蹤,更換底圖、套用地形、開啟 `clusterPoints` 之結果與以現行 `opt` 重新掛載者相同;等值線之色帶資料每輪重建(R25) |
 | 圖磚網址之組成 | R31(`rulebook_basemap.md`) | `unit-basemapManager` U89、U90 | 已做(2026-12-29 ml1881,晚於 1.0.153):WMS 之 `layers` 逐一編碼(已編碼者不重複),`{s}` 全部代入且同一網址用同一子網域 |
 | 彈窗之文字與縮放(把手、指標、途中重繪) | R27(`rulebook_display.md`) | `unit-cmpPopupResizable` CR1–CR12、`unit-featurePopup`、`unit-numOpts`、`unit-componentNums`;`e2e-popupresize` E2E-P1–P8、`e2e-runtime` E2E-017、E2E-018 | 已做(2026-12-29 ml1881,晚於 1.0.153):沒有插槽者 `popupPoint`、`popupFeatureById` 以文字顯示 `title`、`msg`,`popupResize` 同樣有效,點擊圖徵只觸發回呼;等值線圖例之 `title` 以文字顯示,`legendMsg` 與格式化後之文字維持可給 HTML.已做(2026-12-27 md1562,晚於 1.0.149):滑鼠左鍵、觸控、觸控筆皆可拖,其餘按鍵不動作;漏收放開、途中重繪、執行期切換 `resizable`、拖曳中銷毀皆已處置;無法停留之裝置把手常態顯示.缺口:觸控以 Chromium 之觸控事件驗證,實體手機、觸控筆、Firefox 與 Safari 未測 |
-| 圖徵清單之顯隱操作(圖層面板、`modifyItemsVisible`) | R28(`rulebook_display.md`) | `unit-itemsVisible`;`e2e-optsync` E2E-O4 | 已做(2026-12-28,晚於 1.0.151):操作當下以現行 `opt` 之清單為準,先補處理使用端已改而元件尚未處理者,寫回以物件本身定位,不新增、不復活任何一組;`fun` 回傳非布林者該組不變並警告一次;同一組物件於清單內放兩次者照常顯示,兩列共用同一個 `visible` |
+| 圖徵與三維模型清單之顯隱操作(圖層面板、`modifyItemsVisible`) | R28(`rulebook_display.md`) | `unit-itemsVisible`;`e2e-optsync` E2E-O4、`e2e-model` E2E-MD17、MD18 | 已做(2026-12-28,晚於 1.0.151;三維模型 2026-12-31,晚於 1.0.157):操作當下以現行 `opt` 之清單為準,先補處理使用端已改而元件尚未處理者,寫回以物件本身定位,不新增、不復活任何一組;`fun` 回傳非布林者該組不變並警告一次;同一組物件於清單內放兩次者照常顯示,兩列共用同一個 `visible`.面板沒有逐列隱藏之設定,只能關閉整個面板 |
 | WebGL 繪圖環境遺失與恢復 | R29(`rulebook_display.md`) | `unit-contextLost`、`unit-baseMapStyles` SA12、`unit-pointIcons`;`e2e-contextlost` E2E-C1–C6 | 已做(2026-12-28,晚於 1.0.151;地形開啟中遺失者於恢復後重建地形為 2026-12-30 ml1903,晚於 1.0.154):遺失期間不增修地圖,恢復後以現行 `opt` 補做投影、底圖、樣式檔、地形、各型圖徵;連續遺失、期間銷毀或整個換掉 `opt` 不拋錯.缺口:使用端於遺失期間自行對 `getMapObject()` 加入來源或圖層者,引擎會改用空白樣式,本套件無從攔阻(README 已寫明);以 `WEBGL_lose_context` 於無頭瀏覽器驗證,實機顯示卡重置未測 |
-| 三維模型圖層(公尺制網格;引擎為獨立檔)、`opt.maxPitch`、`opt.antialias`、地圖建不起來時之提示與 `map-error` 事件 | R33(`rulebook_model.md`) | `unit-modelGeometry` MG1–MG17、`unit-modelMatrix` MM1–MM13、`unit-modelRunner` MR1–MR13、`unit-modelSets` MS1–MS14、`unit-modelLayer` ML1–ML12、`unit-workerBuild` WM1;`e2e-model` E2E-MD1–MD16、`e2e-fileprotocol` E2E-F18、F19 | 已做(2026-12-31 ml2045,晚於 1.0.156):三種投影、地形開關、環境遺失、執行緒不能用者皆可顯示與點選.缺口:尚未列入圖層面板與 `modifyItemsVisible`(R28);模型不與地形及其他圖層比深度(README 載明) |
+| 三維模型圖層(公尺制網格;引擎為獨立檔)、`opt.maxPitch`、`opt.antialias`、地圖建不起來時之提示與 `map-error` 事件 | R33(`rulebook_model.md`) | `unit-modelGeometry` MG1–MG17、`unit-modelMatrix` MM1–MM13、`unit-modelRunner` MR1–MR13、`unit-modelSets` MS1–MS14、`unit-modelLayer` ML1–ML12、`unit-itemsVisible`(面板)、`unit-workerBuild` WM1;`e2e-model` E2E-MD1–MD18、`e2e-fileprotocol` E2E-F18、F19 | 已做(2026-12-31 ml2045,晚於 1.0.156):三種投影、地形開關、環境遺失、執行緒不能用者皆可顯示與點選;2026-12-31 起列入圖層面板與 `modifyItemsVisible`(R28).缺口:模型不與地形及其他圖層比深度(README 載明) |
 
 待辦/待裁示:
 

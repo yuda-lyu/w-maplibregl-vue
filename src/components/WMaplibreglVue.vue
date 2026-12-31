@@ -587,6 +587,12 @@ function fillPoint(p, draw, st, vSet) {
 }
 
 
+//三維模型之引擎函數, 未給或無效者為 null
+function readModelEngine(opt) {
+    return optReader(opt)('modelEngine', null, isfun, 'a function')
+}
+
+
 //圖層面板各列產生時, 各型別清單之紀錄(R28): 列物件 → { 型別: readSetRows 之結果 }; 另存於此, 使交給 modifyItemsVisible 之列不含內部資料
 const itemRows = new WeakMap()
 
@@ -850,8 +856,10 @@ function removeMap(vo) {
  * @vue-prop {Function} [opt.modelEngine=null] 輸入三維模型之繪製引擎函數，為獨立檔案w-maplibregl-vue-model.umd.js之匯出(瀏覽器為window['w-maplibregl-vue-model'])，給modelSets時須一併給入，未給者模型不顯示並console.warn，預設null，引擎於首次有模型時建立，其後更換不生效
  * @vue-prop {Array} [opt.modelSets=[]] 輸入三維模型集合陣列，各元素為物件，用法、座標與限制詳見README，預設[]
  * @vue-prop {String} [opt.modelSets[i].key=''] 輸入第i個三維模型集合的穩定識別鍵字串，需於陣列內唯一，提供後陣列插入或重排時不重新載入，未給則以陣列索引識別，預設''
- * @vue-prop {String} [opt.modelSets[i].title=''] 輸入第i個三維模型集合的標題字串，預設''
- * @vue-prop {Boolean} [opt.modelSets[i].visible=true] 輸入是否顯示第i個三維模型集合布林值，預設true
+ * @vue-prop {String} [opt.modelSets[i].title=''] 輸入第i個三維模型集合的標題字串，為圖層面板該列之文字，預設''
+ * @vue-prop {String} [opt.modelSets[i].msg=''] 輸入第i個三維模型集合的說明字串，顯示於圖層面板該列標題之下，預設''
+ * @vue-prop {Number} [opt.modelSets[i].order=null] 輸入第i個三維模型集合於圖層面板之排序用數字，不影響模型彼此之遮蔽，預設null，有效數字(數字或數字字串，可為負值與小數)，無效視為未給，未給者列於各圖徵之後
+ * @vue-prop {Boolean} [opt.modelSets[i].visible=true] 輸入是否顯示第i個三維模型集合布林值，圖層面板之勾選與modifyItemsVisible會改寫此值，切換時不重新載入模型，預設true
  * @vue-prop {Array} opt.modelSets[i].origin 輸入第i個三維模型集合之模型座標(0,0)所在之點陣列，陣列為WGS84[緯度,經度]，為必要值，無效即略過該集合並console.warn
  * @vue-prop {Function} opt.modelSets[i].getModel 輸入第i個三維模型集合取得模型資料之函數，無引數，回傳{ parts, meshs }或Promise，為必要值，無效即略過該集合並console.warn。首次要顯示時才呼叫，其後換成另一個函數才重新載入，故須給固定之函數。parts各元素為{ key, color }，由上而下排列；meshs與parts等長，各元素為{ position, normal, index }，為數字之型別陣列或陣列：position為各頂點之x(東)、y(北)、z(海拔高)，單位公尺，x與y自origin起算；normal為各頂點之法向；index為各三角形之頂點編號，自外側看為逆時針。資料有誤者整個模型不顯示並console.warn說明是第幾個部位之第幾個元素
  * @vue-prop {Number} [opt.modelSets[i].scaleZ=1] 輸入第i個三維模型集合的垂直放大倍率數字，預設1，須大於0之有效數字(數字或數字字串)，無效視為未給
@@ -1050,6 +1058,7 @@ export default {
     created() {
         let vo = this
         vo.poseEcho = createPoseEcho() //非響應式; 須先於下列監看, 其建立時即執行 changeOpt
+        Object.assign(vo, { modelSets: [], modelEngineNow: null, modelMsgs: [] }) //上次處理之三維模型清單、引擎函數與說明(R33); 非響應式
         //opt 設定之監看: 以函數逐次列出資料鍵以外之各鍵(含未宣告而後加者), 走訪其內容(不用 deep 之理由與回傳新物件同 mounted)
         vo.wats.push(vo.$watch(() => {
             let rd = optReader(vo.opt)
@@ -2285,7 +2294,9 @@ export default {
         },
         changeItems() {
             let rows = { ...this._setRows }
-            this.items = buildItemsList(this.imageSets, this.pointSets, this.polylineSets, this.polygonSets, this.geojsonSets, this.contourSets)
+            //沒有引擎者模型不顯示, 勾選不會有作用, 故不列; 引擎已建立者, 其後由設定移除仍顯示, 故照列
+            let modelSets = !this.modelLayer && readModelEngine(this.opt) === null ? [] : this.modelSets
+            this.items = buildItemsList(this.imageSets, this.pointSets, this.polylineSets, this.polygonSets, this.geojsonSets, this.contourSets, modelSets)
             each(this.items, (v) => {
                 itemRows.set(v, rows)
             })
@@ -2343,14 +2354,24 @@ export default {
             })
         },
         changeModelSets() {
-            this.modelSets = readModelSets(this.opt) //非響應式
-            this.drawSets('modelSets')
+            let vo = this
+            let msgs = []
+            let sets = readModelSets(vo.opt, (msg) => msgs.push(msg))
+            if (!isEqual(msgs, vo.modelMsgs)) each(msgs, (msg) => console.warn(msg)) //面板每點一次即重讀清單, 內容相同者不重複說明
+            vo.modelMsgs = msgs
+            vo._setRows = { ...vo._setRows, modelSets: readSetRows(optReader(vo.opt).read('modelSets'), 'modelSets') } //各組之紀錄(R28), 含略過之組, 與 opt 同索引
+            let engine = readModelEngine(vo.opt)
+            if (engine === vo.modelEngineNow && isEqualOpt(vo.modelSets, sets)) return
+            vo.modelEngineNow = engine
+            vo.modelSets = sets
+            vo.changeItemsDebounce()
+            vo.drawSets('modelSets')
         },
         renderModelSets() {
             let vo = this
             if (!vo.modelLayer) {
                 if (!isearr(vo.modelSets)) return
-                let fun = optReader(vo.opt)('modelEngine', null, isfun, 'a function')
+                let fun = readModelEngine(vo.opt)
                 if (fun === vo.modelEngineBad) return //同一函數已不能用者不再試, 只說明一次
                 vo.modelEngineBad = fun //非響應式
                 if (fun === null) {
@@ -2401,7 +2422,7 @@ export default {
         flushOptSets() {
             let vo = this
             each(SETS_KEYS, (t) => {
-                if (isSetRowsChanged(optReader(vo.opt).read(t), get(vo._setRows, t))) vo.runStep(dataWatchs[t].replace('Debounce', ''))
+                if (isSetRowsChanged(optReader(vo.opt).read(t), get(vo._setRows, t), t)) vo.runStep(dataWatchs[t].replace('Debounce', ''))
             })
             vo.changeItems()
         },
@@ -2414,20 +2435,23 @@ export default {
                 let [t, k] = v.updatePath.split('.')
                 return { t, k: Number(k), owner: vo._setRows[t][k].owner }
             })
+            //元件內部之一組: 三維模型已略過無效之組, 以其於 opt 之索引 k 找; 其餘與 opt 同索引
+            let findSet = (t, n) => (t === 'modelSets' ? vo.modelSets.find((v) => v.k === n) : vo[t][n])
             let types = {} //顯隱有變更之型別: 僅重繪此等型別
             try {
                 each(rows, (v, i) => {
                     let b = getVisible(v, i)
                     let { t, k, owner } = owners[i]
                     let at = findOptSet(optReader(vo.opt).read(t), k, owner) //於使用端清單之現行索引
-                    let n = findSetRow(vo._setRows[t], k, owner) //於元件內部之索引
-                    if (!isbol(b) || at < 0 || n < 0) return
+                    let n = findSetRow(vo._setRows[t], k, owner) //於上次處理時之索引
+                    let set = findSet(t, n)
+                    if (!isbol(b) || at < 0 || !set) return
                     vo.setOptVisibleReactive(`${t}.${at}.visible`, b)
                     vo._setRows[t][n].visible = optReader(owner).read('visible') //自己所寫者不視為使用端之更改
-                    let cur = vo[t][n].visible //不取 v.visible: getVisible 內可能又改過顯隱並已重繪
+                    let cur = set.visible //不取 v.visible: getVisible 內可能又改過顯隱並已重繪
                     if (!b && cur) vo.closePopupByOwner(`${t}.${n}`)
                     if (cur !== b) types[t] = true
-                    vo[t][n].visible = b
+                    set.visible = b
                 })
             }
             finally {
@@ -2651,7 +2675,7 @@ export default {
         },
 
         /**
-         * 逐一決定圖層面板所列各組(六型圖徵清單之全部組)之顯隱, 並寫回opt各組之visible
+         * 逐一決定圖層面板所列各組(六型圖徵清單之全部組, 與可顯示之三維模型)之顯隱, 並寫回opt各組之visible
          * 以呼叫當下opt之清單為準: 同一輪內先增刪或換掉清單再呼叫者亦然
          *
          * @param {Function} fun 輸入決定顯隱之函數, 逐組呼叫fun(v, k): v為{ name: 標題, msg: 說明, order, visible: 目前是否顯示, updatePath: 該組於opt之路徑, 如'pointSets.0.visible' }, k為面板之列序;

@@ -2,6 +2,10 @@
 
 本檔為 `sgud/state/state.md`〈最近一次驗證〉條之分檔(2026-11-19 wml550b 依 sgud 過長整理,state.md 近 30 KB):收錄 2026-11-19 wml550b 及較早各輪之驗證紀錄(2026-11-25 tml619 再自 `state.md` 搬入 wml550b、wml550 兩輪,置最前),**自 state.md 逐字搬移、順序不變、不改寫**(僅把其中本機路徑字樣改為名稱);2026-12-05 mg913 再自 `state.md` 搬入 tml619、tml632 兩輪(置最前);2026-12-12 mg1104 再自 `state.md` 搬入 m674b、m674 兩輪(置最前);2026-12-18 ml1337 再自 `state.md` 搬入 mg913 輪(置最前);2026-12-22 ml1071 再自 `state.md` 搬入 mg1104 輪(置最前);2026-12-27 mn1482 再自 `state.md` 搬入 2026-12-22 ml1071 至 2026-12-27 底部資訊列兩份外審之各輪(5 行,置最前;其中一行併載 2026-12-25、12-24、12-22 數輪);2026-12-27 mn1482b 再自 `state.md` 搬入 mn1482 輪(置最前);2026-12-27 md1562 再自 `state.md` 搬入 mn1482b 輪(置最前);2026-12-30 ml1903 再自 `state.md` 搬入 ml1881 輪(置最前),其後各輪留在 `state.md`.文中所引 `rulebook_build.md`〈破壞性變更紀錄:maplibre-gl 6.14.0 → 6.16.0〉、〈6.16.0 → 6.18.0〉已於 2026-11-25 tml619 連同 5.24.0 → 6.x 一節搬至 `rulebook_upgrade.md`(標題不變);2026-12-28 ml1595 再自 `state.md` 搬入 md1562 輪(置最前);2026-12-29 ml1881 再自 `state.md` 搬入 ml1595full 輪(置最前).
 
+- **最近一次驗證**(ml2045,2026-12-31,晚於 1.0.156):全套 `npm test`(`quiet-run --lock`) 1791 passing／0 failing／0 pending(22 分,Node v26.15.1);既有標準圖 0 張改變,新增 2 張(`e2e-model` E2E-MD16)已審並放入 `test/pics/model/`.前一輪之紀錄在 `state_驗證紀錄.md`.
+  - 內容:三維模型圖層 `opt.modelSets`(R33)、`opt.maxPitch`、`opt.antialias`、地圖建不起來時之 `map-error` 事件與說明.
+  - 沒有給 `modelSets` 者:127 個示範頁以 1.0.156 與本版之 dist 各畫一次,逐像素相同.
+  - 改壞驗證與變異檢查之範圍及結果見 `sgud/exp/experience_model.md`.
 - **最近一次驗證**(2026-12-30,晚於 1.0.155):全套 `npm test`(`quiet-run --lock`) 1701 passing／0 failing／0 pending(21 分,Node v26.15.1);既有標準圖 0 張改變.前一輪 ml1903 之紀錄在 `state_驗證紀錄.md`.
   - 內容:地圖資訊區之層級位數 `opt.panelLabels.zoomDigits`(橫排之保留寬度隨之調整)、縮放按鈕之提示文字 `opt.panelZoom.text`(R32,Gitea #443);未給者與改前相同.
   - 變異檢查:自訂 7 個皆被殺;保留寬度改回固定值者 E2E-L7 轉紅.

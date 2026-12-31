@@ -8,7 +8,7 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isPlainObj from 'wsemi/src/isPlainObj.mjs'
 import { listOpt } from './copyOpt.mjs'
-import { optReader, readLatLng, SPEC_POSITIVE, SPEC_RATIO } from './numOpts.mjs'
+import { optReader, readLatLng, readSetBase, SPEC_POSITIVE, SPEC_RATIO } from './numOpts.mjs'
 
 
 //各部位之樣式: 部位之 key 對 { visible, opacity }。以 Map 存放, 使 key 為 constructor、__proto__ 等者不讀到原型成員
@@ -29,9 +29,10 @@ function readParts(parts) {
 
 /**
  * @param {Object} opt - 元件之 opt prop
- * @returns {Array} 各組 { k, key, id, title, visible, origin, scaleZ, lift, parts, getModel }: k 為於 opt.modelSets 之索引, id 不重複, 缺原點或 getModel 者略過
+ * @param {Function} [warn] - 說明略過之組與重複之 key, 引數為文字; 未給者以 console.warn 印出
+ * @returns {Array} 各組 { k, key, id, title, msg, visible, order, origin, scaleZ, lift, parts, getModel }: k 為於 opt.modelSets 之索引, id 不重複, 缺原點或 getModel 者略過
  */
-export function readModelSets(opt) {
+export function readModelSets(opt, warn = (msg) => console.warn(msg)) {
     let ids = new Set()
     let r = []
     let list = listOpt(optReader(opt).read('modelSets')) || []
@@ -40,13 +41,13 @@ export function readModelSets(opt) {
         let origin = readLatLng(rd.read('origin'))
         let getModel = rd('getModel', null, isfun, 'a function')
         if (origin === null || getModel === null) {
-            console.warn(`[modelSets] modelSets[${k}] 缺少有效之 ${origin === null ? 'origin' : 'getModel'}, 略過`)
+            warn(`[modelSets] modelSets[${k}] 缺少有效之 ${origin === null ? 'origin' : 'getModel'}, 略過`)
             return
         }
         let key = rd('key', '', isestr, 'a non-empty string')
         let id = key === '' ? `modelSet-${k}` : `modelSet-k-${key}`
         if (ids.has(id)) {
-            console.warn(`[modelSets] modelSets[${k}].key 與前面之集合重複, 改以索引識別`)
+            warn(`[modelSets] modelSets[${k}].key 與前面之集合重複, 改以索引識別`)
             id = `modelSet-${k}`
         }
         ids.add(id)
@@ -54,8 +55,8 @@ export function readModelSets(opt) {
             k,
             key,
             id,
-            title: rd('title', '', isestr, 'a non-empty string'),
-            visible: rd('visible', true, isbol, 'a boolean'),
+            ...readSetBase(v, true),
+            order: rd.num('order', null, undefined, 'a finite number'), //只作用於圖層面板之列序
             origin,
             scaleZ: rd.num('scaleZ', 1, SPEC_POSITIVE, 'a number greater than 0'),
             lift: rd.num('lift', 0, undefined, 'a finite number'),
