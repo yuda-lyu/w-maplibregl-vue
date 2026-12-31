@@ -255,6 +255,15 @@
             console.log(err);
           });
       }
+    },
+    watch: {
+      opt: {
+        handler: function() {
+          let vo = this;
+          vo.showOptJson();
+        },
+        deep: true
+      }
     }
   });
     </script>

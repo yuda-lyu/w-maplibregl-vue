@@ -205,6 +205,15 @@
         //centerTo
         vo.$refs.wlf.centerTo(latLng);
       }
+    },
+    watch: {
+      opt: {
+        handler: function() {
+          let vo = this;
+          vo.showOptJson();
+        },
+        deep: true
+      }
     }
   });
     </script>

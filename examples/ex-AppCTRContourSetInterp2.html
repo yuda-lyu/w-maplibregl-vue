@@ -299,6 +299,15 @@
             vo.msg = "";
           });
       }
+    },
+    watch: {
+      opt: {
+        handler: function() {
+          let vo = this;
+          vo.showOptJson();
+        },
+        deep: true
+      }
     }
   });
     </script>

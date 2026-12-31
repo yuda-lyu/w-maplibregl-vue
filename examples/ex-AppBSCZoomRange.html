@@ -56,6 +56,11 @@
   let jv = window["w-jsonview-tree"];
     </script>
 
+    <!-- maplibregl -->
+    <script>
+  let maplibregl = window["w-maplibregl-vue"].maplibregl;
+    </script>
+
     <style>
   .item-link {
     display: inline-block;
@@ -328,135 +333,217 @@
     <script>
   //install
   Vue.component("w-maplibregl-vue", window["w-maplibregl-vue"]);
+  (function() {
+    "use strict";
 
-  //initialize
-  new Vue({
-    el: "#app",
-
-    data: function() {
+    //declare
+    const PNG_B64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mO4o6HxHwAFPAIs0Zo91QAAAABJRU5ErkJggg==";
+    const PROTOCOL = "e2ezr";
+    const CENTER0 = [25.06, 121.5153];
+    function b64ToArrayBuffer(b64) {
+      let s = atob(b64);
+      let u8 = new Uint8Array(s.length);
+      for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
+      return u8.buffer;
+    }
+    function genOpt(terrain) {
       return {
-        show: true,
-        boxHeight: 500,
-        opt: genOpt()
+        center: [...CENTER0],
+        zoom: 17,
+        minZoom: null, //null=未給(用預設0)
+        maxZoom: null, //null=未給(用預設22)
+        projection: "", //''=自動(層級<=8 用 globe, 以上 mercator)
+        panelBackgroundColor: "rgba(255,255,255,0.95)", //供「無關之 opt 變更」按鈕(須預先宣告才響應)
+        panelLabels: { show: false }, //減少角落面板佔位
+        panelBaseMaps: {
+          show: false,
+          terrainMap: terrain
+            ? {
+                terrainSource: {
+                  url: "/e2e-dem.png",
+                  encoding: "terrarium",
+                  tileSize: 256,
+                  maxzoom: 0
+                }
+              }
+            : {}, //預設不套用地形
+          baseMaps: [
+            {
+              name: "e2ezr",
+              url: `${PROTOCOL}://t/{z}/{x}/{y}`,
+              colorShade: "light",
+              visible: true,
+              opacity: 1
+            }
+          ]
+        },
+        //叢集: 3 個相距約 1 m 之點; clusterPointsMaxZoom:20 為非建議配置(須 < 18), 僅供驗證叢集展開層級大於 18 時不彈回
+        clusterPoints: true,
+        clusterPointsMaxZoom: 20,
+        pointSets: [
+          {
+            title: "ps",
+            msg: "",
+            visible: true,
+            points: [0, 1, 2].map(i => ({
+              title: "p" + i,
+              msg: "",
+              latLng: [CENTER0[0] + i * 0.00001, CENTER0[1] + i * 0.00001]
+            }))
+          }
+        ]
       };
-    },
-    mounted: function() {
-      let vo = this;
-      //e2e 觀察用(僅讀, 不改功能): 公開 API getMapObject()、opt 是否有 zoom 鍵與其值、元件對地圖 setZoom/jumpTo 之呼叫記錄
-      window.__getMap = () => (vo.$refs.wm ? vo.$refs.wm.getMapObject() : null);
-      window.__hasZoomKey = () => "zoom" in vo.opt;
-      window.__getOptZoom = () => vo.opt.zoom;
-      window.__calls = [];
-      let P = maplibregl.Map.prototype;
-      vo.proto0 = { setZoom: P.setZoom, jumpTo: P.jumpTo };
-      for (let name of ["setZoom", "jumpTo"]) {
-        let f = vo.proto0[name];
-        P[name] = function(...args) {
-          window.__calls.push(name);
-          return f.apply(this, args);
+    }
+
+    //initialize
+    new Vue({
+      el: "#app",
+
+      data: function() {
+        return {
+          show: true,
+          boxHeight: 500,
+          opt: genOpt()
         };
-      }
-    },
-    computed: {},
-    methods: {
-      fmt: function(v, n) {
-        let x = Number(v);
-        return Number.isFinite(x)
-          ? String(Math.round(x * Math.pow(10, n)) / Math.pow(10, n))
-          : String(v);
       },
-      fmtCenter: function(c) {
-        return Array.isArray(c)
-          ? c.map(x => this.fmt(x, 4)).join(",")
-          : String(c);
-      },
-      //同一 tick 同時設定(單一 handler)
-      setBad: function() {
-        this.opt.minZoom = 14;
-        this.opt.maxZoom = 10;
-      },
-      setShrinkMove: function() {
-        this.opt.maxZoom = 8;
-        this.opt.center = [23.5, 120.9];
-      },
-      setShrinkZoomMove: function() {
-        this.opt.maxZoom = 8;
-        this.opt.zoom = 8;
-        this.opt.center = [23.5, 120.9];
-      },
-      setFly: function() {
-        this.opt.center = [23.5, 120.9];
-        this.opt.zoom = 14;
-      },
-      setBadCenter: function() {
-        this.opt.center = [91, 121];
-        this.opt.zoom = 14;
-      },
-      setScale: function(lat, lng, z) {
-        this.opt.projection = "mercator";
-        this.opt.center = [lat, lng];
-        this.opt.zoom = z;
-      },
-      setShrinkNorth: function() {
-        this.opt.maxZoom = 5;
-        this.opt.zoom = 5;
-        this.opt.center = [60, 121];
-      },
-      replaceOpt: function() {
-        let o = genOpt(); //整個換新 opt 物件(仍帶離線底圖與無地形設定)
-        o.center = [24, 121];
-        o.zoom = 14;
-        this.opt = o;
-      },
-      //跨 tick(父層程式於動畫進行中再改 opt): window.__movingAtZoom 記錄「賦值 zoom 當下地圖是否仍在移動中」, 供 e2e 驗證情境前提
-      panThenZoom: function() {
+      mounted: function() {
         let vo = this;
-        vo.opt.center = [23.5, 120.9];
-        setTimeout(() => {
-          window.__movingAtZoom = vo.$refs.wm.getMapObject().isMoving();
-          vo.opt.zoom = 14;
-        }, 150);
-      },
-      panPanZoom: function() {
-        let vo = this;
-        vo.opt.center = [23.5, 120.9];
-        setTimeout(() => {
-          vo.opt.center = [24.5, 121.5];
-        }, 120);
-        setTimeout(() => {
-          window.__movingAtZoom = vo.$refs.wm.getMapObject().isMoving();
-          vo.opt.zoom = 14;
-        }, 260);
-      },
-      apiMercator: function() {
-        this.$refs.wm.getMapObject().setProjection({ type: "mercator" });
-      },
-      //重新掛載元件: 以全新 opt 建圖(zoom 為 undefined 時 opt 不含 zoom 鍵; terrain=true 開啟地形)
-      remount: function(patch, terrain) {
-        let vo = this;
-        let o = genOpt(terrain);
-        for (let k of Object.keys(patch)) {
-          if (patch[k] === undefined) delete o[k];
-          else o[k] = patch[k];
+        //e2e 觀察用(僅讀, 不改功能): 公開 API getMapObject()、opt 是否有 zoom 鍵與其值、元件對地圖 setZoom/jumpTo 之呼叫記錄
+        window.__getMap = () =>
+          vo.$refs.wm ? vo.$refs.wm.getMapObject() : null;
+        window.__hasZoomKey = () => "zoom" in vo.opt;
+        window.__getOptZoom = () => vo.opt.zoom;
+        window.__calls = [];
+        let P = maplibregl.Map.prototype;
+        vo.proto0 = { setZoom: P.setZoom, jumpTo: P.jumpTo };
+        for (let name of ["setZoom", "jumpTo"]) {
+          let f = vo.proto0[name];
+          P[name] = function(...args) {
+            window.__calls.push(name);
+            return f.apply(this, args);
+          };
         }
-        vo.show = false;
-        vo.$nextTick(() => {
-          vo.opt = o;
-          vo.show = true;
+      },
+      computed: {},
+      methods: {
+        fmt: function(v, n) {
+          let x = Number(v);
+          return Number.isFinite(x)
+            ? String(Math.round(x * Math.pow(10, n)) / Math.pow(10, n))
+            : String(v);
+        },
+        fmtCenter: function(c) {
+          return Array.isArray(c)
+            ? c.map(x => this.fmt(x, 4)).join(",")
+            : String(c);
+        },
+        //同一 tick 同時設定(單一 handler)
+        setBad: function() {
+          this.opt.minZoom = 14;
+          this.opt.maxZoom = 10;
+        },
+        setShrinkMove: function() {
+          this.opt.maxZoom = 8;
+          this.opt.center = [23.5, 120.9];
+        },
+        setShrinkZoomMove: function() {
+          this.opt.maxZoom = 8;
+          this.opt.zoom = 8;
+          this.opt.center = [23.5, 120.9];
+        },
+        setFly: function() {
+          this.opt.center = [23.5, 120.9];
+          this.opt.zoom = 14;
+        },
+        setBadCenter: function() {
+          this.opt.center = [91, 121];
+          this.opt.zoom = 14;
+        },
+        setScale: function(lat, lng, z) {
+          this.opt.projection = "mercator";
+          this.opt.center = [lat, lng];
+          this.opt.zoom = z;
+        },
+        setShrinkNorth: function() {
+          this.opt.maxZoom = 5;
+          this.opt.zoom = 5;
+          this.opt.center = [60, 121];
+        },
+        replaceOpt: function() {
+          let o = genOpt(); //整個換新 opt 物件(仍帶離線底圖與無地形設定)
+          o.center = [24, 121];
+          o.zoom = 14;
+          this.opt = o;
+        },
+        //跨 tick(父層程式於動畫進行中再改 opt): window.__movingAtZoom 記錄「賦值 zoom 當下地圖是否仍在移動中」, 供 e2e 驗證情境前提
+        panThenZoom: function() {
+          let vo = this;
+          vo.opt.center = [23.5, 120.9];
+          setTimeout(() => {
+            window.__movingAtZoom = vo.$refs.wm.getMapObject().isMoving();
+            vo.opt.zoom = 14;
+          }, 150);
+        },
+        panPanZoom: function() {
+          let vo = this;
+          vo.opt.center = [23.5, 120.9];
+          setTimeout(() => {
+            vo.opt.center = [24.5, 121.5];
+          }, 120);
+          setTimeout(() => {
+            window.__movingAtZoom = vo.$refs.wm.getMapObject().isMoving();
+            vo.opt.zoom = 14;
+          }, 260);
+        },
+        apiMercator: function() {
+          this.$refs.wm.getMapObject().setProjection({ type: "mercator" });
+        },
+        //重新掛載元件: 以全新 opt 建圖(zoom 為 undefined 時 opt 不含 zoom 鍵; terrain=true 開啟地形)
+        remount: function(patch, terrain) {
+          let vo = this;
+          let o = genOpt(terrain);
+          for (let k of Object.keys(patch)) {
+            if (patch[k] === undefined) delete o[k];
+            else o[k] = patch[k];
+          }
+          vo.show = false;
+          vo.$nextTick(() => {
+            vo.opt = o;
+            vo.show = true;
+          });
+        },
+        //公開 API(使用端程式呼叫 getMapObject() 取得 map 後操作)
+        apiZoomTo: function(z) {
+          this.$refs.wm.getMapObject().zoomTo(z);
+        },
+        apiEaseTo: function(z) {
+          this.$refs.wm.getMapObject().easeTo({ zoom: z });
+        },
+        apiFlyTo: function(z) {
+          this.$refs.wm.getMapObject().flyTo({ zoom: z });
+        }
+      },
+      created: function() {
+        //須早於地圖建立(子元件 mounted 時建圖): 圖磚請求一律由頁內協定回應, 永不連外
+        maplibregl.addProtocol(PROTOCOL, async () => {
+          return { data: b64ToArrayBuffer(PNG_B64) };
         });
       },
-      //公開 API(使用端程式呼叫 getMapObject() 取得 map 後操作)
-      apiZoomTo: function(z) {
-        this.$refs.wm.getMapObject().zoomTo(z);
-      },
-      apiEaseTo: function(z) {
-        this.$refs.wm.getMapObject().easeTo({ zoom: z });
-      },
-      apiFlyTo: function(z) {
-        this.$refs.wm.getMapObject().flyTo({ zoom: z });
+      beforeDestroy: function() {
+        maplibregl.removeProtocol(PROTOCOL);
+        let P = maplibregl.Map.prototype;
+        if (this.proto0) {
+          P.setZoom = this.proto0.setZoom;
+          P.jumpTo = this.proto0.jumpTo;
+        }
+        delete window.__getMap;
+        delete window.__hasZoomKey;
+        delete window.__getOptZoom;
+        delete window.__calls;
       }
-    }
-  });
+    });
+  })();
     </script>
 </body>
 </html>

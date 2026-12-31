@@ -171,73 +171,90 @@
     <script>
   //install
   Vue.component("w-maplibregl-vue", window["w-maplibregl-vue"]);
+  (function() {
+    "use strict";
 
-  //initialize
-  new Vue({
-    el: "#app",
-
-    data: function() {
-      let pts2 = [
-        [24.2, 121.27],
-        [23.9, 120.97]
-      ];
-      let pts3 = [
-        [24.2, 121.27],
-        [23.9, 120.97],
-        [23.7, 121.27]
-      ];
-      let pointSets = [
-        {
-          title: "pointSet A",
-          msg: "msg from pointSet A",
-          points: pts2,
-          visible: true
-        },
-        {
-          title: "pointSet B",
-          msg: "msg from pointSet B",
-          points: [
-            {
-              title: "point B-1",
-              msg: "msg from data B-1",
-              latLng: [23.3, 120.57]
-            },
-            {
-              title: "point B-2",
-              msg: "msg from data B-2",
-              latLng: [23.0, 120.87]
-            }
-          ],
-          visible: true
-        }
-      ];
-      return {
-        cloneDeep,
-        pointSets: cloneDeep(pointSets),
-        pts2,
-        pts3,
-        opt: {
-          pointSets
-        },
-        action: []
-      };
-    },
-    mounted: function() {
-      let vo = this;
-      vo.showOptJson();
-    },
-    computed: {
-      hasPointSets: function() {
-        return this.opt.pointSets.length > 0;
-      }
-    },
-    methods: {
-      showOptJson: function() {
-        let vo = this;
-        jv(vo.opt, document.querySelector("#optjson"), { expanded: true });
-      }
+    //declare
+    function cloneDeep(v) {
+      return JSON.parse(JSON.stringify(v));
     }
-  });
+
+    //initialize
+    new Vue({
+      el: "#app",
+
+      data: function() {
+        let pts2 = [
+          [24.2, 121.27],
+          [23.9, 120.97]
+        ];
+        let pts3 = [
+          [24.2, 121.27],
+          [23.9, 120.97],
+          [23.7, 121.27]
+        ];
+        let pointSets = [
+          {
+            title: "pointSet A",
+            msg: "msg from pointSet A",
+            points: pts2,
+            visible: true
+          },
+          {
+            title: "pointSet B",
+            msg: "msg from pointSet B",
+            points: [
+              {
+                title: "point B-1",
+                msg: "msg from data B-1",
+                latLng: [23.3, 120.57]
+              },
+              {
+                title: "point B-2",
+                msg: "msg from data B-2",
+                latLng: [23.0, 120.87]
+              }
+            ],
+            visible: true
+          }
+        ];
+        return {
+          cloneDeep,
+          pointSets: cloneDeep(pointSets),
+          pts2,
+          pts3,
+          opt: {
+            pointSets
+          },
+          action: []
+        };
+      },
+      mounted: function() {
+        let vo = this;
+        vo.showOptJson();
+      },
+      computed: {
+        hasPointSets: function() {
+          return this.opt.pointSets.length > 0;
+        }
+      },
+      methods: {
+        showOptJson: function() {
+          let vo = this;
+          jv(vo.opt, document.querySelector("#optjson"), { expanded: true });
+        }
+      },
+      watch: {
+        opt: {
+          handler: function() {
+            let vo = this;
+            vo.showOptJson();
+          },
+          deep: true
+        }
+      }
+    });
+  })();
     </script>
 </body>
 </html>
