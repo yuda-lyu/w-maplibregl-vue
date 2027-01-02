@@ -15,7 +15,7 @@
 | 同上(較舊各版) | `rulebook_upgrade_hist.md` | 〈破壞性變更紀錄:maplibre-gl 5.24.0 → 6.x〉、〈6.14.0 → 6.16.0〉、〈6.16.0 → 6.18.0〉(2026-12-05 自 `rulebook_upgrade.md` 逐字搬移) | 追查較舊版本引入之行為時查 |
 | 測試配置與 e2e | `rulebook_test.md` | R5(含〈e2e 外部 script 本機副本〉、〈e2e 進場載入條件〉)、〈e2e 映射(本套件之落地與偏離)〉 | 新增或改測試檔、跑測試、改 e2e 進場(首頁載入條件、`gotoApp`)、查 e2e 映射與偏離時查 |
 | e2e 埠與啟動瀏覽器 | `rulebook_e2e.md` | R19、R20(2026-11-19 wml550b 自 `rulebook_test.md` 逐字搬移) | 改 e2e 啟動輔助(`e2e-setup.mjs` 之 `startServer`、`e2ePorts.mjs`)、基準埠或埠位移、啟動瀏覽器(經 w-playwright,R20)時查 |
-| 底圖與地形 | `rulebook_basemap.md` | R6、R7、R8、R9、R10、R22、R31 | 改圖磚網址之組成(`{s}`、WMS 之 `layers`)時查 R31,改底圖之識別鍵(`baseMapKeys`)時查 R8;改 `basemapManager.mjs`、`defBaseMaps.mjs`、`defTerrainMap.mjs`、底圖/地形/疊加層欄位或其執行期變更之差異判斷(含僅 `name`、僅地形倍率之就地路徑)、來源標示(`attribution`、右下角該行與底部面板之讓位、`attrib-height` 事件)、`baseMaps` 之給法(空陣列、未給)時查 |
+| 底圖與地形、羅盤圖標之深淺 | `rulebook_basemap.md` | R6、R7、R8、R9、R10、R22、R31、R34 | 改 `baseMapColorShade`、`useIconCompassRose` 時查 R34;改圖磚網址之組成(`{s}`、WMS 之 `layers`)時查 R31,改底圖之識別鍵(`baseMapKeys`)時查 R8;改 `basemapManager.mjs`、`defBaseMaps.mjs`、`defTerrainMap.mjs`、底圖/地形/疊加層欄位或其執行期變更之差異判斷(含僅 `name`、僅地形倍率之就地路徑)、來源標示(`attribution`、右下角該行與底部面板之讓位、`attrib-height` 事件)、`baseMaps` 之給法(空陣列、未給)時查 |
 | 樣式檔之下載與恢復(`type` 為 `style` 之底圖) | `rulebook_basemap_style.md` | R22〈樣式檔之下載與恢復〉 | 改 `src/js/baseMapStyles.mjs`,或樣式檔、圖示之下載、再試、中止與恢復時查 |
 | 疊加層 | `rulebook_overlay.md` | R14、R18 | 改疊加層 `opacity` 之預設與值域、`previewOverlayOpacity` 時查 |
 | 底部資訊列、橫排之地圖資訊區 | `rulebook_attribution.md` | R24、R32 | 改 `opt.panelLabels.type`、四角容器 `.clsFit`、`panelCompass3d.text` 時查 R32;改 `CmpAttributionBar.vue`、`attributionItems.mjs`、`attributionLayout.mjs`、`cleanAttribution.mjs`、`opt.panelAttribution`、`baseMaps[i]` 之 `logo`／`attributionInline`／`attributionCollapsible`、`panelZoom` 之顏色時查;右下角之來源標示行與 `attrib-height` 之送出時機見 R22 |
@@ -25,6 +25,6 @@
 | 比例尺、彈窗、顯隱操作、繪圖環境遺失、資料圖層之追蹤與疊序 | `rulebook_display.md` | R15、R27、R28、R29、R30 | 改 `scaleBar.mjs`、比例尺顯示、`CmpPopupResizable.vue` 時查;改圖層面板之點選、`modifyItemsVisible`、`optSets.mjs` 時查 R28;改任何對地圖增修來源、圖層、圖片、投影之路徑,或 `webglcontextlost`／`style.load` 之處理時查 R29;改彈窗內容(`readPopupText`、`getPopupContent`、`hasPopupSlot`)時查 R27 第 10、11 點;改 `trackedLayerIds`、`trackedSourceIds`、`getTracked` 或底圖重繪後資料圖層之移回時查 R30 |
 | 移動狀態、載入步驟 | `rulebook_movestate.md` | R16、R26 | 改 `moveState.mjs`、根節點 `state` 屬性、`readyState.mjs`、`loading` 屬性與事件、`load` 處理器與 `runStep` 時查 |
 | 三維模型、地圖建不起來時之處理 | `rulebook_model.md` | R33 | 改 `src/js/model/`、`src/js/modelSets.mjs`、`src/js/layerOrder.mjs`(圖徵型別之清單與模型之位置)、`src/js/mapError.mjs` 與 `map-error` 事件、`opt.modelSets`／`modelSetsClick`／`modelEngine`／`maxPitch`／`antialias`、元件之 `pickModel`、`toolg/gDistRollupComps.mjs` 之引擎產物時查 |
-| 設定與座標之檢測、設定之複製與寫回 | `rulebook_opts.md` | R21、R25 | 改任何讀座標之處(`latLng`、`latLngs`、等值線之剔除多邊形、`opt.center`、`panTo`、`popupPoint`、`popupFeatureById`);改或新增任何選項(`opt`、各 `*Set`、面板、公開方法引數)、`src/js/numOpts.mjs`、`src/js/copyOpt.mjs`、`src/js/iconImages.mjs`、叢集級數時查 |
+| 設定與座標之檢測、設定之複製與寫回、等值線之使用端函數 | `rulebook_opts.md` | R21、R25、R35 | 改 `getColor`、`legendTextFormater`、`legendTextExtra` 之呼叫或其回傳之處置時查 R35;改任何讀座標之處(`latLng`、`latLngs`、等值線之剔除多邊形、`opt.center`、`panTo`、`popupPoint`、`popupFeatureById`);改或新增任何選項(`opt`、各 `*Set`、面板、公開方法引數)、`src/js/numOpts.mjs`、`src/js/copyOpt.mjs`、`src/js/iconImages.mjs`、叢集級數時查 |
 
 分檔各於檔頭說明收錄範圍;新增規則時依上表類型放入對應分檔,並更新本索引(單一檔逾約 30 KB 再依類型拆分).

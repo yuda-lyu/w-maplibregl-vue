@@ -58,7 +58,12 @@ export function readText(rd, key, def) {
 }
 
 
-function isText(v) {
+/**
+ * 是否為有內容之字串(空字串與只含空白者不算)
+ * @param {*} v
+ * @returns {Boolean}
+ */
+export function isText(v) {
     return isestr(v) && v.trim() !== ''
 }
 

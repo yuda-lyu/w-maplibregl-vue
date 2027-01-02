@@ -33,7 +33,7 @@ import splitAndProcGeoJSON from 'w-gis/src/splitAndProcGeoJSON.mjs'
 import { offDelegatedListenersByLayer } from './layerVisibility.mjs'
 import { dropIconImage } from './iconImages.mjs'
 import { isEqualOpt } from './copyOpt.mjs'
-import { optReader, readPointSet, getPointDraws, readGradient, readImageBounds, readImageOpacity, readLegendNumDig, readLatLng, readLatLngs } from './numOpts.mjs'
+import { optReader, isText, readPointSet, getPointDraws, readGradient, readImageBounds, readImageOpacity, readLegendNumDig, readLatLng, readLatLngs } from './numOpts.mjs'
 
 
 // ===== 工具函式 =====
@@ -431,9 +431,10 @@ function readPolygonGeometry(latLngs, k) {
 
 
 /**
- * 計算等值線色彩（基於 gradient 內插）
+ * 計算等值線色彩（基於 gradient 內插）; funGetColor 之回傳不是有內容之字串, 或拋錯者, 用內插所得之顏色(R35)
+ * @param {Function} [onError] - 收 funGetColor 所拋之錯誤, (err) => void
  */
-export function getContourColor(k, n, gradient, funGetColor, polygonSet) {
+export function getContourColor(k, n, gradient, funGetColor, polygonSet, onError = () => {}) {
     let fun = oc.interp(gradient || {
         0: 'rgb(255, 255, 255)',
         0.2: 'rgb(254, 178, 76)',
@@ -444,9 +445,13 @@ export function getContourColor(k, n, gradient, funGetColor, polygonSet) {
     })
     let _c = n > 0 ? fun(k / n) : fun(1)
     let c = ''
-    if (isfun(funGetColor)) c = funGetColor({ defaultColor: _c, k, n, polygonSet })
-    if (!isestr(c)) c = _c
-    return c
+    try {
+        if (isfun(funGetColor)) c = funGetColor({ defaultColor: _c, k, n, polygonSet })
+    }
+    catch (err) {
+        onError(err)
+    }
+    return isText(c) ? c : _c
 }
 
 
@@ -457,12 +462,21 @@ function isLegendText(v) {
 
 
 /**
- * 等值線圖例生成
+ * 等值線圖例生成; 兩函數之回傳無效或拋錯者, 該處用原文字或空字串(R35)
  * @param {{ polygonSets: Array }} data
  * @param {Object} contourSet - 含 legendNumDig, legendTextFormater, legendTextExtra
+ * @param {Function} [onError] - 收兩函數所拋之錯誤, (鍵名, err) => void
  * @returns {Array} legend（已 reverse，由大到小）
  */
-export function buildContourLegend(data, contourSet) {
+export function buildContourLegend(data, contourSet, onError = () => {}) {
+    let callFun = (key, msg) => {
+        try {
+            return contourSet[key](msg)
+        }
+        catch (err) {
+            onError(key, err)
+        }
+    }
     let legends = lmap(data.polygonSets, 'range')
     let numDig = readLegendNumDig(contourSet) //0~100 之整數才取位, 其餘不取(判準與元件正規化同一函數)
     function getText(k, range) {
@@ -472,7 +486,7 @@ export function buildContourLegend(data, contourSet) {
             up = dig(range.up, numDig)
         }
         if (isfun(contourSet.legendTextFormater)) {
-            let rd = optReader(contourSet.legendTextFormater({ low, up, legends, index: k }))
+            let rd = optReader(callFun('legendTextFormater', { low, up, legends, index: k }))
             let text = (key, def) => rd(key, def, isLegendText, 'a string or a finite number') //缺漏或無法顯示者各自沿用計算值
             low = text('low', low); up = text('up', up); delimiter = text('delimiter', delimiter)
         }
@@ -480,7 +494,8 @@ export function buildContourLegend(data, contourSet) {
     }
     let legend = lmap(data.polygonSets, (v, k) => {
         let textExt = ''
-        if (isfun(contourSet.legendTextExtra)) textExt = contourSet.legendTextExtra({ k, n: size(data.polygonSets), polygonSet: v })
+        if (isfun(contourSet.legendTextExtra)) textExt = callFun('legendTextExtra', { k, n: size(data.polygonSets), polygonSet: v })
+        if (!isLegendText(textExt)) textExt = ''
         return { ...getText(k, v.range), textExt, color: v.color, arrow: false, index: k }
     })
     return reverse(legend)
@@ -491,7 +506,22 @@ export function buildContourLegend(data, contourSet) {
 const CONTOUR_CLIPS = [['polygonsContainInner', 'containInner'], ['polygonsClipInner', 'clipInner'], ['polygonClipOuter', 'clipOuter']]
 
 
-//一組等值線之色帶與圖例; 沒有點資料者為 null, 剔除或保留多邊形無效、算不出等值線、使用端函數拋錯者亦為 null 並警告
+//等值線之使用端函數拋錯時, 該項所用之預設
+const CONTOUR_THROWS = { getColor: '改用色階之顏色', legendTextFormater: '改用原文字', legendTextExtra: '該文字留空' }
+
+
+//警告使用端函數拋錯(errs: 鍵名 → 錯誤); 重繪時持續拋錯者不重複警告, 其後不再拋錯又拋錯者再警告
+function warnContourThrows(store, kcs, errs) {
+    if (!store.contourThrows) store.contourThrows = {}
+    let prev = store.contourThrows[kcs] || {}
+    each(Object.keys(errs), (key) => {
+        if (!(key in prev)) console.warn(`[WMaplibreglVue] contourSets[${kcs}].${key} 拋錯, ${CONTOUR_THROWS[key]}`, errs[key])
+    })
+    store.contourThrows[kcs] = errs
+}
+
+
+//一組等值線之色帶與圖例, 及使用端函數所拋之第一個錯誤(errs: 鍵名 → 錯誤); 沒有點資料者為 null, 剔除或保留多邊形無效、算不出等值線者亦為 null 並警告
 function buildContourSet(cs, kcs) {
     let skip = (why, ...errs) => {
         console.warn(`[WMaplibreglVue] contourSets[${kcs}]${why}, 略過該等值線`, ...errs)
@@ -508,18 +538,22 @@ function buildContourSet(cs, kcs) {
     let bands = calcContours(points, calcOpt)
     if (bands.err) return skip(` 無法產生等值線(${bands.err})`)
 
+    let errs = {}
+    let onError = (key, err) => {
+        if (!(key in errs)) errs[key] = err
+    }
     try {
         let n = bands.length - 1
         let gradient = readGradient(cs) //無法解析者為 null, 用預設色(元件正規化時已警告)
         let polygonSets = lmap(bands, (ps, k) => {
-            let color = getContourColor(k, n, gradient, cs.getColor, ps)
+            let color = getContourColor(k, n, gradient, cs.getColor, ps, (err) => onError('getColor', err))
             let lineColor = isestr(cs.lineColor) ? cs.lineColor : color
             return { ...ps, color, lineColor, fillColor: color }
         })
-        return { polygonSets, legend: buildContourLegend({ polygonSets }, cs) }
+        return { polygonSets, legend: buildContourLegend({ polygonSets }, cs, onError), errs }
     }
     catch (err) {
-        return skip(' 之 getColor、legendTextFormater 或 legendTextExtra 拋錯', err)
+        return skip(' 之色帶無法處理', err) //使用端函數改動所收到之色帶(如清除 range)
     }
 }
 
@@ -1389,7 +1423,8 @@ export function renderContourSets(map, contourSets, tracked, callbacks) {
     let ord = 0
     each(contourSets, (cs, kcs) => {
         if (!cs.visible) return
-        let { polygonSets = null, legend = [] } = buildContourSet(cs, kcs) || {}
+        let { polygonSets = null, legend = [], errs = {} } = buildContourSet(cs, kcs) || {}
+        warnContourThrows(store, kcs, errs)
 
         // 更新圖例, 未繪出者清空(渲染期寫回正規化資料: legend 需進 reactive 供圖例面板讀取, 屬刻意設計。
         // 注意: 若未來將 kid 逐組差異跳過推廣到等值線, 此 mutate 會使 isEqual 恆不相等, 屆時 legend 須改走獨立 store)

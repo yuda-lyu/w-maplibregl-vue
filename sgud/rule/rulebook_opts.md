@@ -1,6 +1,6 @@
 # 規則帳本:設定之檢測、複製與寫回
 
-收錄節:R21、R25.索引見 `rulebook.md`.
+收錄節:R21、R25、R35.索引見 `rulebook.md`.
 
 ## R21 設定之檢測(單一判定來源 `src/js/numOpts.mjs`)、複製與寫回(`src/js/copyOpt.mjs`)
 
@@ -106,7 +106,7 @@
 | `renderPointSets`(圓點、圖標、叢集同一處) | 略過該點,每組每次繪製合計警告一次;未給(`undefined`、`null`、`[]`)者靜默.只被略過之點使用之圖片不登錄 |
 | `renderPolylineSets` | 略過該組並警告 |
 | `renderPolygonSets`(`readPolygonGeometry`) | 同上;頂點皆有效而構不成面(重複點、折返、兩環相同)者由逐組之 `try/catch` 接住,亦同.幾何快取仍以使用端所給之 `latLngs` 為鍵,命中者不再判定 |
-| `renderContourSets`(`buildContourSet`)之三鍵 | 略過該組、清空其 `legend` 並警告,且不列入 `store.contourBands`(每輪以本輪所繪之組重建,消失、隱藏、清空者即不留);`calcContours` 回 `{ err }`、使用端函數拋錯者同 |
+| `renderContourSets`(`buildContourSet`)之三鍵 | 略過該組、清空其 `legend` 並警告,且不列入 `store.contourBands`(每輪以本輪所繪之組重建,消失、隱藏、清空者即不留);`calcContours` 回 `{ err }`、其使用端函數之回傳無效與拋錯見 R35 |
 | `computeBasicOpt` 之 `center`(另要求長度恰為 2) | 用預設,不警告 |
 | `calcPanToCenter`、`getMapObject().panTo`(`needLatLng`) | 拋錯,拋錯前不移動地圖 |
 | `popupPoint` | 回 `null`,不開彈窗、不改 `activePoint` |
@@ -126,3 +126,24 @@
   - **刻意不套**:`fastRingGroupToPolygons` 之 `isNumber`、`isFinite`(退回慢管線之判準);GeoJSON 之幾何(`[經度, 緯度]`,由 w-gis 與引擎處置);影像四至(R21);等值線之 `points`(`calcContours` 自行清除無效點);`calcContours` 之輸出、地圖事件之座標(引擎所給).
 - **代價**:每個頂點多一次判定與一個小陣列.20 萬頂點之折線每次繪製約多 5 ms(3 → 8);30 萬頂點之多邊形首繪約多 4～7 ms(約 30 → 35),幾何快取命中之重繪不變;5 萬點無可辨之差異.
 - **測試**:`unit-coords`(判定、四型繪製、平移、彈窗與中心)、`unit-optWatch`(字串 `center` 只平移一次)、`unit-zoomRange` U30、`unit-numOpts`;`e2e-numopts` E2E-N12~N14.
+
+## R35 等值線之使用端函數
+
+- **要求**(2027-01-02,晚於 1.0.159;同類套件 `w-leaflet-vue` 之規則相同):函數回傳無效或拋錯者,只有該函數所決定之那一項用預設,該組與其他組照繪.
+
+| 函數 | 回傳無效 | 拋錯 |
+|---|---|---|
+| `getColor` | 不是字串,或為空字串、只含空白者:該色帶用由 `gradient` 所得之顏色,不警告 | 同左,並警告 |
+| `legendTextFormater` | `low`、`up`、`delimiter` 不是字串或有限數者:該欄用原文字,不警告 | 三欄皆用原文字,並警告 |
+| `legendTextExtra` | 不是字串或有限數者:空字串,不警告 | 空字串,並警告 |
+
+  1. 有效之回傳原樣採用:顏色不去除頭尾空白,也不檢查引擎能否解析(R21).空白之判定只在 `numOpts.mjs` 之 `isText`,圖例文字之判定只在 `isLegendText`.
+  2. **警告**:每組每函數一則 `contourSets[i].<函數> 拋錯, <所用之預設>`,並附該輪第一個錯誤.重繪時持續拋錯者不重複;其後不再拋錯又拋錯者再警告.記錄在 `getSetsStore(map).contourThrows`,各圖台各自計.
+  3. 拋出之值不限 `Error`(含 `undefined`、`null`),以「有無拋出」判定,不以值之真假判定.
+  4. 圖例兩函數以所屬之集合為 `this` 呼叫(`contourSet[key](…)`).
+  5. 函數改動所收到之色帶而使其無從處理者(如清除 `range`),略過該組並警告,他組照繪.
+- **why**:一個色帶之文字算不出來,不應使整組等值線從地圖上消失.
+- **站點全集**:`layerRenderers.mjs` 之 `getContourColor`(1 處)、`buildContourLegend`(`callFun`,2 處)、`warnContourThrows`(警告).
+- **盤點**:`git grep -nE --untracked "funGetColor\(|callFun\(|warnContourThrows\(" -- src/js/layerRenderers.mjs` → 5 列(`funGetColor` 1、`callFun` 2、`warnContourThrows` 之定義與呼叫各 1).
+- **不在此限**:回傳 Promise 之函數視為回傳無效,其後之失敗由使用端處理;`modifyItemsVisible`、`funLatLng` 由使用端呼叫之方法執行,拋錯即拋給呼叫端.
+- **測試**:`unit-contourFuns`(回傳值、拋錯、部分色帶拋錯、非 `Error` 之值、重繪時之警告、各組與各圖台各自計、`this`);示範頁之畫面見 `e2e-runtime`.

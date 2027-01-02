@@ -426,17 +426,6 @@ describe('unit-coords', function() {
             assert.deepEqual(colors, [...fills.map((v) => [0, v, 'rgb(1, 2, 3)']), ...fills.map((v) => [1, v, v])])
         })
 
-        it('使用端函數拋錯者只略過該組並警告一次', function() {
-            let boom = () => {
-                throw new Error('boom')
-            }
-            for (let k of ['getColor', 'legendTextFormater', 'legendTextExtra']) {
-                let r = genDraw()([genSet({}), genSet({ [k]: boom, legend: [1] }), genSet({})])
-                assert.deepEqual([Object.keys(r.geos), r.legends, r.bands, r.warns.length], [['0', '2'], [5, 0, 5], ['0', '2'], 1], k) //J-ct
-                assert.match(r.warns[0], /^\[WMaplibreglVue\] contourSets\[1\] .*Error: boom$/)
-            }
-        })
-
         it('執行期有效 → 無效 → 有效 → 隱藏: 色帶、圖例與點擊可查得之資料同步增減', function() {
             let draw = genDraw()
             let set = genSet({})

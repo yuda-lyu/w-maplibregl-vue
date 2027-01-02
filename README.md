@@ -676,6 +676,17 @@ opt.geojsonSets = [
 
 ## Breaking changes
 
+Versions later than 1.0.159 draw a contour set even when one of its functions throws an error, and choose the compass icon by the base map that lies on top. Options, events and methods keep their names.
+
+Changes relative to 1.0.159:
+
+| Item | Before | Now |
+| --- | --- | --- |
+| `contourSets[i].getColor`, `legendTextFormater`, `legendTextExtra` that throw an error | the set was skipped with a warning | the set is drawn, and only the part that the function decides uses its default: the color from `gradient`, the text without the function, or an empty text. There is one warning per set and function, with the error. It is not repeated while the function keeps throwing |
+| `contourSets[i].getColor` that returns a text of spaces only | the text was used as the color | the color from `gradient` is used, as for an empty text |
+| `contourSets[i].legendTextExtra` that returns something that is neither a string nor a finite number, for example `true` or an object | the value was shown as text in the legend | the text is empty. Return a string or a number |
+| Compass icon when several base maps are visible at the same time (`panelCompassRose` without `iconSrc` and `withPanel`) | chosen by the first visible base map in the list that has a `colorShade` | chosen by the last one, which lies on top of the others |
+
 Versions later than 1.0.157 list the three-dimensional models (`opt.modelSets`) in the panel of the layers. Without that option nothing changes.
 
 Changes relative to 1.0.157:
@@ -749,7 +760,7 @@ Changes relative to 1.0.149:
 | `polygonSets[i].latLngs` | numeric strings, an invalid vertex or fewer than 3 points stopped all polygons and, at the start, the layers added after them; an extra ring with fewer than 3 points was ignored | numeric strings are drawn; a set with an invalid vertex, any ring of fewer than 3 points, or rings that form no polygon is skipped with a warning |
 | Empty arrays inside `latLngs`, for example `[[], ring]` | stopped all polygons; a polyline set was not drawn | ignored, the rest of the set is drawn |
 | `contourSets[i].polygonClipOuter`, `polygonsClipInner`, `polygonsContainInner` | with numeric strings or an invalid vertex the set was not drawn, without a message (up to 1.0.148 all contours stopped) | numeric strings are accepted; a set with an invalid polygon is skipped with a warning and its legend is cleared |
-| `contourSets[i].getColor`, `legendTextFormater`, `legendTextExtra` that throw an error | stopped all contours | the set is skipped with a warning, other sets are drawn |
+| `contourSets[i].getColor`, `legendTextFormater`, `legendTextExtra` that throw an error | stopped all contours | the set is skipped with a warning, other sets are drawn (versions later than 1.0.159 also draw the set itself) |
 | `opt.center` | numeric strings were ignored and the default center was used | numeric strings are accepted |
 | An error while the first layers are added | the layers after it were not added | the error is logged and the remaining layers are added |
 | `panTo(latLng, opt)`, `centerTo(latLng)`, `getMapObject().panTo([lat, lng])` | invalid values moved to latitude 0, were ignored, or threw messages of maplibre | throws `invalid latLng: must be an array of a latitude between -90 and 90 and a longitude`; still does nothing before the map exists |

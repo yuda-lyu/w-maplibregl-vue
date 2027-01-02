@@ -102,3 +102,13 @@
 - **已知限制**:①底圖服務連不上時,畫面不另顯示提示,只有 console 之一則警告(見下節);瀏覽器與 maplibre 自己之訊息不處理;②陰影 DEM 與地形同網址時共用地形來源,標示以 `terrainSource.attribution` 為準(F7);③底部面板依來源標示之高度上移後,於矮圖台(例:500×400 且有圖例)可能與上方面板相交;已裁定接受,不改版面;④(第 8 點)使用端把整個 `opt` 換成另一個物件者,父層重繪後元件才收到,同一輪內操作者仍以舊 `opt` 為準;⑤第 8 點只及於底圖清單;資料圖層之顯隱(圖層面板、`modifyItemsVisible`)另依 R28(2026-12-28).
 
 - **底部資訊列(2026-12-26)**:`opt.panelAttribution.type` 為 `'bar'` 者,右下角容器隱藏,來源改列於底部資訊列,`attribHeight` 與 `attrib-height` 取該列之高度;見 `rulebook_attribution.md` 之 R24.本節之「來源標示不得收合」於該顯示方式由 `attributionCollapsible` 逐筆決定.
+
+## R34 羅盤圖標之深淺
+
+- **要求**(2027-01-02,晚於 1.0.159;同類套件 `w-leaflet-vue` 之規則相同):
+  1. `panelCompassRose.iconSrc` 有給者用它;`withPanel` 為 `true` 者用 `iconSrcDark`;其餘依底圖之色調,`'dark'` 用 `iconSrcLight`,否則用 `iconSrcDark`.
+  2. 底圖之色調＝清單中可見且 `colorShade` 為非空字串之**最後一張**:清單後者疊於前者之上,羅盤背後看得到的是它.疊加層(`colorShade` 為空字串)不計;皆無者為 `''`.
+- **why**:同時顯示數張底圖時,取第一張者依的是被蓋住之底圖,深色底圖上出現深色圖標而看不清.
+- **站點全集**:`WMaplibreglVue.vue` 之 `baseMapColorShade`(色調)、`useIconCompassRose`(選圖標)各 1 處.
+- **盤點**:`git grep -nE --untracked "\.colorShade" -- src/components` → 3 列:模板以 `colorShade` 分底圖與疊加層 1,選項說明 1,`baseMapColorShade` 1.
+- **測試**:`unit-contourFuns`〈羅盤圖標之深淺〉(兩張與三張、後者或前者隱藏、疊加層、皆無;面板改選後隨之改變;`iconSrc` 與 `withPanel`)、`unit-noBaseMaps`(沒有底圖).

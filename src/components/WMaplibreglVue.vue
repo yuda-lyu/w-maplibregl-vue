@@ -444,6 +444,7 @@
 <script>
 import map from 'lodash-es/map.js'
 import each from 'lodash-es/each.js'
+import findLast from 'lodash-es/findLast.js'
 import omit from 'lodash-es/omit.js'
 import get from 'lodash-es/get.js'
 import isEqual from 'lodash-es/isEqual.js'
@@ -720,7 +721,7 @@ function removeMap(vo) {
  * @vue-prop {Boolean} [opt.panelCompassRose.withPanel=false] 輸入是否顯示玫瑰羅盤區底部面板布林值，非布林視為未給，預設false
  * @vue-prop {String} [opt.panelCompassRose.iconSrcLight=詳見程式碼] 輸入淺色系玫瑰羅盤圖標來源字串，可使用base64格式或網址，非字串視為未給，預設值詳見程式碼
  * @vue-prop {String} [opt.panelCompassRose.iconSrcDark=詳見程式碼] 輸入深色系玫瑰羅盤圖標來源字串，可使用base64格式或網址，非字串視為未給，預設值詳見程式碼
- * @vue-prop {String} [opt.panelCompassRose.iconSrc=null] 輸入玫瑰羅盤圖標來源字串，若有則直接使用；若為null則withPanel為true時用iconSrcDark，否則自動依底圖colorShade決定(空或'light'用iconSrcDark，'dark'用iconSrcLight)，非字串視為未給，預設null
+ * @vue-prop {String} [opt.panelCompassRose.iconSrc=null] 輸入玫瑰羅盤圖標來源字串，若有則直接使用；若為null則withPanel為true時用iconSrcDark，否則自動依顯示中之底圖colorShade決定(空或'light'用iconSrcDark，'dark'用iconSrcLight；同時顯示數張底圖者依清單中最後一張，即疊於最上者)，非字串視為未給，預設null
  * @vue-prop {Boolean} [opt.panelCompass3d.show=true] 輸入是否顯示3D指北針區布林值(可點擊重設正北/俯仰)，非布林視為未給，預設true
  * @vue-prop {String} [opt.panelCompass3d.position='topright'] 輸入3D指北針區位置字串，可選'topleft'、'topright'、'bottomleft'、'bottomright'，其餘值視為未給，預設'topright'
  * @vue-prop {Number} [opt.panelCompass3d.size=44] 輸入3D指北針尺寸數字，單位px，預設44，須大於等於0之有效數字(數字或數字字串)，無效視為未給
@@ -831,7 +832,7 @@ function removeMap(vo) {
  * @vue-prop {Array} [opt.contourSets[i].points=[]] 輸入第i個等值線集合的數據陣列，各點座標為緯經度，自動以三角網格技術計算等值線，預設[]
  * @vue-prop {Array} [opt.contourSets[i].thresholds=[]] 輸入第i個等值線集合的門檻值陣列，給予非有效陣列則自動計算各線門檻值，預設[]
  * @vue-prop {Object} [opt.contourSets[i].gradient=詳見程式碼] 輸入第i個等值線集合的色階(color map)設定物件，鍵須為0至1之數字字串(如'0.5')、值為對應顏色，各鍵之間採內插取色，各色須可解析且須涵蓋0與1兩端，任一項不符則整組改用預設色階並於console警告，預設值詳見程式碼
- * @vue-prop {Function} [opt.contourSets[i].getColor=null] 輸入第i個等值線集合的顏色函數，引數為{ defaultColor, k, n, polygonSet }，預設null
+ * @vue-prop {Function} [opt.contourSets[i].getColor=null] 輸入第i個等值線集合的顏色函數，引數為{ defaultColor, k, n, polygonSet }，回傳顏色字串，不是字串、只含空白或函數拋錯者該色帶用defaultColor，拋錯者並console.warn，預設null
  * @vue-prop {String} [opt.contourSets[i].lineColor=''] 輸入第i個等值線集合的框線顏色字串，''則用填充顏色，預設''
  * @vue-prop {Number} [opt.contourSets[i].lineWidth=1] 輸入第i個等值線集合的框線寬度數字，預設1，須大於等於0之有效數字(數字或數字字串)，無效視為未給
  * @vue-prop {Number} [opt.contourSets[i].fillOpacity=0.2] 輸入第i個等值線集合的填充透明度數字，預設0.2，須為0~1之有效數字(數字或數字字串)，超出範圍與無效視為未給
@@ -840,8 +841,8 @@ function removeMap(vo) {
  * @vue-prop {Number} [opt.contourSets[i].fillOpacityHover=0.5] 輸入滑鼠移入時第i個等值線集合的填充透明度數字，預設0.5，須為0~1之有效數字(數字或數字字串)，超出範圍與無效視為未給
  * @vue-prop {Boolean} [opt.contourSets[i].changeStyleWhenHover=true] 輸入第i個等值線集合是否啟用滑鼠移入切換style效果布林值，預設true
  * @vue-prop {Number} [opt.contourSets[i].legendNumDig=null] 輸入第i個等值線集合對圖例內數字取的小數位數，null代表不取，預設null，須為0~100之整數(數字或數字字串)，其餘(含小數)視為未給
- * @vue-prop {Function} [opt.contourSets[i].legendTextFormater=null] 輸入第i個等值線集合對圖例各色階產生顯示文字的函數，引數為{ low, up, legends, index }，回傳{ low, up, delimiter }，三者各須為字串或有限數，缺漏或其他值者各自用原文字(delimiter為'-')，以HTML顯示，外來文字須先跳脫，預設null
- * @vue-prop {Function} [opt.contourSets[i].legendTextExtra=null] 輸入第i個等值線集合對圖例各色階附加額外文字的函數，引數為{ k, n, polygonSet }，回傳之文字以HTML顯示，外來文字須先跳脫，預設null
+ * @vue-prop {Function} [opt.contourSets[i].legendTextFormater=null] 輸入第i個等值線集合對圖例各色階產生顯示文字的函數，引數為{ low, up, legends, index }，回傳{ low, up, delimiter }，三者各須為字串或有限數，缺漏或其他值者各自用原文字(delimiter為'-')，函數拋錯者三者皆用原文字並console.warn，以HTML顯示，外來文字須先跳脫，預設null
+ * @vue-prop {Function} [opt.contourSets[i].legendTextExtra=null] 輸入第i個等值線集合對圖例各色階附加額外文字的函數，引數為{ k, n, polygonSet }，回傳字串或有限數，其他值或函數拋錯者為空字串，拋錯者並console.warn，回傳之文字以HTML顯示，外來文字須先跳脫，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonClipOuter=null] 輸入第i個等值線集合剔除以外之多邊形(polygon)陣列，座標給法同polygonSets[i].latLngs，惟環陣列([[[lat,lng],...],...])於此為多個各自獨立之polygon；無效者略過該組等值線並console.warn，不影響其他組，沒有任何座標者視為未給，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonsClipInner=null] 輸入第i個等值線集合剔除以內之複數多邊形(multiPolygon)陣列，給法與無效之處置同polygonClipOuter，預設null
  * @vue-prop {Array} [opt.contourSets[i].polygonsContainInner=null] 輸入第i個等值線集合保留以內之複數多邊形(multiPolygon)陣列，給法與無效之處置同polygonClipOuter，預設null
@@ -1080,15 +1081,10 @@ export default {
             return this.baseMapColorShade === 'dark' ? p.iconSrcLight : p.iconSrcDark
         },
 
-        /** 當前可見底圖的色調 */
+        /** 當前可見底圖的色調(R34): 清單後者疊於前者之上, 故取可見底圖中之最後一張 */
         baseMapColorShade() {
-            let shade = ''
-            each(get(this, 'panelBaseMaps.baseMaps', []), (v) => {
-                if (v.visible && isestr(v.colorShade)) {
-                    shade = v.colorShade; return false
-                }
-            })
-            return shade
+            let bm = findLast(get(this, 'panelBaseMaps.baseMaps', []), (v) => v.visible && isestr(v.colorShade))
+            return get(bm, 'colorShade', '')
         },
 
         /**
